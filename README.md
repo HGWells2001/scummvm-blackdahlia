@@ -1,6 +1,6 @@
 # Black Dahlia per ScummVM
 
-Motore sperimentale per **Black Dahlia (1998)**, edizione Windows. Riconosce la copia esaminata, riproduce l'introduzione IAVF 2.00 con audio PCM e mostra il filmato di sfondo del menu. Esc e Spazio saltano il filmato corrente. Dopo i filmati, scegli **Prima scena** e usa le frecce orizzontali o trascina con il mouse per esplorare il panorama. Esc chiude la scena.
+Motore sperimentale per **Black Dahlia (1998)**, edizione Windows. Riconosce la copia esaminata, riproduce l'introduzione IAVF 2.00 con audio PCM e mostra il filmato di sfondo del menu. Esc e Spazio saltano il filmato corrente. Dopo i filmati, scegli **Prima scena** e usa le frecce orizzontali o trascina con il mouse per esplorare il panorama. Ai bordi, le frecce originali indicano il verso di rotazione. Tieni premuto il tasto sinistro su un bordo per ruotare in continuo. I puntatori sono letti dai file BBM dell'installazione, inclusi palette, trasparenza e punto di aggancio.
 
 Il motore legge le tabelle di simboli e risorse AGES 2.50. Lo script di avvio fornisce il riferimento al primo script di scena, da cui viene letto il nome del panorama. L'esecuzione del bytecode AGES, i punti interattivi, i dialoghi, i puzzle e i salvataggi restano da implementare.
 
@@ -10,7 +10,7 @@ Il motore legge le tabelle di simboli e risorse AGES 2.50. Lo script di avvio fo
 2. Aggiungi `--enable-engine=blackdahlia` al comando `configure` o `create_project` e ricompila.
 3. In ScummVM usa **Aggiungi gioco** e seleziona la cartella che contiene `BDAHLIA` e `P1A`.
 
-Il collaudo su Windows x64 ha verificato il rilevamento e la riproduzione dei 61 fotogrammi del panorama da 2.560 × 512 pixel con dispositivi SDL simulati. L'opzione `--boot-param=1` apre direttamente il panorama e termina a fine filmato.
+Il collaudo su Windows x64 ha verificato il rilevamento e la riproduzione dei 61 fotogrammi del panorama da 2.560 × 512 pixel con dispositivi SDL simulati. Il test grafico Windows ha verificato il trascinamento, i due bordi e le frecce da tastiera. L'opzione `--boot-param=1` riproduce il panorama e termina a fine filmato. `--boot-param=2` apre direttamente la vista interattiva.
 
 ## Formati
 

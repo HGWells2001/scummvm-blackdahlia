@@ -4,6 +4,7 @@
 
 #include "blackdahlia/ages.h"
 #include "blackdahlia/iavf.h"
+#include "blackdahlia/panmouse.h"
 
 #include "audio/audiostream.h"
 #include "audio/decoders/raw.h"
@@ -134,58 +135,54 @@ bool BlackDahliaEngine::previewFirstScene(Common::FSDirectory &data, bool single
 	      sceneName.c_str(), panoramicName.c_str(), sceneScript.symbols.size(),
 	      sceneScript.resources.size(), decoder.getWidth(), decoder.getHeight());
 	_system->fillScreen(0);
-	CursorMan.showMouse(!singlePass);
+	const int viewportHeight = MIN<int>(kHeight, decoder.getHeight());
+	const int viewportY = (kHeight - viewportHeight) / 2;
+	PanoramaMouse mouse(Common::Rect(0, viewportY, kWidth, viewportY + viewportHeight));
+	const uint originalCursors = mouse.load(data);
+	debug(1, "Black Dahlia: loaded %u original mouse cursors", originalCursors);
+	if (!singlePass)
+		mouse.show(_eventMan->getMousePos());
 	decoder.start();
 	const Graphics::Surface *frame = nullptr;
 	uint frameCount = 0;
 	int offset = 0;
-	int dragX = 0;
-	bool dragging = false;
 	bool done = false;
+	uint32 priorTick = _system->getMillis();
 
 	while (!done && !shouldQuit()) {
 		Common::Event event;
-		int pan = 0;
+		const uint32 now = _system->getMillis();
+		int pan = mouse.advance(now - priorTick);
+		priorTick = now;
+		bool cursorDirty = false;
 		while (_eventMan->pollEvent(event)) {
-			switch (event.type) {
-			case Common::EVENT_KEYDOWN:
+			if (event.type == Common::EVENT_KEYDOWN) {
 				if (event.kbd.keycode == Common::KEYCODE_ESCAPE)
 					done = true;
 				else if (event.kbd.keycode == Common::KEYCODE_LEFT)
 					pan -= 48;
 				else if (event.kbd.keycode == Common::KEYCODE_RIGHT)
 					pan += 48;
-				break;
-			case Common::EVENT_LBUTTONDOWN:
-				dragging = true;
-				dragX = event.mouse.x;
-				break;
-			case Common::EVENT_LBUTTONUP:
-				dragging = false;
-				break;
-			case Common::EVENT_MOUSEMOVE:
-				if (dragging) {
-					pan += dragX - event.mouse.x;
-					dragX = event.mouse.x;
-				}
-				break;
-			default:
-				break;
+			} else if (!singlePass) {
+				pan += mouse.handleEvent(event, cursorDirty);
 			}
 		}
 		if (done || (singlePass && decoder.endOfVideo()))
 			break;
 		const bool nextFrame = decoder.needsUpdate();
 		if (nextFrame) {
-			frame = decoder.decodeNextFrame();
-			if (frame)
+			if (const Graphics::Surface *decoded = decoder.decodeNextFrame()) {
+				frame = decoded;
 				++frameCount;
+			}
 		}
 		if (frame && (nextFrame || pan)) {
 			offset = (offset + pan) % frame->w;
 			if (offset < 0)
 				offset += frame->w;
 			presentPanorama(decoder, *frame, offset);
+		} else if (cursorDirty) {
+			_system->updateScreen();
 		}
 		_system->delayMillis(5);
 	}
@@ -285,15 +282,16 @@ Common::Error BlackDahliaEngine::run() {
 	const bool cursorWasVisible = CursorMan.showMouse(false);
 	Common::FSDirectory data(Common::FSNode(ConfMan.getPath("path")), 4);
 	Common::Error result = Common::kNoError;
-	if (ConfMan.getInt("boot_param") == 1) {
-		if (!previewFirstScene(data, true))
+	const int bootMode = ConfMan.getInt("boot_param");
+	if (bootMode == 1 || bootMode == 2) {
+		if (!previewFirstScene(data, bootMode == 1))
 			result = Common::Error(Common::kUnknownError, "Impossibile aprire la prima scena di Black Dahlia.");
 	} else if (!previewIntro(data)) {
 		result = Common::Error(Common::kUnknownError, "Impossibile decodificare l'introduzione di Black Dahlia.");
 	} else if (!shouldQuit()) {
 		previewMenu(data);
 		if (!shouldQuit()) {
-			GUI::MessageDialog dialog("Anteprima sperimentale. Usa le frecce o trascina con il mouse per ruotare la visuale. Esc per uscire.",
+			GUI::MessageDialog dialog("Trascina il panorama o tieni premuto il tasto sinistro su un bordo per ruotare. Esc per uscire.",
 			                          "Prima scena", "Esci");
 			if (dialog.runModal() == GUI::kMessageOK && !shouldQuit() && !previewFirstScene(data, false))
 				result = Common::Error(Common::kUnknownError, "Impossibile aprire la prima scena di Black Dahlia.");
