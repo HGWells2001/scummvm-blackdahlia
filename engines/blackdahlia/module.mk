@@ -1,5 +1,5 @@
 MODULE := engines/blackdahlia
-MODULE_OBJS := iavf.o metaengine.o
+MODULE_OBJS := ages.o iavf.o metaengine.o
 
 ifeq ($(ENABLE_BLACKDAHLIA), DYNAMIC_PLUGIN)
 PLUGIN := 1
