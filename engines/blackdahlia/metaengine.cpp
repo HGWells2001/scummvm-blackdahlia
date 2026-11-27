@@ -10,7 +10,9 @@
 #include "audio/decoders/raw.h"
 #include "audio/mixer.h"
 #include "base/plugins.h"
+#include "common/algorithm.h"
 #include "common/config-manager.h"
+#include "common/endian.h"
 #include "common/events.h"
 #include "common/file.h"
 #include "common/fs.h"
@@ -22,7 +24,9 @@
 #include "graphics/cursorman.h"
 #include "graphics/paletteman.h"
 #include "graphics/surface.h"
+#include "gui/chooser.h"
 #include "gui/message.h"
+#include "image/pcx.h"
 #include "video/smk_decoder.h"
 
 namespace BlackDahlia {
@@ -46,6 +50,7 @@ private:
 	void presentPanorama(Video::SmackerDecoder &decoder, const Graphics::Surface &frame, int offset);
 	void drawMenuBackground(Common::FSDirectory &data);
 	bool runMainMenu(Common::FSDirectory &data);
+	void showSceneDetails(Common::FSDirectory &data, const Common::Array<Common::String> &details);
 	bool previewIntro(Common::FSDirectory &data);
 	bool previewFirstScene(Common::FSDirectory &data, bool singlePass);
 };
@@ -94,6 +99,64 @@ static bool isLocalName(const Common::String &name, const char *suffix) {
 	return true;
 }
 
+static Common::Array<Common::String> listSceneDetails(const AgesScript &script) {
+	Common::Array<Common::String> details;
+	for (auto resource : script.resources) {
+		resource.toLowercase();
+		if (isLocalName(resource, ".pcx") && Common::find(details.begin(), details.end(), resource) == details.end())
+			details.push_back(resource);
+	}
+	return details;
+}
+
+static bool loadSceneDetail(Common::FSDirectory &data, const Common::String &name, Image::PCXDecoder &decoder) {
+	Common::File file;
+	byte header[128];
+	if (!file.open(Common::Path("P1A").appendComponent(name), data) ||
+	    file.size() < 128 + 769 || file.read(header, sizeof(header)) != sizeof(header))
+		return false;
+
+	const int width = READ_LE_UINT16(header + 8) - READ_LE_UINT16(header + 4) + 1;
+	const int height = READ_LE_UINT16(header + 10) - READ_LE_UINT16(header + 6) + 1;
+	const uint16 rowWidth = READ_LE_UINT16(header + 66);
+	if (header[0] != 0x0a || header[1] != 5 || header[2] > 1 || header[3] != 8 || header[65] != 1 ||
+	    width <= 0 || width > kWidth || height <= 0 || height > kHeight ||
+	    rowWidth < width || rowWidth > kWidth || !file.seek(-769, SEEK_END) || file.readByte() != 0x0c ||
+	    !file.seek(0) || !decoder.loadStream(file))
+		return false;
+	debug(1, "Black Dahlia: loaded detail %s (%d x %d)", name.c_str(), width, height);
+	return true;
+}
+
+void BlackDahliaEngine::showSceneDetails(Common::FSDirectory &data, const Common::Array<Common::String> &details) {
+	Common::U32StringArray labels;
+	for (const auto &detail : details)
+		labels.push_back(Common::U32String(detail));
+	int selected;
+	{
+		GUI::ChooserDialog chooser(Common::U32String("Dettagli della scena"));
+		chooser.setList(labels);
+		selected = chooser.runModal();
+	}
+	if (selected < 0 || static_cast<uint>(selected) >= details.size() || shouldQuit())
+		return;
+
+	Image::PCXDecoder decoder;
+	if (!loadSceneDetail(data, details[selected], decoder)) {
+		GUI::MessageDialog error("Impossibile aprire il dettaglio selezionato.");
+		error.runModal();
+		return;
+	}
+	const Graphics::Surface &image = *decoder.getSurface();
+	_system->getPaletteManager()->setPalette(decoder.getPalette());
+	_system->fillScreen(0);
+	_system->copyRectToScreen(image.getPixels(), image.pitch, (kWidth - image.w) / 2,
+	                          (kHeight - image.h) / 2, image.w, image.h);
+	_system->updateScreen();
+	while (!interrupted())
+		_system->delayMillis(10);
+}
+
 bool BlackDahliaEngine::previewFirstScene(Common::FSDirectory &data, bool singlePass) {
 	Common::File scriptFile;
 	AgesScript bootScript;
@@ -137,6 +200,14 @@ bool BlackDahliaEngine::previewFirstScene(Common::FSDirectory &data, bool single
 	debug(1, "Black Dahlia: %s -> %s (%u symbols, %u resources), %u x %u",
 	      sceneName.c_str(), panoramicName.c_str(), sceneScript.symbols.size(),
 	      sceneScript.resources.size(), decoder.getWidth(), decoder.getHeight());
+	const auto details = listSceneDetails(sceneScript);
+	if (singlePass) {
+		for (const auto &detail : details) {
+			Image::PCXDecoder image;
+			if (!loadSceneDetail(data, detail, image))
+				return false;
+		}
+	}
 	_system->fillScreen(0);
 	const int viewportHeight = MIN<int>(kHeight, decoder.getHeight());
 	const int viewportY = (kHeight - viewportHeight) / 2;
@@ -158,6 +229,7 @@ bool BlackDahliaEngine::previewFirstScene(Common::FSDirectory &data, bool single
 		int pan = mouse.advance(now - priorTick);
 		priorTick = now;
 		bool cursorDirty = false;
+		bool openDetails = false;
 		while (_eventMan->pollEvent(event)) {
 			if (event.type == Common::EVENT_KEYDOWN) {
 				if (event.kbd.keycode == Common::KEYCODE_ESCAPE)
@@ -166,12 +238,27 @@ bool BlackDahliaEngine::previewFirstScene(Common::FSDirectory &data, bool single
 					pan -= 48;
 				else if (event.kbd.keycode == Common::KEYCODE_RIGHT)
 					pan += 48;
+				else if (!event.kbdRepeat && event.kbd.keycode == Common::KEYCODE_d)
+					openDetails = true;
 			} else if (!singlePass) {
+				if (event.type == Common::EVENT_RBUTTONUP)
+					openDetails = true;
 				pan += mouse.handleEvent(event, cursorDirty);
 			}
 		}
 		if (done || (singlePass && decoder.endOfVideo()))
 			break;
+		if (!singlePass && openDetails && frame && !details.empty()) {
+			decoder.pauseVideo(true);
+			showSceneDetails(data, details);
+			decoder.pauseVideo(false);
+			priorTick = _system->getMillis();
+			if (shouldQuit())
+				break;
+			_system->getPaletteManager()->setPalette(decoder.getPalette(), 0, 256);
+			_system->fillScreen(0);
+			presentPanorama(decoder, *frame, offset);
+		}
 		const bool nextFrame = decoder.needsUpdate();
 		if (nextFrame) {
 			if (const Graphics::Surface *decoded = decoder.decodeNextFrame()) {
@@ -281,7 +368,7 @@ bool BlackDahliaEngine::runMainMenu(Common::FSDirectory &data) {
 	menuCursor.load(data);
 	menuCursor.show(Common::Point(kWidth / 2, kHeight / 2));
 
-	GUI::MessageDialog dialog("Black Dahlia", "Prima scena", "Esci");
+	GUI::MessageDialog dialog("Nella prima scena, clic destro o D per aprire i dettagli.", "Prima scena", "Esci");
 	return dialog.runModal() == GUI::kMessageOK && !shouldQuit();
 }
 
