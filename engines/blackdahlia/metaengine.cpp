@@ -38,6 +38,7 @@ static const int kHeight = 480;
 struct AgesPanorama {
 	Common::Path script;
 	Common::Path media;
+	uint16 blockOffset = 0;
 };
 
 class BlackDahliaEngine final : public Engine {
@@ -63,6 +64,8 @@ private:
 	bool verifyIavfFiles(Common::FSDirectory &data);
 	bool verifyAgesFiles(Common::FSDirectory &data);
 	bool previewScene(Common::FSDirectory &data, int bootMode, const AgesPanorama *panorama = nullptr);
+	bool previewView(Common::FSDirectory &data, int bootMode, const AgesPanorama *panorama, AgesPanorama &next);
+	bool verifyNavigation(Common::FSDirectory &data);
 };
 
 bool BlackDahliaEngine::interrupted() {
@@ -443,6 +446,81 @@ bool BlackDahliaEngine::browsePanoramas(Common::FSDirectory &data, bool verifyOn
 }
 
 bool BlackDahliaEngine::previewScene(Common::FSDirectory &data, int bootMode, const AgesPanorama *panorama) {
+	AgesPanorama current = panorama ? *panorama : AgesPanorama();
+	while (!shouldQuit()) {
+		AgesPanorama next;
+		if (!previewView(data, bootMode, current.script.empty() ? nullptr : &current, next))
+			return false;
+		if (next.script.empty())
+			break;
+		current = Common::move(next);
+	}
+	return true;
+}
+
+static const AgesBlock *findView(const AgesScript &script, const AgesPanorama *panorama, const Common::Path &media) {
+	const AgesBlock *match = nullptr;
+	for (const auto &block : script.blocks) {
+		if (!block.media.equalsIgnoreCase(media.baseName()))
+			continue;
+		if (panorama && panorama->blockOffset) {
+			if (panorama->blockOffset == block.offset)
+				return &block;
+		} else {
+			if (match)
+				return nullptr;
+			match = &block;
+		}
+	}
+	return match;
+}
+
+static Common::Array<AgesPanorama> linkedPanoramas(Common::FSDirectory &data, const AgesScript &script,
+                                                  const AgesPanorama *panorama, const Common::Path &scriptPath,
+                                                  const Common::Path &media, Common::Array<Common::String> &labels) {
+	Common::Array<AgesPanorama> result;
+	const AgesBlock *view = findView(script, panorama, media);
+	if (!view)
+		return result;
+	for (const auto *target : script.getLinkedViews(*view)) {
+		const bool still = isLocalName(target->media, ".pcx");
+		if (!still && !isLocalName(target->media, ".smk"))
+			continue;
+		const Common::Path path = media.getParent().appendComponent(target->media);
+		Common::File file;
+		if (!data.hasFile(path) || !file.open(path, data) || !isPanoramaFile(file, still))
+			continue;
+		result.push_back({scriptPath, path, target->offset});
+		labels.push_back(Common::String::format("%s - %s", target->name.c_str(), target->media.c_str()));
+	}
+	return result;
+}
+
+bool BlackDahliaEngine::verifyNavigation(Common::FSDirectory &data) {
+	const Common::Path scriptPath("BDAHLIA/SCRIPT/C06A.AEX");
+	AgesScript script;
+	if (!loadAgesScript(data, scriptPath, script))
+		return false;
+	const AgesBlock *entry = script.getInitialView("start");
+	if (!entry || !entry->name.equalsIgnoreCase("N2"))
+		return false;
+	const Common::Path media = Common::Path("P1A").appendComponent(entry->media);
+	const AgesPanorama start = {scriptPath, media, entry->offset};
+	Common::Array<Common::String> labels;
+	const auto links = linkedPanoramas(data, script, &start, scriptPath, media, labels);
+	if (links.size() != 2 || !links[0].media.baseName().equalsIgnoreCase("c06s1a.smk") ||
+	    !links[1].media.baseName().equalsIgnoreCase("c06s3a.smk"))
+		return false;
+	for (const auto &link : links) {
+		Video::SmackerDecoder decoder;
+		if (!openSmacker(data, link.media, decoder) || !decoder.decodeNextFrame())
+			return false;
+	}
+	debug(1, "Black Dahlia: verified C06A N2 -> N1 and N3");
+	return true;
+}
+
+bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, const AgesPanorama *panorama, AgesPanorama &next) {
 	const bool singlePass = bootMode == 1;
 	Common::Path scriptPath;
 	Common::String viewFile;
@@ -481,6 +559,8 @@ bool BlackDahliaEngine::previewScene(Common::FSDirectory &data, int bootMode, co
 
 	const Common::Path media = panorama ? panorama->media : section.appendComponent(viewFile);
 	const bool stillImage = media.baseName().hasSuffixIgnoreCase(".pcx");
+	Common::Array<Common::String> linkLabels;
+	const auto links = linkedPanoramas(data, sceneScript, panorama, scriptPath, media, linkLabels);
 
 	Video::SmackerDecoder decoder;
 	Image::PCXDecoder image;
@@ -536,6 +616,7 @@ bool BlackDahliaEngine::previewScene(Common::FSDirectory &data, int bootMode, co
 		bool cursorDirty = false;
 		bool openDetails = false;
 		bool openMovies = false;
+		bool openLinks = false;
 		while (_eventMan->pollEvent(event)) {
 			if (event.type == Common::EVENT_KEYDOWN) {
 				if (event.kbd.keycode == Common::KEYCODE_ESCAPE || event.kbd.keycode == Common::KEYCODE_BACKSPACE)
@@ -548,6 +629,8 @@ bool BlackDahliaEngine::previewScene(Common::FSDirectory &data, int bootMode, co
 					openDetails = true;
 				else if (!event.kbdRepeat && event.kbd.keycode == Common::KEYCODE_v)
 					openMovies = true;
+				else if (!event.kbdRepeat && event.kbd.keycode == Common::KEYCODE_n)
+					openLinks = true;
 			} else if (!singlePass) {
 				if (event.type == Common::EVENT_RBUTTONUP)
 					openDetails = true;
@@ -556,10 +639,21 @@ bool BlackDahliaEngine::previewScene(Common::FSDirectory &data, int bootMode, co
 		}
 		if (done || (singlePass && (stillImage || decoder.endOfVideo())))
 			break;
-		if (!singlePass && frame && ((openDetails && !details.empty()) || (openMovies && !movies.empty()))) {
+		if (!singlePass && frame && (openLinks || (openDetails && !details.empty()) || (openMovies && !movies.empty()))) {
 			if (!stillImage)
 				decoder.pauseVideo(true);
-			if (openMovies && !movies.empty()) {
+			if (openLinks) {
+				if (links.empty()) {
+					GUI::MessageDialog notice("Nessuna vista collegata disponibile.");
+					notice.runModal();
+				} else {
+					const int selected = chooseSceneResource("Viste collegate", linkLabels);
+					if (selected >= 0 && !shouldQuit()) {
+						next = links[selected];
+						return true;
+					}
+				}
+			} else if (openMovies && !movies.empty()) {
 				const int selected = chooseSceneFile("Filmati della scena", movies);
 				if (selected >= 0 && !shouldQuit() && !playSceneMovie(data, movies[selected])) {
 					GUI::MessageDialog error("Impossibile riprodurre il filmato selezionato.");
@@ -737,7 +831,7 @@ int BlackDahliaEngine::runMainMenu(Common::FSDirectory &data) {
 	Common::U32StringArray alternatives;
 	alternatives.push_back(Common::U32String("Esci"));
 	alternatives.push_back(Common::U32String("Panorami"));
-	GUI::MessageDialog dialog(Common::U32String("D: dettagli. V: filmati. Backspace: menu."),
+	GUI::MessageDialog dialog(Common::U32String("D: dettagli. V: filmati. N: viste collegate. Backspace: menu."),
 	                          Common::U32String("Prima scena"), alternatives);
 	return dialog.runModal();
 }
@@ -761,6 +855,9 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 7) {
 		if (!verifyAgesFiles(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare gli script AGES.");
+	} else if (bootMode == 8) {
+		if (!verifyNavigation(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare i collegamenti AGES.");
 	} else if (bootMode != 3 && !playIavf(data, Common::Path("P1A/BDINTRO.TSH"))) {
 		result = Common::Error(Common::kUnknownError, "Impossibile decodificare l'introduzione di Black Dahlia.");
 	} else {

@@ -4,6 +4,7 @@
 
 #include "blackdahlia/ages.h"
 
+#include "common/algorithm.h"
 #include "common/endian.h"
 #include "common/stream.h"
 
@@ -196,6 +197,61 @@ const AgesBlock *AgesScript::getInitialView(const Common::String &entry) const {
 		}
 	}
 	return nullptr;
+}
+
+Common::Array<const AgesBlock *> AgesScript::getLinkedViews(const AgesBlock &view) const {
+	Common::Array<const AgesBlock *> links;
+	if (view.kind != kViewBlock || view.body >= view.end || view.end > _bytes.size())
+		return links;
+	uint32 offset = view.body;
+	while (offset < view.end) {
+		const byte *event = _bytes.data() + offset;
+		uint headerSize;
+		switch (event[0]) {
+		case 6:
+		case 8:
+			headerSize = 9;
+			break;
+		case 7:
+			headerSize = 13;
+			break;
+		case 9:
+			headerSize = 25;
+			break;
+		case 10:
+		case 11:
+			headerSize = 10;
+			break;
+		default:
+			headerSize = 0;
+			break;
+		}
+		if (!headerSize || headerSize > view.end - offset)
+			break;
+		const uint16 body = READ_LE_UINT16(event + headerSize - 4);
+		const uint16 end = READ_LE_UINT16(event + headerSize - 2);
+		if (body != offset + headerSize || end <= body || end > view.end)
+			break;
+		offset = end;
+		if (event[0] != 9 || end - body < 15)
+			continue;
+
+		// Expose only the transfer at the end of a region event. The
+		// preceding instructions still require a full AGES interpreter.
+		const byte *transfer = _bytes.data() + end - 15;
+		if (transfer[0] != kBlockTransfer || transfer[8] != kEndBlock ||
+		    READ_LE_UINT16(transfer + 13) != event[0])
+			continue;
+		const uint16 target = READ_LE_UINT16(transfer + 3);
+		for (const auto &candidate : blocks) {
+			if (candidate.kind == kViewBlock && candidate.offset == target && candidate.offset != view.offset) {
+				if (Common::find(links.begin(), links.end(), &candidate) == links.end())
+					links.push_back(&candidate);
+				break;
+			}
+		}
+	}
+	return links;
 }
 
 } // namespace BlackDahlia

@@ -25,3 +25,7 @@ Il motore individua l'edizione tramite le impronte di `BD.AEX`, `MAINMENU.SMK` e
 Riferimenti tecnici [MultimediaWiki IAVF](https://wiki.multimedia.cx/index.php/IAVF) e [analisi IAVF di Alex Bevilacqua](https://alexbevi.com/blog/2026/07/15/reconstructing-rippers-iavf-media-pipeline/).
 
 Codice GPL-3.0-or-later. La copia del gioco è richiesta per l'esecuzione.
+
+## Viste collegate
+
+Premi **N** nel panorama per vedere i passaggi locali ricavati dagli eventi AGES. Per provarli, scegli **Panorami**, poi `C06A.AEX` con `C06S2A.SMK`. Sono disponibili N1 e N3. Il selettore espone le destinazioni senza eseguire le condizioni e le azioni intermedie degli eventi. `--boot-param=8` verifica questi due collegamenti e decodifica il primo fotogramma delle destinazioni.
