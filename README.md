@@ -8,13 +8,15 @@ Nella prima scena premi **D** o fai clic destro per aprire l'elenco dei dettagli
 
 Premi **V** nel panorama per aprire **Filmati della scena**. Il motore associa i riferimenti AGES `.tsh` ai file Smacker `.ssk` presenti nei dati originali. Un clic o Spazio interrompe la riproduzione e riporta al panorama.
 
+Dal menu scegli **Panorami** per sfogliare i filmati panoramici citati dagli script AGES e aprirli dalle cartelle dei dischi. L'elenco distingue le varianti dello stesso file su dischi diversi. **Backspace** torna al menu dopo la visione.
+
 ## Compilazione
 
 1. Copia `engines/blackdahlia` in `engines` nei sorgenti di ScummVM.
 2. Aggiungi `--enable-engine=blackdahlia` al comando `configure` o `create_project` e ricompila.
 3. In ScummVM usa **Aggiungi gioco** e seleziona la cartella che contiene `BDAHLIA` e `P1A`.
 
-Il collaudo su Windows x64 ha verificato il rilevamento e la riproduzione dei 61 fotogrammi del panorama da 2.560 × 512 pixel con dispositivi SDL simulati. Il test grafico Windows ha verificato il trascinamento, i due bordi e le frecce da tastiera. L'opzione `--boot-param=1` verifica il caricamento dei dettagli e riproduce il panorama fino all'ultimo fotogramma. `--boot-param=2` apre direttamente la vista interattiva. `--boot-param=3` apre direttamente il menu. `--boot-param=4` verifica l'apertura dei filmati della scena e riproduce per intero il più breve.
+Il collaudo su Windows x64 ha verificato il rilevamento e la riproduzione dei 61 fotogrammi del panorama da 2.560 × 512 pixel con dispositivi SDL simulati. Il test grafico Windows ha verificato il trascinamento, i due bordi e le frecce da tastiera. L'opzione `--boot-param=1` verifica il caricamento dei dettagli e riproduce il panorama fino all'ultimo fotogramma. `--boot-param=2` apre direttamente la vista interattiva. `--boot-param=3` apre direttamente il menu. `--boot-param=4` verifica l'apertura dei filmati della scena e riproduce per intero il più breve. `--boot-param=5` scansiona gli script e decodifica il primo fotogramma di ciascuna voce del catalogo. Per l'edizione esaminata sono state verificate 145 voci.
 
 ## Formati
 
