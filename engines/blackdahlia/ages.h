@@ -14,12 +14,25 @@ class SeekableReadStream;
 
 namespace BlackDahlia {
 
+struct AgesBlock {
+	byte kind;
+	Common::String name;
+	uint16 body;
+	uint16 end;
+};
+
 struct AgesScript {
 	Common::Array<Common::String> symbols;
 	Common::Array<Common::String> resources;
-	Common::Array<Common::String> literals;
+	Common::Array<AgesBlock> blocks;
 
 	bool load(Common::SeekableReadStream &input);
+	bool getStartupTarget(Common::String &script, Common::String &entry) const;
+
+private:
+	Common::Array<byte> _bytes;
+	uint32 _literalStart = 0;
+	uint32 _codeStart = 0;
 };
 
 } // namespace BlackDahlia

@@ -13,6 +13,11 @@ namespace {
 
 constexpr uint32 kHeaderSize = 0x79;
 constexpr uint32 kMaxScriptSize = 4 * 1024 * 1024;
+constexpr byte kNamedBlock = 2;
+constexpr byte kExternalBlock = 5;
+constexpr byte kEventBlock = 6;
+constexpr byte kStartupAssignment = 0x10;
+constexpr byte kScriptTransfer = 0x23;
 
 struct StringTable {
 	uint32 offset;
@@ -49,6 +54,37 @@ bool readTable(const Common::Array<byte> &bytes, const StringTable &table,
 	return true;
 }
 
+bool readBlocks(const Common::Array<byte> &bytes, const StringTable &symbols, uint32 offset,
+                uint16 count, Common::Array<AgesBlock> &blocks) {
+	static constexpr byte headerSizes[] = {14, 13, 11, 14, 12, 15};
+	for (uint i = 0; i < count; ++i) {
+		if (offset >= bytes.size())
+			return false;
+		const byte *record = bytes.data() + offset;
+		const byte kind = record[0];
+		if (kind >= ARRAYSIZE(headerSizes) || headerSizes[kind] > bytes.size() - offset)
+			return false;
+
+		const uint16 symbol = READ_LE_UINT16(record + 3);
+		if (symbol < symbols.offset)
+			return false;
+		AgesBlock block = {kind, Common::String(), 0, 0};
+		if (!readString(bytes.data() + symbols.offset, symbols.textSize, symbol - symbols.offset, block.name))
+			return false;
+
+		offset += headerSizes[kind];
+		if (kind != kExternalBlock) {
+			block.body = READ_LE_UINT16(record + headerSizes[kind] - 4);
+			block.end = READ_LE_UINT16(record + headerSizes[kind] - 2);
+			if (block.body != offset || block.end <= block.body || block.end > bytes.size())
+				return false;
+			offset = block.end;
+		}
+		blocks.push_back(Common::move(block));
+	}
+	return offset == bytes.size();
+}
+
 } // namespace
 
 bool AgesScript::load(Common::SeekableReadStream &input) {
@@ -71,26 +107,58 @@ bool AgesScript::load(Common::SeekableReadStream &input) {
 	const StringTable symbolTable = {READ_LE_UINT32(header + 0x5f), READ_LE_UINT32(header + 0x63),
 	                                READ_LE_UINT32(header + 0x67), READ_LE_UINT16(header + 0x6b)};
 	const uint32 nextBlock = READ_LE_UINT32(header + 0x6d);
+	const uint32 codeStart = READ_LE_UINT32(header + 0x71);
+	const uint16 blockCount = READ_LE_UINT16(header + 0x75);
 	AgesScript parsed;
 	if (!readTable(bytes, symbolTable, parsed.symbols) ||
 	    !readTable(bytes, resourceTable, parsed.resources) ||
 	    symbolTable.offset + symbolTable.size != resourceTable.offset)
 		return false;
 
-	uint32 offset = resourceTable.offset + resourceTable.size;
-	if (nextBlock < offset || nextBlock > bytes.size())
+	const uint32 literalStart = resourceTable.offset + resourceTable.size;
+	if (nextBlock < literalStart || nextBlock != codeStart || codeStart > bytes.size() ||
+	    !readBlocks(bytes, symbolTable, codeStart, blockCount, parsed.blocks))
 		return false;
-	while (offset < nextBlock) {
-		Common::String literal;
-		if (!readString(header, nextBlock, offset, literal))
-			return false;
-		offset += literal.size() + 1;
-		if (!literal.empty())
-			parsed.literals.push_back(Common::move(literal));
-	}
 
+	parsed._literalStart = literalStart;
+	parsed._codeStart = codeStart;
+	parsed._bytes = Common::move(bytes);
 	*this = Common::move(parsed);
 	return true;
+}
+
+bool AgesScript::getStartupTarget(Common::String &script, Common::String &entry) const {
+	for (const auto &block : blocks) {
+		if (block.kind != kNamedBlock || !block.name.equalsIgnoreCase("start_game"))
+			continue;
+		const uint32 eventOffset = block.body;
+		if (block.end - eventOffset < 9 || _bytes[eventOffset] != kEventBlock)
+			return false;
+		const byte *event = _bytes.data() + eventOffset;
+		const uint16 eventName = READ_LE_UINT16(event + 3);
+		const uint16 body = READ_LE_UINT16(event + 5);
+		const uint16 end = READ_LE_UINT16(event + 7);
+		Common::String name;
+		if (body != eventOffset + 9 || end <= body || end > block.end ||
+		    eventName < _literalStart || !readString(_bytes.data(), _codeStart, eventName, name) ||
+		    !name.equalsIgnoreCase("INIT"))
+			return false;
+
+		// The verified startup sequence has fixed-size assignment records
+		// before the instruction that transfers control to the scene script.
+		uint32 pc = body;
+		while (end - pc >= 14 && _bytes[pc] == kStartupAssignment)
+			pc += 14;
+		if (end - pc < 7 || _bytes[pc] != kScriptTransfer)
+			return false;
+
+		const uint16 scriptOffset = READ_LE_UINT16(_bytes.data() + pc + 3);
+		const uint16 entryOffset = READ_LE_UINT16(_bytes.data() + pc + 5);
+		return scriptOffset >= _literalStart && entryOffset >= _literalStart &&
+		       readString(_bytes.data(), _codeStart, scriptOffset, script) &&
+		       readString(_bytes.data(), _codeStart, entryOffset, entry) && !entry.empty();
+	}
+	return false;
 }
 
 } // namespace BlackDahlia

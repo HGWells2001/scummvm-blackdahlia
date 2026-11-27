@@ -61,6 +61,7 @@ private:
 	bool browsePanoramas(Common::FSDirectory &data, bool verifyOnly);
 	bool playIavf(Common::FSDirectory &data, const Common::Path &path);
 	bool verifyIavfFiles(Common::FSDirectory &data);
+	bool verifyAgesFiles(Common::FSDirectory &data);
 	bool previewScene(Common::FSDirectory &data, int bootMode, const AgesPanorama *panorama = nullptr);
 };
 
@@ -332,15 +333,48 @@ void BlackDahliaEngine::showSceneDetails(Common::FSDirectory &data, const Common
 		_system->delayMillis(10);
 }
 
-static Common::Path firstSceneScript(Common::FSDirectory &data) {
+static bool loadFirstSceneScript(Common::FSDirectory &data, Common::Path &path, AgesScript &sceneScript) {
 	AgesScript bootScript;
-	if (!loadAgesScript(data, Common::Path("BDAHLIA/SCRIPT/BD.AEX"), bootScript))
-		return Common::Path();
-	for (const auto &literal : bootScript.literals) {
-		if (isLocalName(literal, ".aex"))
-			return Common::Path("BDAHLIA/SCRIPT").appendComponent(literal);
+	Common::String target;
+	Common::String entry;
+	if (!loadAgesScript(data, Common::Path("BDAHLIA/SCRIPT/BD.AEX"), bootScript) ||
+	    !bootScript.getStartupTarget(target, entry) || !isLocalName(target, ".aex"))
+		return false;
+
+	path = Common::Path("BDAHLIA/SCRIPT").appendComponent(target);
+	if (!loadAgesScript(data, path, sceneScript))
+		return false;
+	for (const auto &block : sceneScript.blocks) {
+		if (block.body && block.name.equalsIgnoreCase(entry)) {
+			debug(1, "Black Dahlia: AGES startup target %s/%s", target.c_str(), entry.c_str());
+			return true;
+		}
 	}
-	return Common::Path();
+	return false;
+}
+
+bool BlackDahliaEngine::verifyAgesFiles(Common::FSDirectory &data) {
+	const Common::Path scriptFolder("BDAHLIA/SCRIPT/");
+	Common::ArchiveMemberList members;
+	data.listMembers(members);
+	uint files = 0;
+	uint blocks = 0;
+	for (const auto &member : members) {
+		const Common::Path path = member->getPathInArchive();
+		if (!path.getParent().equalsIgnoreCase(scriptFolder) || !isLocalName(path.baseName(), ".aex"))
+			continue;
+		AgesScript script;
+		if (!loadAgesScript(data, path, script)) {
+			warning("Black Dahlia: invalid AGES structure in %s", path.toString().c_str());
+			return false;
+		}
+		++files;
+		blocks += script.blocks.size();
+	}
+	debug(1, "Black Dahlia: verified %u AGES scripts and %u blocks", files, blocks);
+	Common::Path path;
+	AgesScript scene;
+	return files != 0 && loadFirstSceneScript(data, path, scene);
 }
 
 bool BlackDahliaEngine::browsePanoramas(Common::FSDirectory &data, bool verifyOnly) {
@@ -383,11 +417,16 @@ bool BlackDahliaEngine::browsePanoramas(Common::FSDirectory &data, bool verifyOn
 
 bool BlackDahliaEngine::previewScene(Common::FSDirectory &data, int bootMode, const AgesPanorama *panorama) {
 	const bool singlePass = bootMode == 1;
-	const Common::Path scriptPath = panorama ? panorama->script : firstSceneScript(data);
+	Common::Path scriptPath;
 	const Common::Path section = panorama ? panorama->media.getParent() : Common::Path("P1A");
 	AgesScript sceneScript;
-	if (scriptPath.empty() || !loadAgesScript(data, scriptPath, sceneScript))
+	if (panorama) {
+		scriptPath = panorama->script;
+		if (!loadAgesScript(data, scriptPath, sceneScript))
+			return false;
+	} else if (!loadFirstSceneScript(data, scriptPath, sceneScript)) {
 		return false;
+	}
 
 	const auto discs = listDiscSections(data);
 	const auto movies = resolveSceneResources(data, section, discs, sceneScript, true);
@@ -670,6 +709,9 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 6) {
 		if (!verifyIavfFiles(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare i filmati IAVF.");
+	} else if (bootMode == 7) {
+		if (!verifyAgesFiles(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare gli script AGES.");
 	} else if (bootMode != 3 && !playIavf(data, Common::Path("P1A/BDINTRO.TSH"))) {
 		result = Common::Error(Common::kUnknownError, "Impossibile decodificare l'introduzione di Black Dahlia.");
 	} else {
@@ -705,4 +747,3 @@ REGISTER_PLUGIN_DYNAMIC(BLACKDAHLIA, PLUGIN_TYPE_ENGINE, BlackDahlia::MetaEngine
 #else
 REGISTER_PLUGIN_STATIC(BLACKDAHLIA, PLUGIN_TYPE_ENGINE, BlackDahlia::MetaEngine);
 #endif
-
