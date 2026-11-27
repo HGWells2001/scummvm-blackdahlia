@@ -30,6 +30,8 @@
 #include "image/pcx.h"
 #include "video/smk_decoder.h"
 
+#include <math.h>
+
 namespace BlackDahlia {
 
 static const int kWidth = 640;
@@ -46,6 +48,52 @@ struct PanoramaHotspot {
 	Common::Rect bounds;
 	int destination;
 };
+
+class PanoramaProjection {
+public:
+	void prepare(int width, int height);
+	int sourceX(int x, int offset) const { return (_columns[x] + offset) % _width; }
+	int sourceY(int x, int y) const { return _rows[y * kWidth + x]; }
+	int width() const { return _width; }
+	const Common::Rect &viewport() const { return _viewport; }
+
+private:
+	int _width = 0;
+	int _height = 0;
+	Common::Rect _viewport;
+	Common::Array<uint16> _columns;
+	Common::Array<uint16> _rows;
+};
+
+void PanoramaProjection::prepare(int width, int height) {
+	if (width == _width && height == _height)
+		return;
+	_width = width;
+	_height = height;
+	const int viewHeight = MIN(kHeight, height);
+	const int top = (kHeight - viewHeight) / 2;
+	_viewport = Common::Rect(0, top, kWidth, top + viewHeight);
+	_columns.resize(kWidth);
+	_rows.resize(kHeight * kWidth);
+
+	// Treat the source strip as a full turn around the camera. Fit the
+	// perspective window inside its vertical span, including at the edges.
+	const double radius = width / (2.0 * M_PI);
+	const double halfWidth = kWidth / 2.0;
+	const double verticalFit = radius * viewHeight / height;
+	const double fitSquared = verticalFit * verticalFit;
+	const double focal = MAX(radius, sqrt((fitSquared +
+		sqrt(fitSquared * (fitSquared + 4.0 * halfWidth * halfWidth))) / 2.0));
+	for (int x = 0; x < kWidth; ++x) {
+		const double rayX = (x + 0.5 - halfWidth) / focal;
+		const double verticalScale = radius * sqrt(1.0 + rayX * rayX) / focal;
+		_columns[x] = static_cast<int>(halfWidth + radius * atan(rayX));
+		for (int y = top; y < _viewport.bottom; ++y) {
+			const double sourceY = height / 2.0 + (y - top + 0.5 - viewHeight / 2.0) * verticalScale;
+			_rows[y * kWidth + x] = CLIP(static_cast<int>(sourceY), 0, height - 1);
+		}
+	}
+}
 
 class BlackDahliaEngine final : public Engine {
 public:
@@ -73,6 +121,8 @@ private:
 	bool previewView(Common::FSDirectory &data, int bootMode, const AgesPanorama *panorama,
 	                 Common::Array<AgesPanorama> &history, AgesPanorama &next);
 	bool verifyNavigation(Common::FSDirectory &data);
+	PanoramaProjection _projection;
+	Common::Array<byte> _panoramaPixels;
 };
 
 bool BlackDahliaEngine::interrupted() {
@@ -101,11 +151,12 @@ static bool usableHotspot(const Common::Rect &region, int width) {
 }
 
 static int hotspotDestination(const Common::Array<PanoramaHotspot> &regions, const Common::Point &position,
-                              int width, int offset, const Common::Rect &viewport, int sourceY) {
-	if (!viewport.contains(position))
+                              const PanoramaProjection &projection, int offset) {
+	if (!projection.viewport().contains(position))
 		return -1;
-	const int x = (position.x - viewport.left + offset) % width;
-	const int y = position.y - viewport.top + sourceY;
+	const int width = projection.width();
+	const int x = projection.sourceX(position.x, offset);
+	const int y = projection.sourceY(position.x, position.y);
 	int destination = -1;
 	for (const auto &region : regions) {
 		if (!usableHotspot(region.bounds, width))
@@ -120,13 +171,17 @@ static int hotspotDestination(const Common::Array<PanoramaHotspot> &regions, con
 }
 
 void BlackDahliaEngine::presentPanorama(const Graphics::Surface &frame, int offset, const Common::Array<PanoramaHotspot> *regions) {
-	const int height = MIN<int>(kHeight, frame.h);
-	const int sourceY = (frame.h - height) / 2;
-	const int targetY = (kHeight - height) / 2;
-	const int firstWidth = MIN<int>(kWidth, frame.w - offset);
-	_system->copyRectToScreen(frame.getBasePtr(offset, sourceY), frame.pitch, 0, targetY, firstWidth, height);
-	if (firstWidth < kWidth)
-		_system->copyRectToScreen(frame.getBasePtr(0, sourceY), frame.pitch, firstWidth, targetY, kWidth - firstWidth, height);
+	_projection.prepare(frame.w, frame.h);
+	const Common::Rect &viewport = _projection.viewport();
+	_panoramaPixels.resize(kWidth * kHeight);
+	int columns[kWidth];
+	for (int x = 0; x < kWidth; ++x)
+		columns[x] = _projection.sourceX(x, offset);
+	for (int y = viewport.top; y < viewport.bottom; ++y) {
+		byte *row = _panoramaPixels.data() + y * kWidth;
+		for (int x = 0; x < kWidth; ++x)
+			row[x] = *static_cast<const byte *>(frame.getBasePtr(columns[x], _projection.sourceY(x, y)));
+	}
 	if (regions && !regions->empty()) {
 		byte palette[256 * 3];
 		_system->getPaletteManager()->grabPalette(palette, 0, 256);
@@ -139,22 +194,32 @@ void BlackDahliaEngine::presentPanorama(const Graphics::Surface &frame, int offs
 				brightness = value;
 			}
 		}
-		if (Graphics::Surface *screen = _system->lockScreen()) {
-			const Common::Rect viewport(0, targetY, kWidth, targetY + height);
-			for (const auto &region : *regions) {
-				if (!usableHotspot(region.bounds, frame.w))
+		for (const auto &region : *regions) {
+			if (!usableHotspot(region.bounds, frame.w))
+				continue;
+			const auto insideColumn = [&](int x) {
+				const int distance = (columns[x] - region.bounds.left + frame.w) % frame.w;
+				return distance < region.bounds.width();
+			};
+			for (int x = 0; x < kWidth; ++x) {
+				if (!insideColumn(x))
 					continue;
-				for (int shift = -frame.w; shift <= frame.w; shift += frame.w) {
-					Common::Rect bounds = region.bounds;
-					bounds.translate(shift - offset, targetY - sourceY);
-					bounds.clip(viewport);
-					if (!bounds.isEmpty())
-						screen->frameRect(bounds, brightest);
+				const bool side = x == 0 || x == kWidth - 1 || !insideColumn(x - 1) || !insideColumn(x + 1);
+				int first = viewport.top;
+				while (first < viewport.bottom && _projection.sourceY(x, first) < region.bounds.top)
+					++first;
+				int end = first;
+				while (end < viewport.bottom && _projection.sourceY(x, end) < region.bounds.bottom)
+					++end;
+				for (int y = first; y < end; ++y) {
+					if (side || y == first || y == end - 1)
+						_panoramaPixels[y * kWidth + x] = brightest;
 				}
 			}
-			_system->unlockScreen();
 		}
 	}
+	_system->copyRectToScreen(_panoramaPixels.data() + viewport.top * kWidth,
+	                         kWidth, 0, viewport.top, kWidth, viewport.height());
 	_system->updateScreen();
 }
 
@@ -586,13 +651,15 @@ bool BlackDahliaEngine::verifyNavigation(Common::FSDirectory &data) {
 	if (regions.size() != 2 || regions[0].bounds != Common::Rect(1249, 181, 1481, 399) ||
 	    regions[1].bounds != Common::Rect(267, 153, 560, 408))
 		return false;
-	const Common::Rect viewport(0, 0, kWidth, kHeight);
-	if (hotspotDestination(regions, Common::Point(50, 200), 2560, 1200, viewport, 16) != 0 ||
-	    hotspotDestination(regions, Common::Point(350, 200), 2560, 2500, viewport, 16) != 1 ||
-	    hotspotDestination(regions, Common::Point(10, 200), 2560, 2500, viewport, 16) != -1)
+	_projection.prepare(2560, 512);
+	const Common::Rect &viewport = _projection.viewport();
+	if (_projection.sourceY(0, 0) >= _projection.sourceY(kWidth / 2, 0) ||
+	    hotspotDestination(regions, Common::Point(50, 200), _projection, 1200) != 0 ||
+	    hotspotDestination(regions, Common::Point(350, 200), _projection, 2500) != 1 ||
+	    hotspotDestination(regions, Common::Point(10, 200), _projection, 2500) != -1)
 		return false;
 	regions.push_back({Common::Rect(2540, 150, 2580, 250), 0});
-	if (hotspotDestination(regions, Common::Point(70, 200), 2560, 2500, viewport, 16) != 0)
+	if (hotspotDestination(regions, Common::Point(320, 200), _projection, 2250) != 0)
 		return false;
 	regions.pop_back();
 	PanoramaMouse mouse(viewport);
@@ -629,7 +696,7 @@ bool BlackDahliaEngine::verifyNavigation(Common::FSDirectory &data) {
 		if (!openSmacker(data, link.media, decoder) || !decoder.decodeNextFrame())
 			return false;
 	}
-	debug(1, "Black Dahlia: verified C06A hotspot destinations, panorama wrap and click versus drag");
+	debug(1, "Black Dahlia: verified cylindrical projection, hotspot wrap and click versus drag");
 	return true;
 }
 
@@ -763,8 +830,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 				bool clicked = false;
 				pan += mouse.handleEvent(event, cursorDirty, clicked);
 				if (clicked && showRegions && frame) {
-					clickedLink = hotspotDestination(linkRegions, event.mouse, frame->w, offset, viewport,
-					                                 (frame->h - viewportHeight) / 2);
+					clickedLink = hotspotDestination(linkRegions, event.mouse, _projection, offset);
 					openLinks |= clickedLink >= 0;
 				}
 			}
