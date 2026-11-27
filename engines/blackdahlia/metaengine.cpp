@@ -39,6 +39,7 @@ struct AgesPanorama {
 	Common::Path script;
 	Common::Path media;
 	uint16 blockOffset = 0;
+	int horizontalOffset = 0;
 };
 
 class BlackDahliaEngine final : public Engine {
@@ -64,7 +65,8 @@ private:
 	bool verifyIavfFiles(Common::FSDirectory &data);
 	bool verifyAgesFiles(Common::FSDirectory &data);
 	bool previewScene(Common::FSDirectory &data, int bootMode, const AgesPanorama *panorama = nullptr);
-	bool previewView(Common::FSDirectory &data, int bootMode, const AgesPanorama *panorama, AgesPanorama &next);
+	bool previewView(Common::FSDirectory &data, int bootMode, const AgesPanorama *panorama,
+	                 Common::Array<AgesPanorama> &history, AgesPanorama &next);
 	bool verifyNavigation(Common::FSDirectory &data);
 };
 
@@ -447,9 +449,10 @@ bool BlackDahliaEngine::browsePanoramas(Common::FSDirectory &data, bool verifyOn
 
 bool BlackDahliaEngine::previewScene(Common::FSDirectory &data, int bootMode, const AgesPanorama *panorama) {
 	AgesPanorama current = panorama ? *panorama : AgesPanorama();
+	Common::Array<AgesPanorama> history;
 	while (!shouldQuit()) {
 		AgesPanorama next;
-		if (!previewView(data, bootMode, current.script.empty() ? nullptr : &current, next))
+		if (!previewView(data, bootMode, current.script.empty() ? nullptr : &current, history, next))
 			return false;
 		if (next.script.empty())
 			break;
@@ -520,7 +523,8 @@ bool BlackDahliaEngine::verifyNavigation(Common::FSDirectory &data) {
 	return true;
 }
 
-bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, const AgesPanorama *panorama, AgesPanorama &next) {
+bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, const AgesPanorama *panorama,
+                                   Common::Array<AgesPanorama> &history, AgesPanorama &next) {
 	const bool singlePass = bootMode == 1;
 	Common::Path scriptPath;
 	Common::String viewFile;
@@ -596,7 +600,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 		mouse.show(_eventMan->getMousePos());
 	const Graphics::Surface *frame = nullptr;
 	uint frameCount = 0;
-	int offset = 0;
+	int offset = panorama ? panorama->horizontalOffset % width : 0;
 	if (stillImage) {
 		frame = image.getSurface();
 		_system->getPaletteManager()->setPalette(image.getPalette());
@@ -617,6 +621,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 		bool openDetails = false;
 		bool openMovies = false;
 		bool openLinks = false;
+		bool goBack = false;
 		while (_eventMan->pollEvent(event)) {
 			if (event.type == Common::EVENT_KEYDOWN) {
 				if (event.kbd.keycode == Common::KEYCODE_ESCAPE || event.kbd.keycode == Common::KEYCODE_BACKSPACE)
@@ -631,6 +636,8 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 					openMovies = true;
 				else if (!event.kbdRepeat && event.kbd.keycode == Common::KEYCODE_n)
 					openLinks = true;
+				else if (!event.kbdRepeat && event.kbd.keycode == Common::KEYCODE_b)
+					goBack = true;
 			} else if (!singlePass) {
 				if (event.type == Common::EVENT_RBUTTONUP)
 					openDetails = true;
@@ -639,6 +646,11 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 		}
 		if (done || (singlePass && (stillImage || decoder.endOfVideo())))
 			break;
+		if (goBack && !history.empty() && !shouldQuit()) {
+			next = Common::move(history.back());
+			history.pop_back();
+			return true;
+		}
 		if (!singlePass && frame && (openLinks || (openDetails && !details.empty()) || (openMovies && !movies.empty()))) {
 			if (!stillImage)
 				decoder.pauseVideo(true);
@@ -649,6 +661,9 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 				} else {
 					const int selected = chooseSceneResource("Viste collegate", linkLabels);
 					if (selected >= 0 && !shouldQuit()) {
+						const AgesBlock *view = findView(sceneScript, panorama, media);
+						const uint16 blockOffset = view ? view->offset : 0;
+						history.push_back({scriptPath, media, blockOffset, offset});
 						next = links[selected];
 						return true;
 					}
@@ -831,7 +846,7 @@ int BlackDahliaEngine::runMainMenu(Common::FSDirectory &data) {
 	Common::U32StringArray alternatives;
 	alternatives.push_back(Common::U32String("Esci"));
 	alternatives.push_back(Common::U32String("Panorami"));
-	GUI::MessageDialog dialog(Common::U32String("D: dettagli. V: filmati. N: viste collegate. Backspace: menu."),
+	GUI::MessageDialog dialog(Common::U32String("D: dettagli. V: filmati. N: viste collegate. B: vista precedente. Backspace: menu."),
 	                          Common::U32String("Prima scena"), alternatives);
 	return dialog.runModal();
 }
