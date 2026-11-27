@@ -17,6 +17,8 @@ namespace BlackDahlia {
 struct AgesBlock {
 	byte kind;
 	Common::String name;
+	Common::String media;
+	uint16 offset;
 	uint16 body;
 	uint16 end;
 };
@@ -28,6 +30,7 @@ struct AgesScript {
 
 	bool load(Common::SeekableReadStream &input);
 	bool getStartupTarget(Common::String &script, Common::String &entry) const;
+	const AgesBlock *getInitialView(const Common::String &entry) const;
 
 private:
 	Common::Array<byte> _bytes;

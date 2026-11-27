@@ -14,10 +14,13 @@ namespace {
 constexpr uint32 kHeaderSize = 0x79;
 constexpr uint32 kMaxScriptSize = 4 * 1024 * 1024;
 constexpr byte kNamedBlock = 2;
+constexpr byte kViewBlock = 3;
 constexpr byte kExternalBlock = 5;
 constexpr byte kEventBlock = 6;
 constexpr byte kStartupAssignment = 0x10;
 constexpr byte kScriptTransfer = 0x23;
+constexpr byte kBlockTransfer = 0x15;
+constexpr byte kEndBlock = 0x38;
 
 struct StringTable {
 	uint32 offset;
@@ -54,11 +57,11 @@ bool readTable(const Common::Array<byte> &bytes, const StringTable &table,
 	return true;
 }
 
-bool readBlocks(const Common::Array<byte> &bytes, const StringTable &symbols, uint32 offset,
+bool readBlocks(const Common::Array<byte> &bytes, const StringTable &symbols, const StringTable &resources, uint32 offset,
                 uint16 count, Common::Array<AgesBlock> &blocks) {
 	static constexpr byte headerSizes[] = {14, 13, 11, 14, 12, 15};
 	for (uint i = 0; i < count; ++i) {
-		if (offset >= bytes.size())
+		if (offset >= bytes.size() || offset > 0xffff)
 			return false;
 		const byte *record = bytes.data() + offset;
 		const byte kind = record[0];
@@ -68,9 +71,15 @@ bool readBlocks(const Common::Array<byte> &bytes, const StringTable &symbols, ui
 		const uint16 symbol = READ_LE_UINT16(record + 3);
 		if (symbol < symbols.offset)
 			return false;
-		AgesBlock block = {kind, Common::String(), 0, 0};
+		AgesBlock block = {kind, Common::String(), Common::String(), static_cast<uint16>(offset), 0, 0};
 		if (!readString(bytes.data() + symbols.offset, symbols.textSize, symbol - symbols.offset, block.name))
 			return false;
+		if (kind == kViewBlock) {
+			const uint16 resource = READ_LE_UINT16(record + 5);
+			if (resource < resources.offset ||
+			    !readString(bytes.data() + resources.offset, resources.textSize, resource - resources.offset, block.media))
+				return false;
+		}
 
 		offset += headerSizes[kind];
 		if (kind != kExternalBlock) {
@@ -117,7 +126,7 @@ bool AgesScript::load(Common::SeekableReadStream &input) {
 
 	const uint32 literalStart = resourceTable.offset + resourceTable.size;
 	if (nextBlock < literalStart || nextBlock != codeStart || codeStart > bytes.size() ||
-	    !readBlocks(bytes, symbolTable, codeStart, blockCount, parsed.blocks))
+	    !readBlocks(bytes, symbolTable, resourceTable, codeStart, blockCount, parsed.blocks))
 		return false;
 
 	parsed._literalStart = literalStart;
@@ -159,6 +168,34 @@ bool AgesScript::getStartupTarget(Common::String &script, Common::String &entry)
 		       readString(_bytes.data(), _codeStart, entryOffset, entry) && !entry.empty();
 	}
 	return false;
+}
+
+const AgesBlock *AgesScript::getInitialView(const Common::String &entry) const {
+	for (const auto &block : blocks) {
+		if (block.kind != kNamedBlock || !block.name.equalsIgnoreCase(entry) || block.end - block.body < 9)
+			continue;
+		const byte *event = _bytes.data() + block.body;
+		const uint16 nameOffset = READ_LE_UINT16(event + 3);
+		const uint16 body = READ_LE_UINT16(event + 5);
+		const uint16 end = READ_LE_UINT16(event + 7);
+		Common::String name;
+		if (event[0] != kEventBlock || body != block.body + 9 || end > block.end || end < body + 15 ||
+		    nameOffset < _literalStart || !readString(_bytes.data(), _codeStart, nameOffset, name) ||
+		    !name.equalsIgnoreCase("INIT"))
+			continue;
+
+		// Resolve the transfer immediately before the closing INIT record.
+		const byte *transfer = _bytes.data() + end - 15;
+		if (transfer[0] != kBlockTransfer || transfer[8] != kEndBlock ||
+		    READ_LE_UINT16(transfer + 13) != kEventBlock)
+			continue;
+		const uint16 target = READ_LE_UINT16(transfer + 3);
+		for (const auto &view : blocks) {
+			if (view.kind == kViewBlock && view.offset == target)
+				return &view;
+		}
+	}
+	return nullptr;
 }
 
 } // namespace BlackDahlia

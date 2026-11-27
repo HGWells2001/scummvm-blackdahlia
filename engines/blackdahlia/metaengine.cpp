@@ -53,7 +53,7 @@ public:
 private:
 	bool interrupted();
 	void present(Video::SmackerDecoder &decoder, const Graphics::Surface &frame);
-	void presentPanorama(Video::SmackerDecoder &decoder, const Graphics::Surface &frame, int offset);
+	void presentPanorama(const Graphics::Surface &frame, int offset);
 	void drawMenuBackground(Common::FSDirectory &data);
 	int runMainMenu(Common::FSDirectory &data);
 	void showSceneDetails(Common::FSDirectory &data, const Common::Array<Common::Path> &details);
@@ -86,9 +86,7 @@ void BlackDahliaEngine::present(Video::SmackerDecoder &decoder, const Graphics::
 	_system->updateScreen();
 }
 
-void BlackDahliaEngine::presentPanorama(Video::SmackerDecoder &decoder, const Graphics::Surface &frame, int offset) {
-	if (decoder.hasDirtyPalette())
-		_system->getPaletteManager()->setPalette(decoder.getPalette(), 0, 256);
+void BlackDahliaEngine::presentPanorama(const Graphics::Surface &frame, int offset) {
 	const int height = MIN<int>(kHeight, frame.h);
 	const int sourceY = (frame.h - height) / 2;
 	const int targetY = (kHeight - height) / 2;
@@ -196,6 +194,21 @@ static bool loadAgesScript(Common::FSDirectory &data, const Common::Path &path, 
 	return file.open(path, data) && script.load(file);
 }
 
+static bool isPanoramaFile(Common::File &file, bool stillImage) {
+	byte header[12];
+	if (file.read(header, sizeof(header)) != sizeof(header))
+		return false;
+	if (stillImage) {
+		const int width = READ_LE_UINT16(header + 8) - READ_LE_UINT16(header + 4) + 1;
+		const int height = READ_LE_UINT16(header + 10) - READ_LE_UINT16(header + 6) + 1;
+		return header[0] == 0x0a && header[3] == 8 && width >= 2 * kWidth && width <= 4096 && height == 512;
+	}
+	const uint32 magic = READ_BE_UINT32(header);
+	const uint32 width = READ_LE_UINT32(header + 4);
+	return (magic == MKTAG('S', 'M', 'K', '2') || magic == MKTAG('S', 'M', 'K', '4')) &&
+	       width >= 2 * kWidth && width <= 4096 && READ_LE_UINT32(header + 8) == 512;
+}
+
 static Common::Array<AgesPanorama> listPanoramas(Common::FSDirectory &data) {
 	const Common::Path scriptFolder("BDAHLIA/SCRIPT/");
 	Common::ArchiveMemberList members;
@@ -209,16 +222,10 @@ static Common::Array<AgesPanorama> listPanoramas(Common::FSDirectory &data) {
 		name.toLowercase();
 		if (section.equalsIgnoreCase(scriptFolder) && isLocalName(name, ".aex")) {
 			scripts.push_back(path);
-		} else if (isLocalName(name, ".smk") && !section.empty() && section.getParent().empty() &&
+		} else if ((isLocalName(name, ".smk") || isLocalName(name, ".pcx")) && !section.empty() && section.getParent().empty() &&
 		           data.hasFile(section.appendComponent("_DISKID.ID"))) {
 			Common::File file;
-			if (!file.open(path, data) || file.size() < 104)
-				continue;
-			const uint32 magic = file.readUint32BE();
-			const uint32 width = file.readUint32LE();
-			const uint32 height = file.readUint32LE();
-			if ((magic == MKTAG('S', 'M', 'K', '2') || magic == MKTAG('S', 'M', 'K', '4')) &&
-			    width >= 2 * kWidth && width <= 4096 && height == 512)
+			if (file.open(path, data) && isPanoramaFile(file, name.hasSuffix(".pcx")))
 				panoramicMedia[name].push_back(path);
 		}
 	}
@@ -228,7 +235,14 @@ static Common::Array<AgesPanorama> listPanoramas(Common::FSDirectory &data) {
 		AgesScript script;
 		if (!loadAgesScript(data, path, script))
 			continue;
-		for (const auto &name : listSceneResources(script, ".smk")) {
+		auto names = listSceneResources(script, ".smk");
+		for (const auto &block : script.blocks) {
+			Common::String name = block.media;
+			name.toLowercase();
+			if (isLocalName(name, ".pcx") && Common::find(names.begin(), names.end(), name) == names.end())
+				names.push_back(name);
+		}
+		for (const auto &name : names) {
 			const auto variants = panoramicMedia.find(name);
 			if (variants != panoramicMedia.end()) {
 				for (const auto &media : variants->_value)
@@ -293,7 +307,7 @@ bool BlackDahliaEngine::playSceneMovie(Common::FSDirectory &data, const Common::
 	return displayed || !completed;
 }
 
-static bool loadSceneDetail(Common::FSDirectory &data, const Common::Path &path, Image::PCXDecoder &decoder) {
+static bool loadSceneImage(Common::FSDirectory &data, const Common::Path &path, Image::PCXDecoder &decoder, bool panorama = false) {
 	Common::File file;
 	byte header[128];
 	if (!file.open(path, data) ||
@@ -303,12 +317,14 @@ static bool loadSceneDetail(Common::FSDirectory &data, const Common::Path &path,
 	const int width = READ_LE_UINT16(header + 8) - READ_LE_UINT16(header + 4) + 1;
 	const int height = READ_LE_UINT16(header + 10) - READ_LE_UINT16(header + 6) + 1;
 	const uint16 rowWidth = READ_LE_UINT16(header + 66);
+	const int maxWidth = panorama ? 4096 : kWidth;
+	const int maxHeight = panorama ? 512 : kHeight;
 	if (header[0] != 0x0a || header[1] != 5 || header[2] > 1 || header[3] != 8 || header[65] != 1 ||
-	    width <= 0 || width > kWidth || height <= 0 || height > kHeight ||
-	    rowWidth < width || rowWidth > kWidth || !file.seek(-769, SEEK_END) || file.readByte() != 0x0c ||
+	    width <= 0 || width > maxWidth || height <= 0 || height > maxHeight ||
+	    rowWidth < width || rowWidth > maxWidth || !file.seek(-769, SEEK_END) || file.readByte() != 0x0c ||
 	    !file.seek(0) || !decoder.loadStream(file))
 		return false;
-	debug(1, "Black Dahlia: loaded detail %s (%d x %d)", path.baseName().c_str(), width, height);
+	debug(1, "Black Dahlia: loaded %s %s (%d x %d)", panorama ? "panorama" : "detail", path.baseName().c_str(), width, height);
 	return true;
 }
 
@@ -318,7 +334,7 @@ void BlackDahliaEngine::showSceneDetails(Common::FSDirectory &data, const Common
 		return;
 
 	Image::PCXDecoder decoder;
-	if (!loadSceneDetail(data, details[selected], decoder)) {
+	if (!loadSceneImage(data, details[selected], decoder)) {
 		GUI::MessageDialog error("Impossibile aprire il dettaglio selezionato.");
 		error.runModal();
 		return;
@@ -333,7 +349,8 @@ void BlackDahliaEngine::showSceneDetails(Common::FSDirectory &data, const Common
 		_system->delayMillis(10);
 }
 
-static bool loadFirstSceneScript(Common::FSDirectory &data, Common::Path &path, AgesScript &sceneScript) {
+static bool loadFirstSceneScript(Common::FSDirectory &data, Common::Path &path, AgesScript &sceneScript,
+                                 Common::String &viewFile) {
 	AgesScript bootScript;
 	Common::String target;
 	Common::String entry;
@@ -344,13 +361,13 @@ static bool loadFirstSceneScript(Common::FSDirectory &data, Common::Path &path, 
 	path = Common::Path("BDAHLIA/SCRIPT").appendComponent(target);
 	if (!loadAgesScript(data, path, sceneScript))
 		return false;
-	for (const auto &block : sceneScript.blocks) {
-		if (block.body && block.name.equalsIgnoreCase(entry)) {
-			debug(1, "Black Dahlia: AGES startup target %s/%s", target.c_str(), entry.c_str());
-			return true;
-		}
-	}
-	return false;
+	const AgesBlock *view = sceneScript.getInitialView(entry);
+	if (!view || (!isLocalName(view->media, ".smk") && !isLocalName(view->media, ".pcx")))
+		return false;
+	viewFile = view->media;
+	debug(1, "Black Dahlia: AGES startup target %s/%s -> %s (%s)",
+	      target.c_str(), entry.c_str(), view->name.c_str(), viewFile.c_str());
+	return true;
 }
 
 bool BlackDahliaEngine::verifyAgesFiles(Common::FSDirectory &data) {
@@ -373,8 +390,9 @@ bool BlackDahliaEngine::verifyAgesFiles(Common::FSDirectory &data) {
 	}
 	debug(1, "Black Dahlia: verified %u AGES scripts and %u blocks", files, blocks);
 	Common::Path path;
+	Common::String view;
 	AgesScript scene;
-	return files != 0 && loadFirstSceneScript(data, path, scene);
+	return files != 0 && loadFirstSceneScript(data, path, scene, view);
 }
 
 bool BlackDahliaEngine::browsePanoramas(Common::FSDirectory &data, bool verifyOnly) {
@@ -386,11 +404,19 @@ bool BlackDahliaEngine::browsePanoramas(Common::FSDirectory &data, bool verifyOn
 	if (verifyOnly) {
 		const auto discs = listDiscSections(data);
 		uint crossDisc = 0;
+		uint stillImages = 0;
 		for (const auto &panorama : panoramas) {
-			Video::SmackerDecoder decoder;
-			if (!openSmacker(data, panorama.media, decoder) || !decoder.decodeNextFrame()) {
-				warning("Black Dahlia: could not decode %s", panorama.media.toString().c_str());
-				return false;
+			if (panorama.media.baseName().hasSuffixIgnoreCase(".pcx")) {
+				Image::PCXDecoder image;
+				if (!loadSceneImage(data, panorama.media, image, true))
+					return false;
+				++stillImages;
+			} else {
+				Video::SmackerDecoder decoder;
+				if (!openSmacker(data, panorama.media, decoder) || !decoder.decodeNextFrame()) {
+					warning("Black Dahlia: could not decode %s", panorama.media.toString().c_str());
+					return false;
+				}
 			}
 			AgesScript script;
 			if (!loadAgesScript(data, panorama.script, script))
@@ -404,6 +430,7 @@ bool BlackDahliaEngine::browsePanoramas(Common::FSDirectory &data, bool verifyOn
 			}
 		}
 		debug(1, "Black Dahlia: decoded the first frame of all %u catalogue entries", panoramas.size());
+		debug(1, "Black Dahlia: verified %u static PCX panoramas", stillImages);
 		debug(1, "Black Dahlia: resolved %u cross-disc references", crossDisc);
 		return true;
 	}
@@ -418,13 +445,14 @@ bool BlackDahliaEngine::browsePanoramas(Common::FSDirectory &data, bool verifyOn
 bool BlackDahliaEngine::previewScene(Common::FSDirectory &data, int bootMode, const AgesPanorama *panorama) {
 	const bool singlePass = bootMode == 1;
 	Common::Path scriptPath;
+	Common::String viewFile;
 	const Common::Path section = panorama ? panorama->media.getParent() : Common::Path("P1A");
 	AgesScript sceneScript;
 	if (panorama) {
 		scriptPath = panorama->script;
 		if (!loadAgesScript(data, scriptPath, sceneScript))
 			return false;
-	} else if (!loadFirstSceneScript(data, scriptPath, sceneScript)) {
+	} else if (!loadFirstSceneScript(data, scriptPath, sceneScript, viewFile)) {
 		return false;
 	}
 
@@ -451,38 +479,52 @@ bool BlackDahliaEngine::previewScene(Common::FSDirectory &data, int bootMode, co
 		return !shortest.empty() && playSceneMovie(data, shortest);
 	}
 
-	const auto videoNames = listSceneResources(sceneScript, ".smk");
-	if (!panorama && videoNames.empty())
-		return false;
-	const Common::Path media = panorama ? panorama->media : section.appendComponent(videoNames.front());
+	const Common::Path media = panorama ? panorama->media : section.appendComponent(viewFile);
+	const bool stillImage = media.baseName().hasSuffixIgnoreCase(".pcx");
 
 	Video::SmackerDecoder decoder;
-	if (!openSmacker(data, media, decoder) || decoder.getWidth() < kWidth)
+	Image::PCXDecoder image;
+	if (stillImage ? !loadSceneImage(data, media, image, true)
+	               : !openSmacker(data, media, decoder) || decoder.getWidth() < kWidth)
 		return false;
+	const int width = stillImage ? image.getSurface()->w : decoder.getWidth();
+	const int height = stillImage ? image.getSurface()->h : decoder.getHeight();
 
 	debug(1, "Black Dahlia: %s -> %s (%u symbols, %u resources), %u x %u",
 	      scriptPath.baseName().c_str(), media.toString().c_str(), sceneScript.symbols.size(),
-	      sceneScript.resources.size(), decoder.getWidth(), decoder.getHeight());
-	const auto details = resolveSceneResources(data, section, discs, sceneScript, false);
+	      sceneScript.resources.size(), width, height);
+	Common::Array<Common::Path> details;
+	for (const auto &detail : resolveSceneResources(data, section, discs, sceneScript, false)) {
+		Common::File file;
+		if (file.open(detail, data) && !isPanoramaFile(file, true))
+			details.push_back(detail);
+	}
 	if (singlePass) {
 		for (const auto &detail : details) {
-			Image::PCXDecoder image;
-			if (!loadSceneDetail(data, detail, image))
+			Image::PCXDecoder detailImage;
+			if (!loadSceneImage(data, detail, detailImage))
 				return false;
 		}
 	}
 	_system->fillScreen(0);
-	const int viewportHeight = MIN<int>(kHeight, decoder.getHeight());
+	const int viewportHeight = MIN<int>(kHeight, height);
 	const int viewportY = (kHeight - viewportHeight) / 2;
 	PanoramaMouse mouse(Common::Rect(0, viewportY, kWidth, viewportY + viewportHeight));
 	const uint originalCursors = mouse.load(data);
 	debug(1, "Black Dahlia: loaded %u original mouse cursors", originalCursors);
 	if (!singlePass)
 		mouse.show(_eventMan->getMousePos());
-	decoder.start();
 	const Graphics::Surface *frame = nullptr;
 	uint frameCount = 0;
 	int offset = 0;
+	if (stillImage) {
+		frame = image.getSurface();
+		_system->getPaletteManager()->setPalette(image.getPalette());
+		presentPanorama(*frame, offset);
+		frameCount = 1;
+	} else {
+		decoder.start();
+	}
 	bool done = false;
 	uint32 priorTick = _system->getMillis();
 
@@ -512,10 +554,11 @@ bool BlackDahliaEngine::previewScene(Common::FSDirectory &data, int bootMode, co
 				pan += mouse.handleEvent(event, cursorDirty);
 			}
 		}
-		if (done || (singlePass && decoder.endOfVideo()))
+		if (done || (singlePass && (stillImage || decoder.endOfVideo())))
 			break;
 		if (!singlePass && frame && ((openDetails && !details.empty()) || (openMovies && !movies.empty()))) {
-			decoder.pauseVideo(true);
+			if (!stillImage)
+				decoder.pauseVideo(true);
 			if (openMovies && !movies.empty()) {
 				const int selected = chooseSceneFile("Filmati della scena", movies);
 				if (selected >= 0 && !shouldQuit() && !playSceneMovie(data, movies[selected])) {
@@ -525,15 +568,19 @@ bool BlackDahliaEngine::previewScene(Common::FSDirectory &data, int bootMode, co
 			} else {
 				showSceneDetails(data, details);
 			}
-			decoder.pauseVideo(false);
+			if (!stillImage)
+				decoder.pauseVideo(false);
 			priorTick = _system->getMillis();
 			if (shouldQuit())
 				break;
-			_system->getPaletteManager()->setPalette(decoder.getPalette(), 0, 256);
+			if (stillImage)
+				_system->getPaletteManager()->setPalette(image.getPalette());
+			else
+				_system->getPaletteManager()->setPalette(decoder.getPalette(), 0, 256);
 			_system->fillScreen(0);
-			presentPanorama(decoder, *frame, offset);
+			presentPanorama(*frame, offset);
 		}
-		const bool nextFrame = decoder.needsUpdate();
+		const bool nextFrame = !stillImage && decoder.needsUpdate();
 		if (nextFrame) {
 			if (const Graphics::Surface *decoded = decoder.decodeNextFrame()) {
 				frame = decoded;
@@ -544,7 +591,9 @@ bool BlackDahliaEngine::previewScene(Common::FSDirectory &data, int bootMode, co
 			offset = (offset + pan) % frame->w;
 			if (offset < 0)
 				offset += frame->w;
-			presentPanorama(decoder, *frame, offset);
+			if (!stillImage && decoder.hasDirtyPalette())
+				_system->getPaletteManager()->setPalette(decoder.getPalette(), 0, 256);
+			presentPanorama(*frame, offset);
 		} else if (cursorDirty) {
 			_system->updateScreen();
 		}
