@@ -42,6 +42,11 @@ struct AgesPanorama {
 	int horizontalOffset = 0;
 };
 
+struct PanoramaHotspot {
+	Common::Rect bounds;
+	int destination;
+};
+
 class BlackDahliaEngine final : public Engine {
 public:
 	explicit BlackDahliaEngine(OSystem *system) : Engine(system) {}
@@ -55,7 +60,7 @@ public:
 private:
 	bool interrupted();
 	void present(Video::SmackerDecoder &decoder, const Graphics::Surface &frame);
-	void presentPanorama(const Graphics::Surface &frame, int offset, const Common::Array<Common::Rect> *regions = nullptr);
+	void presentPanorama(const Graphics::Surface &frame, int offset, const Common::Array<PanoramaHotspot> *regions = nullptr);
 	void drawMenuBackground(Common::FSDirectory &data);
 	int runMainMenu(Common::FSDirectory &data);
 	void showSceneDetails(Common::FSDirectory &data, const Common::Array<Common::Path> &details);
@@ -91,7 +96,30 @@ void BlackDahliaEngine::present(Video::SmackerDecoder &decoder, const Graphics::
 	_system->updateScreen();
 }
 
-void BlackDahliaEngine::presentPanorama(const Graphics::Surface &frame, int offset, const Common::Array<Common::Rect> *regions) {
+static bool usableHotspot(const Common::Rect &region, int width) {
+	return region.left < width && region.width() <= width;
+}
+
+static int hotspotDestination(const Common::Array<PanoramaHotspot> &regions, const Common::Point &position,
+                              int width, int offset, const Common::Rect &viewport, int sourceY) {
+	if (!viewport.contains(position))
+		return -1;
+	const int x = (position.x - viewport.left + offset) % width;
+	const int y = position.y - viewport.top + sourceY;
+	int destination = -1;
+	for (const auto &region : regions) {
+		if (!usableHotspot(region.bounds, width))
+			continue;
+		if (!region.bounds.contains(x, y) && !region.bounds.contains(x + width, y))
+			continue;
+		if (destination >= 0 && destination != region.destination)
+			return -1;
+		destination = region.destination;
+	}
+	return destination;
+}
+
+void BlackDahliaEngine::presentPanorama(const Graphics::Surface &frame, int offset, const Common::Array<PanoramaHotspot> *regions) {
 	const int height = MIN<int>(kHeight, frame.h);
 	const int sourceY = (frame.h - height) / 2;
 	const int targetY = (kHeight - height) / 2;
@@ -114,10 +142,10 @@ void BlackDahliaEngine::presentPanorama(const Graphics::Surface &frame, int offs
 		if (Graphics::Surface *screen = _system->lockScreen()) {
 			const Common::Rect viewport(0, targetY, kWidth, targetY + height);
 			for (const auto &region : *regions) {
-				if (region.left >= frame.w || region.width() > frame.w)
+				if (!usableHotspot(region.bounds, frame.w))
 					continue;
 				for (int shift = -frame.w; shift <= frame.w; shift += frame.w) {
-					Common::Rect bounds = region;
+					Common::Rect bounds = region.bounds;
 					bounds.translate(shift - offset, targetY - sourceY);
 					bounds.clip(viewport);
 					if (!bounds.isEmpty())
@@ -509,23 +537,19 @@ static const AgesBlock *findView(const AgesScript &script, const AgesPanorama *p
 static Common::Array<AgesPanorama> linkedPanoramas(Common::FSDirectory &data, const AgesScript &script,
                                                   const AgesPanorama *panorama, const Common::Path &scriptPath,
                                                   const Common::Path &media, Common::Array<Common::String> &labels,
-                                                  Common::Array<Common::Rect> &regions) {
+                                                  Common::Array<PanoramaHotspot> &regions) {
 	Common::Array<AgesPanorama> result;
 	const AgesBlock *view = findView(script, panorama, media);
 	if (!view)
 		return result;
 	for (const auto &link : script.getLinkedViews(*view)) {
 		const AgesBlock *target = link.target;
-		bool available = false;
-		for (const auto &row : result) {
-			if (row.blockOffset == target->offset) {
-				available = true;
-				break;
-			}
-		}
-		if (available) {
+		uint index = 0;
+		while (index < result.size() && result[index].blockOffset != target->offset)
+			++index;
+		if (index < result.size()) {
 			if (!link.region.isEmpty())
-				regions.push_back(link.region);
+				regions.push_back({link.region, static_cast<int>(index)});
 			continue;
 		}
 		const bool still = isLocalName(target->media, ".pcx");
@@ -538,7 +562,7 @@ static Common::Array<AgesPanorama> linkedPanoramas(Common::FSDirectory &data, co
 		result.push_back({scriptPath, path, target->offset});
 		labels.push_back(Common::String::format("%s - %s", target->name.c_str(), target->media.c_str()));
 		if (!link.region.isEmpty())
-			regions.push_back(link.region);
+			regions.push_back({link.region, static_cast<int>(index)});
 	}
 	return result;
 }
@@ -554,13 +578,43 @@ bool BlackDahliaEngine::verifyNavigation(Common::FSDirectory &data) {
 	const Common::Path media = Common::Path("P1A").appendComponent(entry->media);
 	const AgesPanorama start = {scriptPath, media, entry->offset};
 	Common::Array<Common::String> labels;
-	Common::Array<Common::Rect> regions;
+	Common::Array<PanoramaHotspot> regions;
 	const auto links = linkedPanoramas(data, script, &start, scriptPath, media, labels, regions);
 	if (links.size() != 2 || !links[0].media.baseName().equalsIgnoreCase("c06s1a.smk") ||
 	    !links[1].media.baseName().equalsIgnoreCase("c06s3a.smk"))
 		return false;
-	if (regions.size() != 2 || regions[0] != Common::Rect(1249, 181, 1481, 399) ||
-	    regions[1] != Common::Rect(267, 153, 560, 408))
+	if (regions.size() != 2 || regions[0].bounds != Common::Rect(1249, 181, 1481, 399) ||
+	    regions[1].bounds != Common::Rect(267, 153, 560, 408))
+		return false;
+	const Common::Rect viewport(0, 0, kWidth, kHeight);
+	if (hotspotDestination(regions, Common::Point(50, 200), 2560, 1200, viewport, 16) != 0 ||
+	    hotspotDestination(regions, Common::Point(350, 200), 2560, 2500, viewport, 16) != 1 ||
+	    hotspotDestination(regions, Common::Point(10, 200), 2560, 2500, viewport, 16) != -1)
+		return false;
+	regions.push_back({Common::Rect(2540, 150, 2580, 250), 0});
+	if (hotspotDestination(regions, Common::Point(70, 200), 2560, 2500, viewport, 16) != 0)
+		return false;
+	regions.pop_back();
+	PanoramaMouse mouse(viewport);
+	Common::Event event;
+	event.mouse = Common::Point(350, 200);
+	bool cursorDirty = false;
+	bool clicked = false;
+	event.type = Common::EVENT_LBUTTONDOWN;
+	mouse.handleEvent(event, cursorDirty, clicked);
+	event.type = Common::EVENT_LBUTTONUP;
+	mouse.handleEvent(event, cursorDirty, clicked);
+	if (!clicked)
+		return false;
+	event.type = Common::EVENT_LBUTTONDOWN;
+	mouse.handleEvent(event, cursorDirty, clicked);
+	event.type = Common::EVENT_MOUSEMOVE;
+	event.mouse.x += 30;
+	if (!mouse.handleEvent(event, cursorDirty, clicked))
+		return false;
+	event.type = Common::EVENT_LBUTTONUP;
+	mouse.handleEvent(event, cursorDirty, clicked);
+	if (clicked)
 		return false;
 	Video::SmackerDecoder source;
 	if (!openSmacker(data, media, source))
@@ -575,7 +629,7 @@ bool BlackDahliaEngine::verifyNavigation(Common::FSDirectory &data) {
 		if (!openSmacker(data, link.media, decoder) || !decoder.decodeNextFrame())
 			return false;
 	}
-	debug(1, "Black Dahlia: verified C06A N2 -> N1 and N3 and rendered hotspot overlay");
+	debug(1, "Black Dahlia: verified C06A hotspot destinations, panorama wrap and click versus drag");
 	return true;
 }
 
@@ -620,7 +674,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	const Common::Path media = panorama ? panorama->media : section.appendComponent(viewFile);
 	const bool stillImage = media.baseName().hasSuffixIgnoreCase(".pcx");
 	Common::Array<Common::String> linkLabels;
-	Common::Array<Common::Rect> linkRegions;
+	Common::Array<PanoramaHotspot> linkRegions;
 	const auto links = linkedPanoramas(data, sceneScript, panorama, scriptPath, media, linkLabels, linkRegions);
 
 	Video::SmackerDecoder decoder;
@@ -650,7 +704,8 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	_system->fillScreen(0);
 	const int viewportHeight = MIN<int>(kHeight, height);
 	const int viewportY = (kHeight - viewportHeight) / 2;
-	PanoramaMouse mouse(Common::Rect(0, viewportY, kWidth, viewportY + viewportHeight));
+	const Common::Rect viewport(0, viewportY, kWidth, viewportY + viewportHeight);
+	PanoramaMouse mouse(viewport);
 	const uint originalCursors = mouse.load(data);
 	debug(1, "Black Dahlia: loaded %u original mouse cursors", originalCursors);
 	if (!singlePass)
@@ -683,17 +738,6 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 		bool goBack = false;
 		bool redrawRegions = false;
 		while (_eventMan->pollEvent(event)) {
-			if (!singlePass && event.type == Common::EVENT_LBUTTONUP && frame && !linkRegions.empty()) {
-				const int sourceX = (event.mouse.x + offset) % frame->w;
-				const int panoramaY = event.mouse.y - viewportY + (frame->h - viewportHeight) / 2;
-				for (uint i = 0; i < linkRegions.size(); ++i) {
-					if (linkRegions[i].contains(Common::Point(sourceX, panoramaY))) {
-						clickedLink = i;
-						openLinks = true;
-						break;
-					}
-				}
-			}
 			if (event.type == Common::EVENT_KEYDOWN) {
 				if (event.kbd.keycode == Common::KEYCODE_ESCAPE || event.kbd.keycode == Common::KEYCODE_BACKSPACE)
 					done = true;
@@ -716,7 +760,13 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 			} else if (!singlePass) {
 				if (event.type == Common::EVENT_RBUTTONUP)
 					openDetails = true;
-				pan += mouse.handleEvent(event, cursorDirty);
+				bool clicked = false;
+				pan += mouse.handleEvent(event, cursorDirty, clicked);
+				if (clicked && showRegions && frame) {
+					clickedLink = hotspotDestination(linkRegions, event.mouse, frame->w, offset, viewport,
+					                                 (frame->h - viewportHeight) / 2);
+					openLinks |= clickedLink >= 0;
+				}
 			}
 		}
 		if (done || (singlePass && (stillImage || decoder.endOfVideo())))

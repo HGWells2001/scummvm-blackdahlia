@@ -184,27 +184,39 @@ void PanoramaMouse::refreshCursor() {
 	CursorMan.replaceCursor(image.pixels.data(), image.size.x, image.size.y, image.hotspot.x, image.hotspot.y, 0, &kCursorFormat);
 }
 
-int PanoramaMouse::handleEvent(const Common::Event &event, bool &cursorDirty) {
+int PanoramaMouse::handleEvent(const Common::Event &event, bool &cursorDirty, bool &clicked) {
 	int pan = 0;
+	clicked = false;
 	switch (event.type) {
 	case Common::EVENT_LBUTTONDOWN:
 		_position = event.mouse;
+		_press = kReleased;
+		_clickCandidate = false;
 		if (_viewport.contains(_position)) {
 			_press = edgeDirection() ? kEdgePressed : kDragged;
+			_pressPosition = _position;
+			_clickCandidate = _press == kDragged;
 			_fraction = 0;
 		}
 		break;
 	case Common::EVENT_LBUTTONUP:
 		_position = event.mouse;
+		clicked = _clickCandidate && _viewport.contains(_position) && !edgeDirection() &&
+		          ABS(_position.x - _pressPosition.x) <= 4 && ABS(_position.y - _pressPosition.y) <= 4;
+		_clickCandidate = false;
 		_press = kReleased;
 		_fraction = 0;
 		break;
 	case Common::EVENT_MOUSEMOVE:
+		if (!_viewport.contains(event.mouse) || ABS(event.mouse.x - _pressPosition.x) > 4 ||
+		    ABS(event.mouse.y - _pressPosition.y) > 4)
+			_clickCandidate = false;
 		if (_press == kDragged)
 			pan = _position.x - event.mouse.x;
 		_position = event.mouse;
 		break;
 	case Common::EVENT_FOCUS_LOST:
+		_clickCandidate = false;
 		_position = Common::Point(-1, -1);
 		_press = kReleased;
 		_fraction = 0;

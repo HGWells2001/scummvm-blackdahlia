@@ -23,7 +23,7 @@ public:
 
 	uint load(Common::FSDirectory &data);
 	void show(const Common::Point &position);
-	int handleEvent(const Common::Event &event, bool &cursorDirty);
+	int handleEvent(const Common::Event &event, bool &cursorDirty, bool &clicked);
 	int advance(uint32 elapsedMillis);
 
 private:
@@ -44,6 +44,8 @@ private:
 
 	Common::Rect _viewport;
 	Common::Point _position;
+	Common::Point _pressPosition;
+	bool _clickCandidate = false;
 	CursorImage _images[kCursorCount];
 	PressMode _press = kReleased;
 	CursorKind _cursor = kCursorCount;
