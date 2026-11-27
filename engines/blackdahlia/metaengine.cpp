@@ -44,7 +44,8 @@ private:
 	bool interrupted();
 	void present(Video::SmackerDecoder &decoder, const Graphics::Surface &frame);
 	void presentPanorama(Video::SmackerDecoder &decoder, const Graphics::Surface &frame, int offset);
-	void previewMenu(Common::FSDirectory &data);
+	void drawMenuBackground(Common::FSDirectory &data);
+	bool runMainMenu(Common::FSDirectory &data);
 	bool previewIntro(Common::FSDirectory &data);
 	bool previewFirstScene(Common::FSDirectory &data, bool singlePass);
 };
@@ -52,6 +53,8 @@ private:
 bool BlackDahliaEngine::interrupted() {
 	Common::Event event;
 	while (_eventMan->pollEvent(event)) {
+		if (event.type == Common::EVENT_LBUTTONUP)
+			return true;
 		if (event.type == Common::EVENT_KEYDOWN &&
 		    (event.kbd.keycode == Common::KEYCODE_ESCAPE || event.kbd.keycode == Common::KEYCODE_SPACE))
 			return true;
@@ -254,7 +257,8 @@ bool BlackDahliaEngine::previewIntro(Common::FSDirectory &data) {
 	return true;
 }
 
-void BlackDahliaEngine::previewMenu(Common::FSDirectory &data) {
+void BlackDahliaEngine::drawMenuBackground(Common::FSDirectory &data) {
+	_system->fillScreen(0);
 	Common::File *clip = new Common::File();
 	if (!clip->open("BDAHLIA/INTERFAC/MAINMENU/MAINMENU.SMK", data)) {
 		delete clip;
@@ -264,38 +268,37 @@ void BlackDahliaEngine::previewMenu(Common::FSDirectory &data) {
 	Video::SmackerDecoder decoder;
 	if (!decoder.loadStream(clip))
 		return;
-	_system->fillScreen(0);
-	decoder.start();
-	while (!decoder.endOfVideo() && !interrupted()) {
-		if (decoder.needsUpdate()) {
-			if (const Graphics::Surface *frame = decoder.decodeNextFrame())
-				present(decoder, *frame);
-		} else {
-			_system->delayMillis(5);
-		}
-	}
-	debug(1, "Black Dahlia: menu media preview finished");
+	if (const Graphics::Surface *frame = decoder.decodeNextFrame())
+		present(decoder, *frame);
+}
+
+bool BlackDahliaEngine::runMainMenu(Common::FSDirectory &data) {
+	drawMenuBackground(data);
+
+	// The intro hides the mouse. Give the menu its own visible cursor layer
+	// before ScummVM opens the dialog and installs the active theme's cursor.
+	PanoramaMouse menuCursor(Common::Rect(0, 0, kWidth, kHeight));
+	menuCursor.load(data);
+	menuCursor.show(Common::Point(kWidth / 2, kHeight / 2));
+
+	GUI::MessageDialog dialog("Black Dahlia", "Prima scena", "Esci");
+	return dialog.runModal() == GUI::kMessageOK && !shouldQuit();
 }
 
 Common::Error BlackDahliaEngine::run() {
 	initGraphics(kWidth, kHeight);
-	const bool cursorWasVisible = CursorMan.showMouse(false);
+	const bool cursorWasVisible = CursorMan.isVisible();
+	CursorMan.showMouse(false);
 	Common::FSDirectory data(Common::FSNode(ConfMan.getPath("path")), 4);
 	Common::Error result = Common::kNoError;
 	const int bootMode = ConfMan.getInt("boot_param");
 	if (bootMode == 1 || bootMode == 2) {
 		if (!previewFirstScene(data, bootMode == 1))
 			result = Common::Error(Common::kUnknownError, "Impossibile aprire la prima scena di Black Dahlia.");
-	} else if (!previewIntro(data)) {
+	} else if (bootMode != 3 && !previewIntro(data)) {
 		result = Common::Error(Common::kUnknownError, "Impossibile decodificare l'introduzione di Black Dahlia.");
-	} else if (!shouldQuit()) {
-		previewMenu(data);
-		if (!shouldQuit()) {
-			GUI::MessageDialog dialog("Trascina il panorama o tieni premuto il tasto sinistro su un bordo per ruotare. Esc per uscire.",
-			                          "Prima scena", "Esci");
-			if (dialog.runModal() == GUI::kMessageOK && !shouldQuit() && !previewFirstScene(data, false))
-				result = Common::Error(Common::kUnknownError, "Impossibile aprire la prima scena di Black Dahlia.");
-		}
+	} else if (!shouldQuit() && runMainMenu(data) && !previewFirstScene(data, false)) {
+		result = Common::Error(Common::kUnknownError, "Impossibile aprire la prima scena di Black Dahlia.");
 	}
 	CursorMan.showMouse(cursorWasVisible);
 	return result;
@@ -319,3 +322,4 @@ REGISTER_PLUGIN_DYNAMIC(BLACKDAHLIA, PLUGIN_TYPE_ENGINE, BlackDahlia::MetaEngine
 #else
 REGISTER_PLUGIN_STATIC(BLACKDAHLIA, PLUGIN_TYPE_ENGINE, BlackDahlia::MetaEngine);
 #endif
+
