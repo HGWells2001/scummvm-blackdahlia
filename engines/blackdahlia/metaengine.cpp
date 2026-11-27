@@ -55,7 +55,7 @@ public:
 private:
 	bool interrupted();
 	void present(Video::SmackerDecoder &decoder, const Graphics::Surface &frame);
-	void presentPanorama(const Graphics::Surface &frame, int offset);
+	void presentPanorama(const Graphics::Surface &frame, int offset, const Common::Array<Common::Rect> *regions = nullptr);
 	void drawMenuBackground(Common::FSDirectory &data);
 	int runMainMenu(Common::FSDirectory &data);
 	void showSceneDetails(Common::FSDirectory &data, const Common::Array<Common::Path> &details);
@@ -91,7 +91,7 @@ void BlackDahliaEngine::present(Video::SmackerDecoder &decoder, const Graphics::
 	_system->updateScreen();
 }
 
-void BlackDahliaEngine::presentPanorama(const Graphics::Surface &frame, int offset) {
+void BlackDahliaEngine::presentPanorama(const Graphics::Surface &frame, int offset, const Common::Array<Common::Rect> *regions) {
 	const int height = MIN<int>(kHeight, frame.h);
 	const int sourceY = (frame.h - height) / 2;
 	const int targetY = (kHeight - height) / 2;
@@ -99,6 +99,34 @@ void BlackDahliaEngine::presentPanorama(const Graphics::Surface &frame, int offs
 	_system->copyRectToScreen(frame.getBasePtr(offset, sourceY), frame.pitch, 0, targetY, firstWidth, height);
 	if (firstWidth < kWidth)
 		_system->copyRectToScreen(frame.getBasePtr(0, sourceY), frame.pitch, firstWidth, targetY, kWidth - firstWidth, height);
+	if (regions && !regions->empty()) {
+		byte palette[256 * 3];
+		_system->getPaletteManager()->grabPalette(palette, 0, 256);
+		uint brightest = 0;
+		int brightness = -1;
+		for (uint i = 0; i < 256; ++i) {
+			const int value = palette[3 * i] + palette[3 * i + 1] + palette[3 * i + 2];
+			if (value > brightness) {
+				brightest = i;
+				brightness = value;
+			}
+		}
+		if (Graphics::Surface *screen = _system->lockScreen()) {
+			const Common::Rect viewport(0, targetY, kWidth, targetY + height);
+			for (const auto &region : *regions) {
+				if (region.left >= frame.w || region.width() > frame.w)
+					continue;
+				for (int shift = -frame.w; shift <= frame.w; shift += frame.w) {
+					Common::Rect bounds = region;
+					bounds.translate(shift - offset, targetY - sourceY);
+					bounds.clip(viewport);
+					if (!bounds.isEmpty())
+						screen->frameRect(bounds, brightest);
+				}
+			}
+			_system->unlockScreen();
+		}
+	}
 	_system->updateScreen();
 }
 
@@ -480,12 +508,26 @@ static const AgesBlock *findView(const AgesScript &script, const AgesPanorama *p
 
 static Common::Array<AgesPanorama> linkedPanoramas(Common::FSDirectory &data, const AgesScript &script,
                                                   const AgesPanorama *panorama, const Common::Path &scriptPath,
-                                                  const Common::Path &media, Common::Array<Common::String> &labels) {
+                                                  const Common::Path &media, Common::Array<Common::String> &labels,
+                                                  Common::Array<Common::Rect> &regions) {
 	Common::Array<AgesPanorama> result;
 	const AgesBlock *view = findView(script, panorama, media);
 	if (!view)
 		return result;
-	for (const auto *target : script.getLinkedViews(*view)) {
+	for (const auto &link : script.getLinkedViews(*view)) {
+		const AgesBlock *target = link.target;
+		bool available = false;
+		for (const auto &row : result) {
+			if (row.blockOffset == target->offset) {
+				available = true;
+				break;
+			}
+		}
+		if (available) {
+			if (!link.region.isEmpty())
+				regions.push_back(link.region);
+			continue;
+		}
 		const bool still = isLocalName(target->media, ".pcx");
 		if (!still && !isLocalName(target->media, ".smk"))
 			continue;
@@ -495,6 +537,8 @@ static Common::Array<AgesPanorama> linkedPanoramas(Common::FSDirectory &data, co
 			continue;
 		result.push_back({scriptPath, path, target->offset});
 		labels.push_back(Common::String::format("%s - %s", target->name.c_str(), target->media.c_str()));
+		if (!link.region.isEmpty())
+			regions.push_back(link.region);
 	}
 	return result;
 }
@@ -510,16 +554,28 @@ bool BlackDahliaEngine::verifyNavigation(Common::FSDirectory &data) {
 	const Common::Path media = Common::Path("P1A").appendComponent(entry->media);
 	const AgesPanorama start = {scriptPath, media, entry->offset};
 	Common::Array<Common::String> labels;
-	const auto links = linkedPanoramas(data, script, &start, scriptPath, media, labels);
+	Common::Array<Common::Rect> regions;
+	const auto links = linkedPanoramas(data, script, &start, scriptPath, media, labels, regions);
 	if (links.size() != 2 || !links[0].media.baseName().equalsIgnoreCase("c06s1a.smk") ||
 	    !links[1].media.baseName().equalsIgnoreCase("c06s3a.smk"))
 		return false;
+	if (regions.size() != 2 || regions[0] != Common::Rect(1249, 181, 1481, 399) ||
+	    regions[1] != Common::Rect(267, 153, 560, 408))
+		return false;
+	Video::SmackerDecoder source;
+	if (!openSmacker(data, media, source))
+		return false;
+	const Graphics::Surface *frame = source.decodeNextFrame();
+	if (!frame)
+		return false;
+	_system->getPaletteManager()->setPalette(source.getPalette(), 0, 256);
+	presentPanorama(*frame, 2500, &regions);
 	for (const auto &link : links) {
 		Video::SmackerDecoder decoder;
 		if (!openSmacker(data, link.media, decoder) || !decoder.decodeNextFrame())
 			return false;
 	}
-	debug(1, "Black Dahlia: verified C06A N2 -> N1 and N3");
+	debug(1, "Black Dahlia: verified C06A N2 -> N1 and N3 and rendered hotspot overlay");
 	return true;
 }
 
@@ -564,7 +620,8 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	const Common::Path media = panorama ? panorama->media : section.appendComponent(viewFile);
 	const bool stillImage = media.baseName().hasSuffixIgnoreCase(".pcx");
 	Common::Array<Common::String> linkLabels;
-	const auto links = linkedPanoramas(data, sceneScript, panorama, scriptPath, media, linkLabels);
+	Common::Array<Common::Rect> linkRegions;
+	const auto links = linkedPanoramas(data, sceneScript, panorama, scriptPath, media, linkLabels, linkRegions);
 
 	Video::SmackerDecoder decoder;
 	Image::PCXDecoder image;
@@ -610,6 +667,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 		decoder.start();
 	}
 	bool done = false;
+	bool showRegions = false;
 	uint32 priorTick = _system->getMillis();
 
 	while (!done && !shouldQuit()) {
@@ -622,6 +680,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 		bool openMovies = false;
 		bool openLinks = false;
 		bool goBack = false;
+		bool redrawRegions = false;
 		while (_eventMan->pollEvent(event)) {
 			if (event.type == Common::EVENT_KEYDOWN) {
 				if (event.kbd.keycode == Common::KEYCODE_ESCAPE || event.kbd.keycode == Common::KEYCODE_BACKSPACE)
@@ -638,6 +697,10 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 					openLinks = true;
 				else if (!event.kbdRepeat && event.kbd.keycode == Common::KEYCODE_b)
 					goBack = true;
+				else if (!singlePass && !event.kbdRepeat && event.kbd.keycode == Common::KEYCODE_h) {
+					showRegions = !showRegions;
+					redrawRegions = true;
+				}
 			} else if (!singlePass) {
 				if (event.type == Common::EVENT_RBUTTONUP)
 					openDetails = true;
@@ -687,7 +750,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 			else
 				_system->getPaletteManager()->setPalette(decoder.getPalette(), 0, 256);
 			_system->fillScreen(0);
-			presentPanorama(*frame, offset);
+			presentPanorama(*frame, offset, showRegions ? &linkRegions : nullptr);
 		}
 		const bool nextFrame = !stillImage && decoder.needsUpdate();
 		if (nextFrame) {
@@ -696,13 +759,13 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 				++frameCount;
 			}
 		}
-		if (frame && (nextFrame || pan)) {
+		if (frame && (nextFrame || pan || redrawRegions)) {
 			offset = (offset + pan) % frame->w;
 			if (offset < 0)
 				offset += frame->w;
 			if (!stillImage && decoder.hasDirtyPalette())
 				_system->getPaletteManager()->setPalette(decoder.getPalette(), 0, 256);
-			presentPanorama(*frame, offset);
+			presentPanorama(*frame, offset, showRegions ? &linkRegions : nullptr);
 		} else if (cursorDirty) {
 			_system->updateScreen();
 		}
@@ -846,7 +909,7 @@ int BlackDahliaEngine::runMainMenu(Common::FSDirectory &data) {
 	Common::U32StringArray alternatives;
 	alternatives.push_back(Common::U32String("Esci"));
 	alternatives.push_back(Common::U32String("Panorami"));
-	GUI::MessageDialog dialog(Common::U32String("D: dettagli. V: filmati. N: viste collegate. B: vista precedente. Backspace: menu."),
+	GUI::MessageDialog dialog(Common::U32String("D: dettagli. V: filmati. N: viste collegate. H: aree di passaggio. B: vista precedente. Backspace: menu."),
 	                          Common::U32String("Prima scena"), alternatives);
 	return dialog.runModal();
 }

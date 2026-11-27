@@ -199,8 +199,8 @@ const AgesBlock *AgesScript::getInitialView(const Common::String &entry) const {
 	return nullptr;
 }
 
-Common::Array<const AgesBlock *> AgesScript::getLinkedViews(const AgesBlock &view) const {
-	Common::Array<const AgesBlock *> links;
+Common::Array<AgesViewLink> AgesScript::getLinkedViews(const AgesBlock &view) const {
+	Common::Array<AgesViewLink> links;
 	if (view.kind != kViewBlock || view.body >= view.end || view.end > _bytes.size())
 		return links;
 	uint32 offset = view.body;
@@ -245,8 +245,15 @@ Common::Array<const AgesBlock *> AgesScript::getLinkedViews(const AgesBlock &vie
 		const uint16 target = READ_LE_UINT16(transfer + 3);
 		for (const auto &candidate : blocks) {
 			if (candidate.kind == kViewBlock && candidate.offset == target && candidate.offset != view.offset) {
-				if (Common::find(links.begin(), links.end(), &candidate) == links.end())
-					links.push_back(&candidate);
+				const uint x = READ_LE_UINT16(event + 9);
+				const uint y = READ_LE_UINT16(event + 7);
+				const uint w = READ_LE_UINT16(event + 13);
+				const uint h = READ_LE_UINT16(event + 11);
+				// Special coordinates and empty regions still count as list links.
+				Common::Rect region;
+				if (w && h && x + w <= 0x7fff && y + h <= 0x7fff)
+					region = Common::Rect(x, y, x + w, y + h);
+				links.push_back({&candidate, region});
 				break;
 			}
 		}

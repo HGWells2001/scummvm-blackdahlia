@@ -6,6 +6,7 @@
 #define BLACKDAHLIA_AGES_H
 
 #include "common/array.h"
+#include "common/rect.h"
 #include "common/str.h"
 
 namespace Common {
@@ -23,6 +24,11 @@ struct AgesBlock {
 	uint16 end;
 };
 
+struct AgesViewLink {
+	const AgesBlock *target;
+	Common::Rect region;
+};
+
 struct AgesScript {
 	Common::Array<Common::String> symbols;
 	Common::Array<Common::String> resources;
@@ -31,7 +37,7 @@ struct AgesScript {
 	bool load(Common::SeekableReadStream &input);
 	bool getStartupTarget(Common::String &script, Common::String &entry) const;
 	const AgesBlock *getInitialView(const Common::String &entry) const;
-	Common::Array<const AgesBlock *> getLinkedViews(const AgesBlock &view) const;
+	Common::Array<AgesViewLink> getLinkedViews(const AgesBlock &view) const;
 
 private:
 	Common::Array<byte> _bytes;
