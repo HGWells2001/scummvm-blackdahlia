@@ -679,9 +679,21 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 		bool openDetails = false;
 		bool openMovies = false;
 		bool openLinks = false;
+		int clickedLink = -1;
 		bool goBack = false;
 		bool redrawRegions = false;
 		while (_eventMan->pollEvent(event)) {
+			if (!singlePass && event.type == Common::EVENT_LBUTTONUP && frame && !linkRegions.empty()) {
+				const int sourceX = (event.mouse.x + offset) % frame->w;
+				const int panoramaY = event.mouse.y - viewportY + (frame->h - viewportHeight) / 2;
+				for (uint i = 0; i < linkRegions.size(); ++i) {
+					if (linkRegions[i].contains(Common::Point(sourceX, panoramaY))) {
+						clickedLink = i;
+						openLinks = true;
+						break;
+					}
+				}
+			}
 			if (event.type == Common::EVENT_KEYDOWN) {
 				if (event.kbd.keycode == Common::KEYCODE_ESCAPE || event.kbd.keycode == Common::KEYCODE_BACKSPACE)
 					done = true;
@@ -722,7 +734,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 					GUI::MessageDialog notice("Nessuna vista collegata disponibile.");
 					notice.runModal();
 				} else {
-					const int selected = chooseSceneResource("Viste collegate", linkLabels);
+					const int selected = clickedLink >= 0 ? clickedLink : chooseSceneResource("Viste collegate", linkLabels);
 					if (selected >= 0 && !shouldQuit()) {
 						const AgesBlock *view = findView(sceneScript, panorama, media);
 						const uint16 blockOffset = view ? view->offset : 0;
