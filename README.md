@@ -6,7 +6,7 @@ Il motore legge le tabelle di simboli e risorse AGES 2.50. Lo script di avvio fo
 
 Nella prima scena premi **D** o fai clic destro per aprire l'elenco dei dettagli. Il motore ricava le tre immagini PCX dalla tabella delle risorse della scena. Un clic sull'immagine riporta al panorama.
 
-Premi **V** nel panorama per aprire **Filmati della scena**. Il motore associa i riferimenti AGES `.tsh` ai file Smacker `.ssk` presenti nei dati originali. Un clic o Spazio interrompe la riproduzione e riporta al panorama.
+Premi **V** nel panorama per aprire **Filmati della scena**. Il motore apre i file originali `.tsh` in formato IAVF e usa l'alias Smacker `.ssk` quando manca il file con quel nome sul disco. Un clic o Spazio interrompe la riproduzione e riporta al panorama.
 
 Dal menu scegli **Panorami** per sfogliare i filmati panoramici citati dagli script AGES e aprirli dalle cartelle dei dischi. L'elenco distingue le varianti dello stesso file su dischi diversi. Dettagli e filmati vengono cercati sul disco del panorama e, in sua assenza, sugli altri dischi se il nome identifica un solo file. **Backspace** torna al menu dopo la visione.
 
@@ -16,7 +16,7 @@ Dal menu scegli **Panorami** per sfogliare i filmati panoramici citati dagli scr
 2. Aggiungi `--enable-engine=blackdahlia` al comando `configure` o `create_project` e ricompila.
 3. In ScummVM usa **Aggiungi gioco** e seleziona la cartella che contiene `BDAHLIA` e `P1A`.
 
-Il collaudo su Windows x64 ha verificato il rilevamento e la riproduzione dei 61 fotogrammi del panorama da 2.560 × 512 pixel con dispositivi SDL simulati. Il test grafico Windows ha verificato il trascinamento, i due bordi e le frecce da tastiera. L'opzione `--boot-param=1` verifica il caricamento dei dettagli e riproduce il panorama fino all'ultimo fotogramma. `--boot-param=2` apre direttamente la vista interattiva. `--boot-param=3` apre direttamente il menu. `--boot-param=4` verifica l'apertura dei filmati della scena e riproduce per intero il più breve. `--boot-param=5` scansiona gli script e decodifica il primo fotogramma di ciascuna voce del catalogo. Per l'edizione esaminata sono state verificate 145 voci e risolti 255 riferimenti a risorse su altri dischi.
+Il collaudo su Windows x64 ha verificato il rilevamento e la riproduzione dei 61 fotogrammi del panorama da 2.560 × 512 pixel con dispositivi SDL simulati. Il test grafico Windows ha verificato il trascinamento, i due bordi e le frecce da tastiera. L'opzione `--boot-param=1` verifica il caricamento dei dettagli e riproduce il panorama fino all'ultimo fotogramma. `--boot-param=2` apre direttamente la vista interattiva. `--boot-param=3` apre direttamente il menu. `--boot-param=4` verifica l'apertura dei filmati della scena e riproduce per intero il più breve. `--boot-param=5` scansiona gli script e decodifica il primo fotogramma di ciascuna voce del catalogo. Per l'edizione esaminata sono state verificate 145 voci e risolti 255 riferimenti a risorse su altri dischi. `--boot-param=6` verifica i file IAVF dell'installazione. Nel collaudo sono stati aperti 41 file, decodificato il primo fotogramma di tutti gli 86 segmenti e riprodotto per intero il clip più breve.
 
 ## Formati
 

@@ -59,7 +59,8 @@ private:
 	void showSceneDetails(Common::FSDirectory &data, const Common::Array<Common::Path> &details);
 	bool playSceneMovie(Common::FSDirectory &data, const Common::Path &path);
 	bool browsePanoramas(Common::FSDirectory &data, bool verifyOnly);
-	bool previewIntro(Common::FSDirectory &data);
+	bool playIavf(Common::FSDirectory &data, const Common::Path &path);
+	bool verifyIavfFiles(Common::FSDirectory &data);
 	bool previewScene(Common::FSDirectory &data, int bootMode, const AgesPanorama *panorama = nullptr);
 };
 
@@ -130,23 +131,35 @@ static Common::Array<Common::Path> listDiscSections(Common::FSDirectory &data) {
 	return sections;
 }
 
+static Common::Path findSceneFile(Common::FSDirectory &data, const Common::Path &section,
+                                 const Common::String &name, bool movie) {
+	const Common::Path original = section.appendComponent(name);
+	if (data.hasFile(original))
+		return original;
+	if (movie) {
+		// Some editions use native IAVF .TSH files and others use Smacker .SSK aliases.
+		const Common::Path alias = section.appendComponent(name.substr(0, name.size() - 4) + ".ssk");
+		if (data.hasFile(alias))
+			return alias;
+	}
+	return Common::Path();
+}
+
 static Common::Array<Common::Path> resolveSceneResources(Common::FSDirectory &data, const Common::Path &section,
                                                         const Common::Array<Common::Path> &sections,
                                                         const AgesScript &script, bool movies) {
 	Common::Array<Common::Path> paths;
 	for (const auto &name : listSceneResources(script, movies ? ".tsh" : ".pcx")) {
-		// AGES refers to these dialogue clips as .TSH in this edition.
-		const Common::String file = movies ? name.substr(0, name.size() - 4) + ".ssk" : name;
-		const Common::Path local = section.appendComponent(file);
-		if (data.hasFile(local)) {
+		const Common::Path local = findSceneFile(data, section, name, movies);
+		if (!local.empty()) {
 			paths.push_back(local);
 			continue;
 		}
 
 		Common::Path match;
 		for (const auto &other : sections) {
-			const Common::Path candidate = other.appendComponent(file);
-			if (!data.hasFile(candidate))
+			const Common::Path candidate = findSceneFile(data, other, name, movies);
+			if (candidate.empty())
 				continue;
 			if (!match.empty()) {
 				match = Common::Path();
@@ -155,7 +168,7 @@ static Common::Array<Common::Path> resolveSceneResources(Common::FSDirectory &da
 			match = candidate;
 		}
 		if (!match.empty()) {
-			debug(2, "Black Dahlia: %s resolved on %s", local.toString().c_str(), match.toString().c_str());
+			debug(2, "Black Dahlia: %s resolved on %s", name.c_str(), match.toString().c_str());
 			paths.push_back(match);
 		}
 	}
@@ -248,6 +261,9 @@ static int chooseSceneFile(const char *title, const Common::Array<Common::Path> 
 }
 
 bool BlackDahliaEngine::playSceneMovie(Common::FSDirectory &data, const Common::Path &path) {
+	if (path.baseName().hasSuffixIgnoreCase(".tsh"))
+		return playIavf(data, path);
+
 	Video::SmackerDecoder decoder;
 	decoder.setSoundType(Audio::Mixer::kSpeechSoundType);
 	if (!openSmacker(data, path, decoder))
@@ -379,6 +395,8 @@ bool BlackDahliaEngine::previewScene(Common::FSDirectory &data, int bootMode, co
 		Common::Path shortest;
 		uint32 minFrames = 0;
 		for (const auto &movie : movies) {
+			if (movie.baseName().hasSuffixIgnoreCase(".tsh"))
+				continue;
 			Video::SmackerDecoder decoder;
 			decoder.setSoundType(Audio::Mixer::kSpeechSoundType);
 			if (!openSmacker(data, movie, decoder) || !decoder.decodeNextFrame())
@@ -497,15 +515,54 @@ bool BlackDahliaEngine::previewScene(Common::FSDirectory &data, int bootMode, co
 	return frameCount != 0 || done || shouldQuit();
 }
 
-bool BlackDahliaEngine::previewIntro(Common::FSDirectory &data) {
+bool BlackDahliaEngine::verifyIavfFiles(Common::FSDirectory &data) {
+	Common::ArchiveMemberList members;
+	data.listMembers(members);
+	Common::Path shortest;
+	uint32 duration = 0;
+	uint files = 0;
+	uint segments = 0;
+	for (const auto &member : members) {
+		const Common::Path path = member->getPathInArchive();
+		if (!path.baseName().hasSuffixIgnoreCase(".tsh"))
+			continue;
+		Common::File file;
+		IavfMovie movie;
+		if (!file.open(path, data) || !movie.load(file)) {
+			warning("Black Dahlia: unsupported IAVF file %s", path.toString().c_str());
+			return false;
+		}
+		for (const auto &segment : movie.segments) {
+			Video::SmackerDecoder decoder;
+			Common::SeekableReadStream *stream = segment.openSmacker(file);
+			if (!stream || !decoder.loadStream(stream) || !decoder.decodeNextFrame()) {
+				warning("Black Dahlia: cannot decode segment of %s", path.toString().c_str());
+				return false;
+			}
+			++segments;
+		}
+		const uint32 millis = movie.toMilliseconds(movie.audio.size());
+		if (shortest.empty() || millis < duration) {
+			shortest = path;
+			duration = millis;
+		}
+		++files;
+	}
+	debug(1, "Black Dahlia: verified %u IAVF files and %u segments", files, segments);
+	return !shortest.empty() && playSceneMovie(data, shortest);
+}
+
+bool BlackDahliaEngine::playIavf(Common::FSDirectory &data, const Common::Path &path) {
 	Common::File file;
-	if (!file.open("P1A/BDINTRO.TSH", data))
+	if (!file.open(path, data))
 		return false;
 
 	IavfMovie movie;
 	if (!movie.load(file))
 		return false;
 
+	const bool cursorWasVisible = CursorMan.isVisible();
+	CursorMan.showMouse(false);
 	uint8 flags = movie.bits == 16 ? (Audio::FLAG_16BITS | Audio::FLAG_LITTLE_ENDIAN) : Audio::FLAG_UNSIGNED;
 	if (movie.channels == 2)
 		flags |= Audio::FLAG_STEREO;
@@ -524,6 +581,7 @@ bool BlackDahliaEngine::previewIntro(Common::FSDirectory &data) {
 		Video::SmackerDecoder decoder;
 		if (!stream || !decoder.loadStream(stream)) {
 			_mixer->stopHandle(handle);
+			CursorMan.showMouse(cursorWasVisible);
 			return false;
 		}
 
@@ -546,6 +604,7 @@ bool BlackDahliaEngine::previewIntro(Common::FSDirectory &data) {
 			const Graphics::Surface *frame = decoder.decodeNextFrame();
 			if (!frame) {
 				_mixer->stopHandle(handle);
+				CursorMan.showMouse(cursorWasVisible);
 				return false;
 			}
 			present(decoder, *frame);
@@ -557,7 +616,9 @@ bool BlackDahliaEngine::previewIntro(Common::FSDirectory &data) {
 		_system->delayMillis(5);
 	}
 	_mixer->stopHandle(handle);
-	debug(1, "Black Dahlia: IAVF intro %s (%u segments in source)", skip ? "skipped" : "completed", movie.segments.size());
+	CursorMan.showMouse(cursorWasVisible);
+	debug(1, "Black Dahlia: IAVF %s %s (%u segments)",
+	      path.toString().c_str(), skip ? "skipped" : "completed", movie.segments.size());
 	return true;
 }
 
@@ -606,7 +667,10 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 5) {
 		if (!browsePanoramas(data, true))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il catalogo dei panorami.");
-	} else if (bootMode != 3 && !previewIntro(data)) {
+	} else if (bootMode == 6) {
+		if (!verifyIavfFiles(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare i filmati IAVF.");
+	} else if (bootMode != 3 && !playIavf(data, Common::Path("P1A/BDINTRO.TSH"))) {
 		result = Common::Error(Common::kUnknownError, "Impossibile decodificare l'introduzione di Black Dahlia.");
 	} else {
 		while (!shouldQuit()) {
