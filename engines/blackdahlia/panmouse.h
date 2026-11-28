@@ -23,6 +23,7 @@ public:
 
 	uint load(Common::FSDirectory &data);
 	void show(const Common::Point &position);
+	void resetPress(const Common::Point &position);
 	int handleEvent(const Common::Event &event, bool &cursorDirty, bool &clicked);
 	int advance(uint32 elapsedMillis);
 

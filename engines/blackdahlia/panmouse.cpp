@@ -172,6 +172,14 @@ int PanoramaMouse::edgeDirection() const {
 	return 0;
 }
 
+void PanoramaMouse::resetPress(const Common::Point &position) {
+	_position = position;
+	_press = kReleased;
+	_clickCandidate = false;
+	_fraction = 0;
+	refreshCursor();
+}
+
 void PanoramaMouse::refreshCursor() {
 	if (!_visible)
 		return;
@@ -216,10 +224,7 @@ int PanoramaMouse::handleEvent(const Common::Event &event, bool &cursorDirty, bo
 		_position = event.mouse;
 		break;
 	case Common::EVENT_FOCUS_LOST:
-		_clickCandidate = false;
-		_position = Common::Point(-1, -1);
-		_press = kReleased;
-		_fraction = 0;
+		resetPress(Common::Point(-1, -1));
 		break;
 	default:
 		return 0;

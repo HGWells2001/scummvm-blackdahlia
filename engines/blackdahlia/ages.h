@@ -49,6 +49,7 @@ struct AgesViewLink {
 	Common::String entry;
 	Common::Rect region;
 	Common::Array<Common::String> transitionMovies;
+	bool previewOnly;
 };
 
 struct AgesScript {

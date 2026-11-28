@@ -47,6 +47,7 @@ struct AgesPanorama {
 struct PanoramaHotspot {
 	Common::Rect bounds;
 	int destination;
+	bool previewOnly = false;
 };
 
 struct PanoramaLink {
@@ -158,7 +159,7 @@ static bool usableHotspot(const Common::Rect &region, int width) {
 }
 
 static int hotspotDestination(const Common::Array<PanoramaHotspot> &regions, const Common::Point &position,
-                              const PanoramaProjection &projection, int offset) {
+                              const PanoramaProjection &projection, int offset, bool includePreview = false) {
 	if (!projection.viewport().contains(position))
 		return -1;
 	const int width = projection.width();
@@ -166,7 +167,7 @@ static int hotspotDestination(const Common::Array<PanoramaHotspot> &regions, con
 	const int y = projection.sourceY(position.x, position.y);
 	int destination = -1;
 	for (const auto &region : regions) {
-		if (!usableHotspot(region.bounds, width))
+		if ((region.previewOnly && !includePreview) || !usableHotspot(region.bounds, width))
 			continue;
 		if (!region.bounds.contains(x, y) && !region.bounds.contains(x + width, y))
 			continue;
@@ -663,18 +664,24 @@ static Common::Array<PanoramaLink> linkedPanoramas(Common::FSDirectory &data, co
 				continue;
 		}
 		Common::Array<Common::Path> movies;
+		bool missingMovie = false;
 		for (const auto &movie : link.transitionMovies) {
-			if (!isLocalName(movie, ".smk")) {
-				movies.clear();
+			const bool iavf = isLocalName(movie, ".tsh");
+			if (!iavf && !isLocalName(movie, ".smk") && !isLocalName(movie, ".ssk")) {
+				missingMovie = true;
 				break;
 			}
-			const Common::Path candidate = media.getParent().appendComponent(movie);
-			if (!data.hasFile(candidate)) {
-				movies.clear();
+			const Common::Path candidate = findSceneFile(data, media.getParent(), movie, iavf);
+			if (candidate.empty()) {
+				warning("Black Dahlia: transition %s is unavailable in %s", movie.c_str(),
+				        media.getParent().toString().c_str());
+				missingMovie = true;
 				break;
 			}
 			movies.push_back(candidate);
 		}
+		if (missingMovie)
+			continue;
 		uint index = 0;
 		while (index < result.size() &&
 		       (!result[index].view.script.equalsIgnoreCase(targetScript) || result[index].view.blockOffset != target->offset ||
@@ -682,7 +689,7 @@ static Common::Array<PanoramaLink> linkedPanoramas(Common::FSDirectory &data, co
 			++index;
 		if (index < result.size()) {
 			if (!link.region.isEmpty())
-				regions.push_back({link.region, static_cast<int>(index)});
+				regions.push_back({link.region, static_cast<int>(index), link.previewOnly});
 			continue;
 		}
 		const bool still = isLocalName(target->media, ".pcx");
@@ -713,7 +720,7 @@ static Common::Array<PanoramaLink> linkedPanoramas(Common::FSDirectory &data, co
 		result.push_back({{targetScript, path, target->offset}, Common::move(movies)});
 		labels.push_back(Common::move(label));
 		if (!link.region.isEmpty())
-			regions.push_back({link.region, static_cast<int>(index)});
+			regions.push_back({link.region, static_cast<int>(index), link.previewOnly});
 	}
 	return result;
 }
@@ -730,7 +737,8 @@ bool BlackDahliaEngine::verifyNavigation(Common::FSDirectory &data) {
 	const AgesPanorama start = {scriptPath, media, entry->offset};
 	Common::Array<Common::String> labels;
 	Common::Array<PanoramaHotspot> regions;
-	const auto links = linkedPanoramas(data, script, &start, scriptPath, media, labels, regions);
+	const AgesFlags initialFlags;
+	const auto links = linkedPanoramas(data, script, &start, scriptPath, media, labels, regions, &initialFlags);
 	if (links.size() != 2 || !links[0].view.media.baseName().equalsIgnoreCase("c06s1a.smk") ||
 	    !links[1].view.media.baseName().equalsIgnoreCase("c06s3a.smk") ||
 	    links[0].movies.size() != 1 || links[1].movies.size() != 1 ||
@@ -749,6 +757,11 @@ bool BlackDahliaEngine::verifyNavigation(Common::FSDirectory &data) {
 		return false;
 	regions.push_back({Common::Rect(2540, 150, 2580, 250), 0});
 	if (hotspotDestination(regions, Common::Point(320, 200), _projection, 2250) != 0)
+		return false;
+	regions.pop_back();
+	regions.push_back({Common::Rect(2540, 150, 2580, 250), 0, true});
+	if (hotspotDestination(regions, Common::Point(320, 200), _projection, 2250) != -1 ||
+	    hotspotDestination(regions, Common::Point(320, 200), _projection, 2250, true) != 0)
 		return false;
 	regions.pop_back();
 	PanoramaMouse mouse(viewport);
@@ -771,6 +784,15 @@ bool BlackDahliaEngine::verifyNavigation(Common::FSDirectory &data) {
 	event.type = Common::EVENT_LBUTTONUP;
 	mouse.handleEvent(event, cursorDirty, clicked);
 	if (clicked)
+		return false;
+	event.type = Common::EVENT_LBUTTONDOWN;
+	event.mouse = Common::Point(viewport.left, 200);
+	mouse.handleEvent(event, cursorDirty, clicked);
+	if (!mouse.advance(50))
+		return false;
+	// A modal may consume the release event while the pointer stays at the edge.
+	mouse.resetPress(event.mouse);
+	if (mouse.advance(50))
 		return false;
 	Video::SmackerDecoder source;
 	if (!openSmacker(data, media, source))
@@ -1005,8 +1027,8 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 					openDetails = true;
 				bool clicked = false;
 				pan += mouse.handleEvent(event, cursorDirty, clicked);
-				if (clicked && showRegions && frame) {
-					clickedLink = hotspotDestination(linkRegions, event.mouse, _projection, offset);
+				if (clicked && clickedLink < 0 && frame) {
+					clickedLink = hotspotDestination(linkRegions, event.mouse, _projection, offset, showRegions);
 					openLinks |= clickedLink >= 0;
 				}
 			}
@@ -1029,14 +1051,17 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 					const int selected = clickedLink >= 0 ? clickedLink : chooseSceneResource("Viste collegate", linkLabels);
 					if (selected >= 0 && !shouldQuit()) {
 						const auto &link = links[selected];
-						playTransitionMovies(data, link.movies);
-						if (shouldQuit())
-							break;
-						const AgesBlock *view = findView(sceneScript, panorama, media);
-						const uint16 blockOffset = view ? view->offset : 0;
-						history.push_back({scriptPath, media, blockOffset, offset});
-						next = link.view;
-						return true;
+						if (playTransitionMovies(data, link.movies)) {
+							const AgesBlock *view = findView(sceneScript, panorama, media);
+							const uint16 blockOffset = view ? view->offset : 0;
+							history.push_back({scriptPath, media, blockOffset, offset});
+							next = link.view;
+							return true;
+						}
+						if (!shouldQuit()) {
+							GUI::MessageDialog error("Impossibile riprodurre la transizione.");
+							error.runModal();
+						}
 					}
 				}
 			} else if (openMovies && !movies.empty()) {
@@ -1053,6 +1078,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 			priorTick = _system->getMillis();
 			if (shouldQuit())
 				break;
+			mouse.resetPress(_eventMan->getMousePos());
 			if (stillImage)
 				_system->getPaletteManager()->setPalette(image.getPalette());
 			else

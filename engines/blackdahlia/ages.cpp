@@ -345,13 +345,11 @@ const AgesBlock *AgesScript::getInitialView(const Common::String &entry) const {
 static bool resolveNavigation(const byte *bytes, uint32 literalStart, uint32 codeStart, const AgesEvent &event,
                               const AgesFlags &flags, Common::Array<AgesInstruction> &path) {
 	// Reject unsupported instructions on any arm before choosing a path.
-	bool hasCondition = false;
 	for (const auto &instruction : event.instructions) {
 		switch (instruction.opcode) {
 		case kIf:
 			if (bytes[instruction.offset + 3] != 1)
 				return false;
-			hasCondition = true;
 			break;
 		case kStartupAssignment: {
 			if (instruction.end - instruction.offset != 14)
@@ -372,9 +370,6 @@ static bool resolveNavigation(const byte *bytes, uint32 literalStart, uint32 cod
 			return false;
 		}
 	}
-	if (!hasCondition)
-		return false;
-
 	const auto &instructions = event.instructions;
 	auto pc = instructions.begin();
 	for (uint steps = 0; steps < instructions.size(); ++steps) {
@@ -475,12 +470,12 @@ Common::Array<AgesViewLink> AgesScript::getLinkedViews(const AgesBlock &view, co
 			if (linear && !hasAssignments && changeScript[7] == 0 && target >= _literalStart && entryName >= _literalStart &&
 			    readString(_bytes.data(), _codeStart, target, script) && !script.empty() &&
 			    readString(_bytes.data(), _codeStart, entryName, entry))
-				links.push_back({nullptr, Common::move(script), Common::move(entry), region, Common::move(movies)});
+				links.push_back({nullptr, Common::move(script), Common::move(entry), region, Common::move(movies), false});
 			continue;
 		}
 		for (const auto &candidate : blocks) {
 			if (candidate.kind == kViewBlock && candidate.offset == target && candidate.offset != view.offset) {
-				links.push_back({&candidate, {}, {}, region, Common::move(movies)});
+			links.push_back({&candidate, {}, {}, region, Common::move(movies), !linear || (hasAssignments && !resolved)});
 				break;
 			}
 		}
