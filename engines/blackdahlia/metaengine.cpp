@@ -278,32 +278,35 @@ static Common::Path findSceneFile(Common::FSDirectory &data, const Common::Path 
 	return Common::Path();
 }
 
+static Common::Path resolveDiscFile(Common::FSDirectory &data, const Common::Path &section,
+                                    const Common::Array<Common::Path> &sections,
+                                    const Common::String &name, bool hasSmackerAlias) {
+	const auto local = findSceneFile(data, section, name, hasSmackerAlias);
+	if (!local.empty())
+		return local;
+
+	Common::Path match;
+	for (const auto &other : sections) {
+		const auto candidate = findSceneFile(data, other, name, hasSmackerAlias);
+		if (candidate.empty())
+			continue;
+		if (!match.empty())
+			return Common::Path();
+		match = candidate;
+	}
+	if (!match.empty())
+		debug(2, "Black Dahlia: %s resolved on %s", name.c_str(), match.toString().c_str());
+	return match;
+}
+
 static Common::Array<Common::Path> resolveSceneResources(Common::FSDirectory &data, const Common::Path &section,
                                                         const Common::Array<Common::Path> &sections,
                                                         const AgesScript &script, bool movies) {
 	Common::Array<Common::Path> paths;
 	for (const auto &name : listSceneResources(script, movies ? ".tsh" : ".pcx")) {
-		const Common::Path local = findSceneFile(data, section, name, movies);
-		if (!local.empty()) {
-			paths.push_back(local);
-			continue;
-		}
-
-		Common::Path match;
-		for (const auto &other : sections) {
-			const Common::Path candidate = findSceneFile(data, other, name, movies);
-			if (candidate.empty())
-				continue;
-			if (!match.empty()) {
-				match = Common::Path();
-				break;
-			}
-			match = candidate;
-		}
-		if (!match.empty()) {
-			debug(2, "Black Dahlia: %s resolved on %s", name.c_str(), match.toString().c_str());
+		const auto match = resolveDiscFile(data, section, sections, name, movies);
+		if (!match.empty())
 			paths.push_back(match);
-		}
 	}
 	return paths;
 }
@@ -646,6 +649,8 @@ static Common::Array<PanoramaLink> linkedPanoramas(Common::FSDirectory &data, co
 	const AgesBlock *view = findView(script, panorama, media);
 	if (!view)
 		return result;
+	const auto section = media.getParent();
+	const auto sections = listDiscSections(data);
 	for (const auto &link : script.getLinkedViews(*view, flags)) {
 		const AgesBlock *target = link.target;
 		Common::Path targetScript = scriptPath;
@@ -671,10 +676,10 @@ static Common::Array<PanoramaLink> linkedPanoramas(Common::FSDirectory &data, co
 				missingMovie = true;
 				break;
 			}
-			const Common::Path candidate = findSceneFile(data, media.getParent(), movie, iavf);
+			const Common::Path candidate = resolveDiscFile(data, section, sections, movie, iavf);
 			if (candidate.empty()) {
-				warning("Black Dahlia: transition %s is unavailable in %s", movie.c_str(),
-				        media.getParent().toString().c_str());
+				warning("Black Dahlia: transition %s is unavailable or ambiguous from %s", movie.c_str(),
+				        section.toString().c_str());
 				missingMovie = true;
 				break;
 			}
@@ -695,20 +700,7 @@ static Common::Array<PanoramaLink> linkedPanoramas(Common::FSDirectory &data, co
 		const bool still = isLocalName(target->media, ".pcx");
 		if (!still && !isLocalName(target->media, ".smk"))
 			continue;
-		Common::Path path = media.getParent().appendComponent(target->media);
-		if (!link.target && !data.hasFile(path)) {
-			path = Common::Path();
-			for (const auto &section : listDiscSections(data)) {
-				const Common::Path candidate = section.appendComponent(target->media);
-				if (!data.hasFile(candidate))
-					continue;
-				if (!path.empty()) {
-					path = Common::Path();
-					break;
-				}
-				path = candidate;
-			}
-		}
+		const auto path = resolveDiscFile(data, section, sections, target->media, false);
 		Common::File file;
 		if (path.empty() || !file.open(path, data) || !isPanoramaFile(file, still))
 			continue;
@@ -726,6 +718,15 @@ static Common::Array<PanoramaLink> linkedPanoramas(Common::FSDirectory &data, co
 }
 
 bool BlackDahliaEngine::verifyNavigation(Common::FSDirectory &data) {
+	const auto sections = listDiscSections(data);
+	const Common::Path firstDisc("P1A");
+	const Common::Path otherDisc("P4A");
+	if (!resolveDiscFile(data, otherDisc, sections, "C06W21.SMK", false).equalsIgnoreCase(Common::Path("P1A/C06W21.SMK")) ||
+	    !resolveDiscFile(data, firstDisc, sections, "CIN101A.TSH", true).baseName().equalsIgnoreCase("CIN101A.SSK") ||
+	    !resolveDiscFile(data, otherDisc, sections, "CIN101A.TSH", true).empty())
+		return false;
+	debug(1, "Black Dahlia: verified local alias, unique cross-disc clip and ambiguous clip rejection");
+
 	const Common::Path scriptPath("BDAHLIA/SCRIPT/C06A.AEX");
 	AgesScript script;
 	if (!loadAgesScript(data, scriptPath, script))
