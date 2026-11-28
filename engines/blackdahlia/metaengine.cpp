@@ -509,6 +509,52 @@ static bool loadFirstSceneScript(Common::FSDirectory &data, Common::Path &path, 
 	return true;
 }
 
+static bool verifyAgesConditions(const AgesScript &scene, const AgesFlags &flags) {
+	// Exercise the original opening condition and the nested dialogue choice
+	// in C01A. These offsets identify records in the detected edition.
+	uint checked = 0;
+	for (const auto &block : scene.blocks) {
+		for (const auto &event : block.events) {
+			for (const auto &instruction : event.instructions) {
+				AgesSceneFlags sceneFlags;
+				bool value = false;
+				switch (instruction.offset) {
+				case 0x8e4:
+					if (scene.evaluateCondition(event, instruction, flags, value) ||
+					    !scene.evaluateCondition(event, instruction, flags, value, &sceneFlags) || !value)
+						return false;
+					sceneFlags["BS101A"] = true;
+					if (!scene.evaluateCondition(event, instruction, flags, value, &sceneFlags) || value)
+						return false;
+					break;
+				case 0x9e4:
+					// The choice-state operand still needs a dialogue host.
+					if (scene.evaluateCondition(event, instruction, flags, value, &sceneFlags))
+						return false;
+					break;
+				case 0xa45:
+					for (uint state = 0; state < 8; ++state) {
+						const bool left = (state & 1) != 0;
+						const bool right = (state & 2) != 0;
+						const bool other = (state & 4) != 0;
+						sceneFlags["bs101c1a"] = left;
+						sceneFlags["bs101c1b"] = right;
+						sceneFlags["bs101ic2"] = other;
+						if (!scene.evaluateCondition(event, instruction, flags, value, &sceneFlags) ||
+						    value != (!(left || right) || !other))
+							return false;
+					}
+					break;
+				default:
+					continue;
+				}
+				++checked;
+			}
+		}
+	}
+	return checked == 3;
+}
+
 bool BlackDahliaEngine::verifyAgesFiles(Common::FSDirectory &data) {
 	const Common::Path scriptFolder("BDAHLIA/SCRIPT/");
 	Common::ArchiveMemberList members;
@@ -550,6 +596,11 @@ bool BlackDahliaEngine::verifyAgesFiles(Common::FSDirectory &data) {
 	    !flags.getValOrDefault(20, false) || !flags.getValOrDefault(21, false))
 		return false;
 	debug(1, "Black Dahlia: executed startup flags 20 and 21");
+	if (!verifyAgesConditions(scene, flags)) {
+		warning("Black Dahlia: AGES opening condition regression failed");
+		return false;
+	}
+	debug(1, "Black Dahlia: verified AGES scene flags and nested dialogue conditions");
 	return true;
 }
 

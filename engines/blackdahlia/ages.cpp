@@ -19,14 +19,19 @@ constexpr byte kViewBlock = 3;
 constexpr byte kExternalBlock = 5;
 constexpr byte kEventBlock = 6;
 constexpr byte kIf = 0x0d;
+constexpr byte kElseIf = 0x0e;
 constexpr byte kElse = 0x0f;
 constexpr byte kStartupAssignment = 0x10;
 constexpr byte kScriptTransfer = 0x23;
 constexpr byte kBlockTransfer = 0x15;
 constexpr byte kMovieRecord = 0x1b;
+constexpr byte kChoice = 0x16;
+constexpr byte kBooleanPair = 0x33;
+constexpr byte kBooleanNot = 0x34;
 constexpr byte kEndBlock = 0x38;
 constexpr uint kEndRecordSize = 7;
 constexpr uint kInstructionHeaderSize = 3;
+constexpr uint kMaxExpressionDepth = 64;
 
 struct StringTable {
 	uint32 offset;
@@ -97,16 +102,25 @@ bool readInstructionSizes(const byte *bytes, uint32 limit, Common::Array<uint16>
 	return sizes[kEndBlock] == kEndRecordSize;
 }
 
+const AgesInstruction *findInstruction(const AgesEvent &event, uint16 offset) {
+	const auto &instructions = event.instructions;
+	const auto *match = Common::lowerBound(instructions.begin(), instructions.end(), offset,
+	                                      [](const AgesInstruction &record, uint16 address) {
+		                                      return record.offset < address;
+	                                      });
+	return match != instructions.end() && match->offset == offset ? match : nullptr;
+}
+
 bool readBranches(const byte *bytes, AgesEvent &event) {
 	for (auto &instruction : event.instructions) {
 		uint first = 0;
 		uint count = 2;
 		switch (instruction.opcode) {
 		case kIf:
-		case 0x0e:
+		case kElseIf:
 			first = 6;
 			break;
-		case 0x16:
+		case kChoice:
 			first = 8;
 			break;
 		case 0x1f:
@@ -126,9 +140,7 @@ bool readBranches(const byte *bytes, AgesEvent &event) {
 			const uint16 target = READ_LE_UINT16(bytes + instruction.offset + first + i * 2);
 			if (target == 0 && instruction.opcode == kEndBlock)
 				continue;
-			const auto *match = Common::lowerBound(event.instructions.begin(), event.instructions.end(), target,
-			                                      [](const AgesInstruction &record, uint16 offset) { return record.offset < offset; });
-			if (match == event.instructions.end() || match->offset != target)
+			if (!findInstruction(event, target))
 				return false;
 			instruction.branches[i] = target;
 		}
@@ -340,23 +352,86 @@ const AgesBlock *AgesScript::getInitialView(const Common::String &entry) const {
 	return nullptr;
 }
 
+bool AgesScript::evaluateCondition(const AgesEvent &event, const AgesInstruction &instruction, const AgesFlags &flags,
+                                  bool &value, const AgesSceneFlags *sceneFlags) const {
+	if ((instruction.opcode != kIf && instruction.opcode != kElseIf && instruction.opcode != kChoice) ||
+	    instruction.offset < event.body || instruction.end > event.end || instruction.end > _bytes.size() ||
+	    instruction.end - instruction.offset < 6)
+		return false;
+
+	bool result;
+	uint remainingNodes = event.instructions.size();
+	if (!evaluateOperand(event, _bytes.data() + instruction.offset + 3, flags, sceneFlags, 0, remainingNodes, result))
+		return false;
+	value = result;
+	return true;
+}
+
+bool AgesScript::evaluateOperand(const AgesEvent &event, const byte *operand, const AgesFlags &flags,
+                                const AgesSceneFlags *sceneFlags, uint depth, uint &remainingNodes, bool &value) const {
+	const uint16 argument = READ_LE_UINT16(operand + 1);
+	switch (operand[0]) {
+	case 1:
+		value = flags.getValOrDefault(argument, false);
+		return true;
+	case 2: {
+		Common::String name;
+		if (!sceneFlags || argument < _literalStart || !readString(_bytes.data(), _codeStart, argument, name) || name.empty())
+			return false;
+		value = sceneFlags->getValOrDefault(name, false);
+		return true;
+	}
+	case 0:
+		break;
+	default:
+		return false;
+	}
+
+	// Expression operands point forward from the referring operand into the
+	// same handler. Keep a depth limit even for well-ordered records.
+	if (depth >= kMaxExpressionDepth || remainingNodes == 0 || argument < (operand - _bytes.data()) + 3)
+		return false;
+	--remainingNodes;
+	const AgesInstruction *node = findInstruction(event, argument);
+	if (!node || node->end > event.end || node->end > _bytes.size())
+		return false;
+	const byte *record = _bytes.data() + argument;
+	bool left;
+	if (node->opcode == kBooleanNot && node->end - node->offset == 6) {
+		if (!evaluateOperand(event, record + 3, flags, sceneFlags, depth + 1, remainingNodes, left))
+			return false;
+		value = !left;
+		return true;
+	}
+	if (node->opcode != kBooleanPair || node->end - node->offset != 10 || record[6] > 1)
+		return false;
+	bool right;
+	if (!evaluateOperand(event, record + 3, flags, sceneFlags, depth + 1, remainingNodes, left) ||
+	    !evaluateOperand(event, record + 7, flags, sceneFlags, depth + 1, remainingNodes, right))
+		return false;
+	value = record[6] ? left || right : left && right;
+	return true;
+}
+
 // Resolve a navigation handler with numeric flag conditions and no state
 // changes other than the presentation settings used by walking clips.
-static bool resolveNavigation(const byte *bytes, uint32 literalStart, uint32 codeStart, const AgesEvent &event,
-                              const AgesFlags &flags, Common::Array<AgesInstruction> &path) {
+bool AgesScript::resolveNavigation(const AgesEvent &event, const AgesFlags &flags,
+                                  Common::Array<AgesInstruction> &path) const {
+	const byte *bytes = _bytes.data();
 	// Reject unsupported instructions on any arm before choosing a path.
 	for (const auto &instruction : event.instructions) {
 		switch (instruction.opcode) {
 		case kIf:
-			if (bytes[instruction.offset + 3] != 1)
-				return false;
+		case kElseIf:
+		case kBooleanPair:
+		case kBooleanNot:
 			break;
 		case kStartupAssignment: {
 			if (instruction.end - instruction.offset != 14)
 				return false;
 			const uint16 offset = READ_LE_UINT16(bytes + instruction.offset + 3);
 			Common::String name;
-			if (offset < literalStart || !readString(bytes, codeStart, offset, name) ||
+			if (offset < _literalStart || !readString(bytes, _codeStart, offset, name) ||
 			    (!name.equalsIgnoreCase("CENTERING") && !name.equalsIgnoreCase("NEXTNODE")))
 				return false;
 			break;
@@ -375,12 +450,18 @@ static bool resolveNavigation(const byte *bytes, uint32 literalStart, uint32 cod
 	for (uint steps = 0; steps < instructions.size(); ++steps) {
 		uint16 target = 0;
 		switch (pc->opcode) {
-		case kIf: {
-			const uint16 flag = READ_LE_UINT16(bytes + pc->offset + 4);
-			const auto state = flags.find(flag);
-			target = pc->branches[state != flags.end() && state->_value ? 0 : 1];
+		case kIf:
+		case kElseIf: {
+			bool condition;
+			if (!evaluateCondition(event, *pc, flags, condition))
+				return false;
+			target = pc->branches[condition ? 0 : 1];
 			break;
 		}
+		case kBooleanPair:
+		case kBooleanNot:
+			// The branch must jump past its embedded expression.
+			return false;
 		case kElse:
 		case kEndBlock:
 			target = pc->branches[0];
@@ -394,10 +475,8 @@ static bool resolveNavigation(const byte *bytes, uint32 literalStart, uint32 cod
 			path.push_back(*pc);
 			break;
 		}
-		pc = target ? Common::lowerBound(instructions.begin(), instructions.end(), target,
-		                                 [](const AgesInstruction &record, uint16 offset) { return record.offset < offset; })
-		            : pc + 1;
-		if (pc == instructions.end())
+		pc = target ? findInstruction(event, target) : pc + 1;
+		if (!pc || pc == instructions.end())
 			return false;
 	}
 	return false;
@@ -415,7 +494,7 @@ Common::Array<AgesViewLink> AgesScript::getLinkedViews(const AgesBlock &view, co
 		// The preview still falls back to the final transfer in handlers
 		// that require additional AGES actions.
 		Common::Array<AgesInstruction> path;
-		const bool resolved = flags && resolveNavigation(_bytes.data(), _literalStart, _codeStart, handler, *flags, path);
+		const bool resolved = flags && resolveNavigation(handler, *flags, path);
 		if (resolved && path.empty())
 			continue;
 		const auto &instructions = resolved ? path : handler.instructions;

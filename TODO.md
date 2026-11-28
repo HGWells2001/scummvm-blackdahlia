@@ -1,0 +1,14 @@
+# Sviluppo rimanente
+
+- [ ] Completare il runtime AGES. Collegare i flag numerici e quelli della lista scene alla sessione, implementare chiamate e trasferimenti, dispatch degli eventi, comandi nativi, variabili e operandi ancora privi di semantica.
+- [ ] Eseguire il flusso reale di nuova partita in `C01A/start/INIT` e `N1/INIT`. Risolvere la provenienza dei flag della lista scene, la storia degli script e lo stato delle scelte. Proseguire attraverso la prima conversazione e l'uscita dalla scena.
+- [ ] Ricostruire le condizioni e la progressione di tutti i capitoli, inclusi i percorsi alternativi, i blocchi e il finale.
+- [ ] Confrontare orientamento di ingresso, proiezione, camera, input, puntatori, aree interattive e transizioni con l'originale.
+- [ ] Implementare inventario, ispezione, raccolta, uso degli oggetti e tutte le interazioni.
+- [ ] Implementare dialoghi, scelta delle risposte, sottotitoli e sequenze narrative.
+- [ ] Implementare e collaudare tutti gli enigmi, incluse soluzioni, errori, reset e stato persistente.
+- [ ] Integrare filmati, musica, audio di scena, effetti e le relative transizioni nella progressione.
+- [ ] Sostituire il menu di anteprima con il flusso di gioco normale e implementare e collaudare salvataggi e caricamenti.
+- [ ] Implementare e verificare vittoria, sconfitta e game over, inclusa la possibilità di riprendere.
+- [ ] Verificare il rilevamento e l'avvio sui layout originali disponibili senza preparazione manuale, incluse varianti e immagini disco ove presenti.
+- [ ] Ripetere un collaudo completo dall'apertura ai titoli di coda e documentare la copertura dei rami, delle soluzioni degli enigmi e dei salvataggi. Correggere ogni bug bloccante emerso.

@@ -6,6 +6,7 @@
 #define BLACKDAHLIA_AGES_H
 
 #include "common/array.h"
+#include "common/hash-str.h"
 #include "common/hashmap.h"
 #include "common/rect.h"
 #include "common/str.h"
@@ -24,6 +25,7 @@ struct AgesInstruction {
 };
 
 using AgesFlags = Common::HashMap<uint16, bool>;
+using AgesSceneFlags = Common::HashMap<Common::String, bool, Common::IgnoreCase_Hash, Common::IgnoreCase_EqualTo>;
 
 struct AgesEvent {
 	byte kind;
@@ -59,10 +61,16 @@ struct AgesScript {
 
 	bool load(Common::SeekableReadStream &input);
 	bool executeStartup(AgesFlags &flags, Common::String &script, Common::String &entry) const;
+	// Returns false when the condition is malformed or needs unavailable game state.
+	bool evaluateCondition(const AgesEvent &event, const AgesInstruction &instruction, const AgesFlags &flags,
+	                       bool &value, const AgesSceneFlags *sceneFlags = nullptr) const;
 	const AgesBlock *getInitialView(const Common::String &entry) const;
 	Common::Array<AgesViewLink> getLinkedViews(const AgesBlock &view, const AgesFlags *flags = nullptr) const;
 
 private:
+	bool evaluateOperand(const AgesEvent &event, const byte *operand, const AgesFlags &flags,
+	                     const AgesSceneFlags *sceneFlags, uint depth, uint &remainingNodes, bool &value) const;
+	bool resolveNavigation(const AgesEvent &event, const AgesFlags &flags, Common::Array<AgesInstruction> &path) const;
 	Common::Array<byte> _bytes;
 	uint32 _literalStart = 0;
 	uint32 _codeStart = 0;
