@@ -55,7 +55,7 @@ struct AgesViewLink {
 };
 
 struct AgesEntryAction {
-	enum Kind { kPlayMovie, kSetMusic, kSetSubtitle, kSetNextNode };
+	enum Kind { kPlayMovie, kPlaySample, kSetMusic, kSetSubtitle, kSetNextNode, kBlackPalette, kClearScreen };
 	Kind kind;
 	Common::String media;
 	uint16 first = 0;
@@ -83,7 +83,8 @@ struct AgesScript {
 	bool executeEntry(const Common::String &entry, const Common::String &previousScript, AgesFlags &flags,
 	                  AgesSceneFlags &sceneFlags, AgesEntryResult &result) const;
 	const AgesBlock *getInitialView(const Common::String &entry) const;
-	Common::Array<AgesViewLink> getLinkedViews(const AgesBlock &view, const AgesFlags *flags = nullptr) const;
+	Common::Array<AgesViewLink> getLinkedViews(const AgesBlock &view, const AgesFlags *flags = nullptr,
+	                                          const AgesSceneFlags *sceneFlags = nullptr) const;
 
 private:
 	bool evaluateOperand(const AgesEvent &event, const byte *operand, const AgesFlags &flags,
@@ -91,7 +92,8 @@ private:
 	                     uint depth, uint &remainingNodes, bool &value) const;
 	bool readLiteral(uint16 offset, Common::String &value) const;
 	bool readMedia(uint16 offset, Common::String &value) const;
-	bool resolveNavigation(const AgesEvent &event, const AgesFlags &flags, Common::Array<AgesInstruction> &path) const;
+	bool resolveNavigation(const AgesEvent &event, const AgesFlags &flags, const AgesSceneFlags *sceneFlags,
+	                       Common::Array<AgesInstruction> &path) const;
 	Common::Array<byte> _bytes;
 	uint32 _literalStart = 0;
 	uint32 _codeStart = 0;

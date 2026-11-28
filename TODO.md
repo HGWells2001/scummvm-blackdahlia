@@ -1,7 +1,7 @@
 # Sviluppo rimanente
 
 - [ ] Completare il runtime AGES. Collegare i flag numerici e quelli della lista scene alla sessione, implementare chiamate e trasferimenti, dispatch degli eventi, comandi nativi, variabili e operandi ancora privi di semantica.
-- [ ] Collegare la sequenza di `C01A/start/INIT` al flusso di nuova partita e applicare le azioni multimediali e le impostazioni di scena. Seguire il trasferimento a `C02A/start/INIT`, supportarne i comandi di palette, schermo e audio e verificare il primo ingresso in `C02N1`. Completare gli eventi di ingresso e la gestione delle scelte per il ritorno a `C01A/N1`, la prima conversazione e l'uscita dalla scena.
+- [ ] Completare la presentazione dell'apertura. Applicare `NEXTNODE`, sottotitoli e `C02N1/INIT`, verificare palette, audio e orientamento con l'originale e implementare il ramo `desk_note`. Proseguire con le interazioni in `C02N1` e gli eventi di ingresso e di scelta al ritorno in `C01A/N1`.
 - [ ] Ricostruire le condizioni e la progressione di tutti i capitoli, inclusi i percorsi alternativi, i blocchi e il finale.
 - [ ] Confrontare orientamento di ingresso, proiezione, camera, input, puntatori, aree interattive e transizioni con l'originale.
 - [ ] Implementare inventario, ispezione, raccolta, uso degli oggetti e tutte le interazioni.

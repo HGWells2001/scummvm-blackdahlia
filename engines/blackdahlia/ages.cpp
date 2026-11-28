@@ -487,6 +487,26 @@ bool AgesScript::executeEntry(const Common::String &entry, const Common::String 
 			pending.actions.push_back({AgesEntryAction::kPlayMovie, Common::move(media)});
 			break;
 		}
+		case 0x22:
+			if (size != 6 || record[3] || READ_LE_UINT16(record + 4))
+				return false;
+			pending.actions.push_back({AgesEntryAction::kBlackPalette, {}});
+			break;
+		case 0x2d: {
+			const byte empty[12] = {};
+			if (size != 15 || memcmp(record + 3, empty, sizeof(empty)) != 0)
+				return false;
+			pending.actions.push_back({AgesEntryAction::kClearScreen, {}});
+			break;
+		}
+		case 0x24: {
+			Common::String media;
+			if (size != 8 || record[7] || !readMedia(READ_LE_UINT16(record + 5), media) ||
+			    !media.hasSuffixIgnoreCase(".wav"))
+				return false;
+			pending.actions.push_back({AgesEntryAction::kPlaySample, Common::move(media)});
+			break;
+		}
 		case kBlockTransfer: {
 			if (size != 8)
 				return false;
@@ -518,9 +538,9 @@ bool AgesScript::executeEntry(const Common::String &entry, const Common::String 
 	return false;
 }
 
-// Resolve a navigation handler with numeric flag conditions and no state
+// Resolve a navigation handler with flag conditions and no state
 // changes other than the presentation settings used by walking clips.
-bool AgesScript::resolveNavigation(const AgesEvent &event, const AgesFlags &flags,
+bool AgesScript::resolveNavigation(const AgesEvent &event, const AgesFlags &flags, const AgesSceneFlags *sceneFlags,
                                   Common::Array<AgesInstruction> &path) const {
 	const byte *bytes = _bytes.data();
 	// Reject unsupported instructions on any arm before choosing a path.
@@ -558,7 +578,7 @@ bool AgesScript::resolveNavigation(const AgesEvent &event, const AgesFlags &flag
 		case kIf:
 		case kElseIf: {
 			bool condition;
-			if (!evaluateCondition(event, *pc, flags, condition))
+			if (!evaluateCondition(event, *pc, flags, condition, sceneFlags))
 				return false;
 			target = pc->branches[condition ? 0 : 1];
 			break;
@@ -587,7 +607,8 @@ bool AgesScript::resolveNavigation(const AgesEvent &event, const AgesFlags &flag
 	return false;
 }
 
-Common::Array<AgesViewLink> AgesScript::getLinkedViews(const AgesBlock &view, const AgesFlags *flags) const {
+Common::Array<AgesViewLink> AgesScript::getLinkedViews(const AgesBlock &view, const AgesFlags *flags,
+                                                     const AgesSceneFlags *sceneFlags) const {
 	Common::Array<AgesViewLink> links;
 	if (view.kind != kViewBlock || view.body >= view.end || view.end > _bytes.size())
 		return links;
@@ -599,7 +620,7 @@ Common::Array<AgesViewLink> AgesScript::getLinkedViews(const AgesBlock &view, co
 		// The preview still falls back to the final transfer in handlers
 		// that require additional AGES actions.
 		Common::Array<AgesInstruction> path;
-		const bool resolved = flags && resolveNavigation(handler, *flags, path);
+		const bool resolved = flags && resolveNavigation(handler, *flags, sceneFlags, path);
 		if (resolved && path.empty())
 			continue;
 		const auto &instructions = resolved ? path : handler.instructions;

@@ -1,16 +1,18 @@
 # Black Dahlia per ScummVM
 
-Motore sperimentale per **Black Dahlia (1998)**, edizione Windows. Riconosce la copia esaminata, riproduce l'introduzione IAVF 2.00 con audio PCM e apre un menu ScummVM con il puntatore visibile e un fotogramma originale come sfondo. Un clic sinistro, Esc o Spazio salta l'introduzione. Nel menu, scegli **Prima scena** e usa le frecce orizzontali o trascina con il mouse per esplorare il panorama. Ai bordi, le frecce originali indicano il verso di rotazione. Tieni premuto il tasto sinistro su un bordo per ruotare in continuo. I puntatori sono letti dai file BBM dell'installazione, inclusi palette, trasparenza e punto di aggancio.
+Motore sperimentale per **Black Dahlia (1998)**, edizione Windows. Nel menu, **Nuova partita** avvia gli script originali e riproduce i filmati di apertura fino al primo panorama di `C02A`. Un clic sinistro, Esc o Spazio salta il filmato corrente. Usa le frecce orizzontali o trascina con il mouse per esplorare il panorama. Ai bordi, le frecce originali indicano il verso di rotazione. Tieni premuto il tasto sinistro su un bordo per ruotare in continuo. I puntatori sono letti dai file BBM dell'installazione, inclusi palette, trasparenza e punto di aggancio.
 
-Il motore legge le tabelle di simboli e risorse AGES 2.50. Il motore convalida i blocchi dichiarati dagli script AGES e legge il riferimento di avvio da `BD.AEX`. L'avvio segue il trasferimento dall'evento `INIT` del blocco `start` in `C01A.AEX` al blocco `N1`, che indica il panorama `C01S1.SMK`. L'esecuzione del bytecode AGES, i punti interattivi, i dialoghi, i puzzle e i salvataggi restano da implementare.
+L'interprete AGES 2.50 segue gli ingressi di `BD.AEX`, `C01A.AEX` e `C02A.AEX`. Le interazioni, i dialoghi, gli enigmi e i salvataggi richiedono ancora sviluppo. I sottotitoli, i comandi di ingresso del nodo e l'orientamento iniziale restano da applicare.
 
-Nella prima scena premi **D** o fai clic destro per aprire l'elenco dei dettagli. Il motore ricava le tre immagini PCX dalla tabella delle risorse della scena. Un clic sull'immagine riporta al panorama.
+Nel panorama premi **D** o fai clic destro per aprire la vista diagnostica dei dettagli PCX disponibili. Un clic sull'immagine riporta al panorama.
 
 Premi **V** nel panorama per aprire **Filmati della scena**. Il motore apre i file originali `.tsh` in formato IAVF e usa l'alias Smacker `.ssk` quando manca il file con quel nome sul disco. Un clic o Spazio interrompe la riproduzione e riporta al panorama.
 
 Dal menu scegli **Panorami** per sfogliare i panorami video Smacker e panorami statici PCX citati dagli script AGES e aprirli dalle cartelle dei dischi. L'elenco distingue le varianti dello stesso file su dischi diversi. Dettagli e filmati vengono cercati sul disco del panorama e, in sua assenza, sugli altri dischi se il nome identifica un solo file. **Backspace** torna al menu dopo la visione.
 
 ## Compilazione
+
+`--boot-param=9` esegue la stessa apertura di **Nuova partita** e termina dopo la visualizzazione del primo panorama.
 
 1. Copia `engines/blackdahlia` in `engines` nei sorgenti di ScummVM.
 2. Aggiungi `--enable-engine=blackdahlia` al comando `configure` o `create_project` e ricompila.

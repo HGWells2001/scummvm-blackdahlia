@@ -8,6 +8,7 @@
 
 #include "audio/audiostream.h"
 #include "audio/decoders/raw.h"
+#include "audio/decoders/wave.h"
 #include "audio/mixer.h"
 #include "base/plugins.h"
 #include "common/algorithm.h"
@@ -124,16 +125,24 @@ private:
 	bool playIavf(Common::FSDirectory &data, const Common::Path &path);
 	bool verifyIavfFiles(Common::FSDirectory &data);
 	bool verifyAgesFiles(Common::FSDirectory &data);
+	bool startGame(Common::FSDirectory &data, bool verifyOnly);
+	bool playOpening(Common::FSDirectory &data, AgesPanorama &panorama,
+	                 Common::Array<Audio::SoundHandle> &samples);
+	void updateSceneMusic();
 	bool previewScene(Common::FSDirectory &data, int bootMode, const AgesPanorama *panorama = nullptr);
 	bool previewView(Common::FSDirectory &data, int bootMode, const AgesPanorama *panorama,
 	                 Common::Array<AgesPanorama> &history, AgesPanorama &next);
 	bool verifyNavigation(Common::FSDirectory &data);
 	AgesFlags _flags;
+	AgesSceneFlags _sceneFlags;
+	Video::SmackerDecoder _sceneMusic;
+	Common::Path _sceneMusicPath;
 	PanoramaProjection _projection;
 	Common::Array<byte> _panoramaPixels;
 };
 
 bool BlackDahliaEngine::interrupted() {
+	updateSceneMusic();
 	Common::Event event;
 	while (_eventMan->pollEvent(event)) {
 		if (event.type == Common::EVENT_LBUTTONUP)
@@ -581,6 +590,14 @@ static bool verifyAgesEntry(Common::FSDirectory &data, const AgesScript &scene, 
 			return false;
 	}
 
+	AgesScript office;
+	AgesEntryResult arrival;
+	if (!loadAgesScript(data, Common::Path("BDAHLIA/SCRIPT/C02A.AEX"), office) ||
+	    !office.executeEntry(opening.entry, "c01a", flags, sceneFlags, arrival) ||
+	    !arrival.view || !arrival.view->name.equalsIgnoreCase("C02N1") ||
+	    !sceneFlags.getValOrDefault("cin100a2", false))
+		return false;
+
 	AgesEntryResult returning;
 	if (!scene.executeEntry("", "c02a", flags, sceneFlags, returning) ||
 	    !returning.script.empty() || !returning.view || !returning.view->name.equalsIgnoreCase("N1") ||
@@ -744,14 +761,15 @@ static bool sameTransitionMovies(const Common::Array<Common::Path> &left, const 
 static Common::Array<PanoramaLink> linkedPanoramas(Common::FSDirectory &data, const AgesScript &script,
                                                   const AgesPanorama *panorama, const Common::Path &scriptPath,
                                                   const Common::Path &media, Common::Array<Common::String> &labels,
-                                                  Common::Array<PanoramaHotspot> &regions, const AgesFlags *flags = nullptr) {
+                                                  Common::Array<PanoramaHotspot> &regions, const AgesFlags *flags = nullptr,
+                                                  const AgesSceneFlags *sceneFlags = nullptr) {
 	Common::Array<PanoramaLink> result;
 	const AgesBlock *view = findView(script, panorama, media);
 	if (!view)
 		return result;
 	const auto section = media.getParent();
 	const auto sections = listDiscSections(data);
-	for (const auto &link : script.getLinkedViews(*view, flags)) {
+	for (const auto &link : script.getLinkedViews(*view, flags, sceneFlags)) {
 		const AgesBlock *target = link.target;
 		Common::Path targetScript = scriptPath;
 		AgesScript otherScript;
@@ -999,6 +1017,130 @@ bool BlackDahliaEngine::playTransitionMovies(Common::FSDirectory &data, const Co
 	return !shouldQuit();
 }
 
+void BlackDahliaEngine::updateSceneMusic() {
+	if (!_sceneMusic.isPlaying())
+		return;
+	if (_sceneMusic.endOfVideo()) {
+		_sceneMusic.stop();
+		if (!_sceneMusic.rewind())
+			return;
+		_sceneMusic.start();
+	}
+	while (_sceneMusic.needsUpdate())
+		_sceneMusic.decodeNextFrame();
+}
+
+bool BlackDahliaEngine::playOpening(Common::FSDirectory &data, AgesPanorama &panorama,
+                                    Common::Array<Audio::SoundHandle> &samples) {
+	const Common::Path scripts("BDAHLIA/SCRIPT");
+	const Common::Path section("P1A");
+	const auto discs = listDiscSections(data);
+	AgesFlags flags;
+	AgesSceneFlags sceneFlags;
+	AgesScript boot;
+	Common::String scriptName, entry;
+	if (!loadAgesScript(data, scripts.appendComponent("BD.AEX"), boot) ||
+	    !boot.executeStartup(flags, scriptName, entry))
+		return false;
+
+	Common::String previousScript = "bd";
+	for (uint transfers = 0; transfers < 32 && !shouldQuit(); ++transfers) {
+		if (!isLocalName(scriptName, ".aex"))
+			return false;
+		const auto scriptPath = scripts.appendComponent(scriptName);
+		AgesScript script;
+		AgesEntryResult result;
+		if (!loadAgesScript(data, scriptPath, script) || !script.executeEntry(entry, previousScript, flags, sceneFlags, result)) {
+			warning("Black Dahlia: could not execute entry of %s", scriptName.c_str());
+			return false;
+		}
+		for (const auto &action : result.actions) {
+			if (shouldQuit())
+				return false;
+			switch (action.kind) {
+			case AgesEntryAction::kPlayMovie: {
+				const auto movie = resolveDiscFile(data, section, discs, action.media, true);
+				if (movie.empty() || !playSceneMovie(data, movie))
+					return false;
+				break;
+			}
+			case AgesEntryAction::kPlaySample: {
+				const auto sample = resolveDiscFile(data, section, discs, action.media, false);
+				auto *stream = sample.empty() ? nullptr : data.createReadStreamForMember(sample);
+				auto *wave = stream ? Audio::makeWAVStream(stream, DisposeAfterUse::YES) : nullptr;
+				if (!wave)
+					return false;
+				Audio::SoundHandle handle;
+				_mixer->playStream(Audio::Mixer::kSFXSoundType, &handle, wave);
+				samples.push_back(handle);
+				break;
+			}
+			case AgesEntryAction::kSetMusic: {
+				const auto music = findSceneFile(data, section.appendComponent("MUSIC"), action.media, false);
+				if (music.empty())
+					return false;
+				if (_sceneMusicPath != music) {
+					_sceneMusic.setSoundType(Audio::Mixer::kMusicSoundType);
+					if (!openSmacker(data, music, _sceneMusic) || !_sceneMusic.getAudioTrackCount())
+						return false;
+					_sceneMusicPath = music;
+					_sceneMusic.start();
+					updateSceneMusic();
+				}
+				break;
+			}
+			case AgesEntryAction::kBlackPalette: {
+				const byte black[256 * 3] = {};
+				_system->getPaletteManager()->setPalette(black, 0, 256);
+				_system->updateScreen();
+				break;
+			}
+			case AgesEntryAction::kClearScreen:
+				_system->fillScreen(0);
+				_system->updateScreen();
+				break;
+			case AgesEntryAction::kSetSubtitle:
+			case AgesEntryAction::kSetNextNode:
+				debug(2, "Black Dahlia: deferred opening presentation setting %u (%u, %u)",
+				      uint(action.kind), action.first, action.second);
+				break;
+			}
+		}
+		if (result.view) {
+			const auto viewPath = resolveDiscFile(data, section, discs, result.view->media, false);
+			if (viewPath.empty())
+				return false;
+			panorama = {scriptPath, viewPath, result.view->offset};
+			_flags = Common::move(flags);
+			_sceneFlags = Common::move(sceneFlags);
+			debug(1, "Black Dahlia: opening entered %s/%s", scriptName.c_str(), result.view->name.c_str());
+			return true;
+		}
+		previousScript = scriptName.substr(0, scriptName.size() - 4);
+		scriptName = Common::move(result.script);
+		entry = Common::move(result.entry);
+	}
+	return false;
+}
+
+bool BlackDahliaEngine::startGame(Common::FSDirectory &data, bool verifyOnly) {
+	AgesPanorama panorama;
+	Common::Array<Audio::SoundHandle> samples;
+	const bool opened = playOpening(data, panorama, samples);
+	const bool expected = !verifyOnly || (panorama.script.baseName().equalsIgnoreCase("c02a.aex") &&
+	                                       panorama.media.baseName().equalsIgnoreCase("c02s1.pcx") &&
+	                                       _sceneFlags.getValOrDefault("cin100a2", false) &&
+	                                       _flags.getValOrDefault(101, false) && _flags.getValOrDefault(107, false));
+	const bool ok = opened && expected && previewScene(data, verifyOnly ? 9 : 0, &panorama);
+	_flags.clear();
+	_sceneFlags.clear();
+	_sceneMusic.close();
+	_sceneMusicPath = Common::Path();
+	for (auto &sample : samples)
+		_mixer->stopHandle(sample);
+	return ok || shouldQuit();
+}
+
 bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, const AgesPanorama *panorama,
                                    Common::Array<AgesPanorama> &history, AgesPanorama &next) {
 	const bool singlePass = bootMode == 1;
@@ -1041,7 +1183,8 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	const bool stillImage = media.baseName().hasSuffixIgnoreCase(".pcx");
 	Common::Array<Common::String> linkLabels;
 	Common::Array<PanoramaHotspot> linkRegions;
-	const auto links = linkedPanoramas(data, sceneScript, panorama, scriptPath, media, linkLabels, linkRegions, &_flags);
+	const auto links = linkedPanoramas(data, sceneScript, panorama, scriptPath, media, linkLabels, linkRegions,
+	                                   &_flags, _sceneFlags.empty() ? nullptr : &_sceneFlags);
 
 	Video::SmackerDecoder decoder;
 	Image::PCXDecoder image;
@@ -1087,11 +1230,14 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	} else {
 		decoder.start();
 	}
+	if (bootMode == 9)
+		return frameCount != 0;
 	bool done = false;
 	bool showRegions = false;
 	uint32 priorTick = _system->getMillis();
 
 	while (!done && !shouldQuit()) {
+		updateSceneMusic();
 		Common::Event event;
 		const uint32 now = _system->getMillis();
 		int pan = mouse.advance(now - priorTick);
@@ -1345,7 +1491,7 @@ int BlackDahliaEngine::runMainMenu(Common::FSDirectory &data) {
 	alternatives.push_back(Common::U32String("Esci"));
 	alternatives.push_back(Common::U32String("Panorami"));
 	GUI::MessageDialog dialog(Common::U32String("D: dettagli. V: filmati. N: viste collegate. H: aree di passaggio. B: vista precedente. Backspace: menu."),
-	                          Common::U32String("Prima scena"), alternatives);
+	                          Common::U32String("Nuova partita"), alternatives);
 	return dialog.runModal();
 }
 
@@ -1371,14 +1517,15 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 8) {
 		if (!verifyNavigation(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare i collegamenti AGES.");
-	} else if (bootMode != 3 && !playIavf(data, Common::Path("P1A/BDINTRO.TSH"))) {
-		result = Common::Error(Common::kUnknownError, "Impossibile decodificare l'introduzione di Black Dahlia.");
+	} else if (bootMode == 9) {
+		if (!startGame(data, true))
+			result = Common::Error(Common::kUnknownError, "Impossibile eseguire l'apertura di Black Dahlia.");
 	} else {
 		while (!shouldQuit()) {
 			const int choice = runMainMenu(data);
 			if (shouldQuit() || (choice != GUI::kMessageOK && choice != GUI::kMessageAlt + 1))
 				break;
-			if (!(choice == GUI::kMessageOK ? previewScene(data, 0) : browsePanoramas(data, false))) {
+			if (!(choice == GUI::kMessageOK ? startGame(data, false) : browsePanoramas(data, false))) {
 				GUI::MessageDialog error("Impossibile aprire il panorama selezionato.");
 				error.runModal();
 			}
