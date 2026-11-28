@@ -286,19 +286,25 @@ Common::Array<AgesViewLink> AgesScript::getLinkedViews(const AgesBlock &view) co
 		// preceding instructions still require a full AGES interpreter.
 		const uint transferIndex = handler.instructions.size() - 2;
 		const auto &transfer = handler.instructions[transferIndex];
-		if (transfer.opcode != kBlockTransfer || transfer.end - transfer.offset != 8)
+		if ((transfer.opcode != kBlockTransfer && transfer.opcode != kScriptTransfer) ||
+		    transfer.end - transfer.offset != 8)
 			continue;
 		const uint16 target = READ_LE_UINT16(_bytes.data() + transfer.offset + 3);
 		// The preview plays ordinary clips in a linear transfer in script order.
 		Common::Array<Common::String> movies;
+		bool linear = true;
+		bool hasAssignments = false;
 		const uint32 table = READ_LE_UINT32(_bytes.data() + 0x51);
 		const uint32 textSize = READ_LE_UINT32(_bytes.data() + 0x59);
 		for (uint i = 0; i < transferIndex; ++i) {
 			const auto &instruction = handler.instructions[i];
-			if (instruction.opcode == kStartupAssignment)
+			if (instruction.opcode == kStartupAssignment) {
+				hasAssignments = true;
 				continue;
+			}
 			if (instruction.opcode != kMovieRecord || instruction.end - instruction.offset != 16) {
 				movies.clear();
+				linear = false;
 				break;
 			}
 			const byte *clip = _bytes.data() + instruction.offset;
@@ -308,21 +314,33 @@ Common::Array<AgesViewLink> AgesScript::getLinkedViews(const AgesBlock &view) co
 			    name < table || name - table >= textSize || (name != table && _bytes[name - 1] != 0) ||
 			    !readString(_bytes.data() + table, textSize, name - table, movie) || movie.empty()) {
 				movies.clear();
+				linear = false;
 				break;
 			}
 			movies.push_back(Common::move(movie));
 		}
+		const uint x = READ_LE_UINT16(event + 9);
+		const uint y = READ_LE_UINT16(event + 7);
+		const uint w = READ_LE_UINT16(event + 13);
+		const uint h = READ_LE_UINT16(event + 11);
+		// Special coordinates and empty regions still count as list links.
+		Common::Rect region;
+		if (w && h && x + w <= 0x7fff && y + h <= 0x7fff)
+			region = Common::Rect(x, y, x + w, y + h);
+
+		if (transfer.opcode == kScriptTransfer) {
+			const byte *changeScript = _bytes.data() + transfer.offset;
+			const uint16 entryName = READ_LE_UINT16(changeScript + 5);
+			Common::String script, entry;
+			if (linear && !hasAssignments && changeScript[7] == 0 && target >= _literalStart && entryName >= _literalStart &&
+			    readString(_bytes.data(), _codeStart, target, script) && !script.empty() &&
+			    readString(_bytes.data(), _codeStart, entryName, entry))
+				links.push_back({nullptr, Common::move(script), Common::move(entry), region, Common::move(movies)});
+			continue;
+		}
 		for (const auto &candidate : blocks) {
 			if (candidate.kind == kViewBlock && candidate.offset == target && candidate.offset != view.offset) {
-				const uint x = READ_LE_UINT16(event + 9);
-				const uint y = READ_LE_UINT16(event + 7);
-				const uint w = READ_LE_UINT16(event + 13);
-				const uint h = READ_LE_UINT16(event + 11);
-				// Special coordinates and empty regions still count as list links.
-				Common::Rect region;
-				if (w && h && x + w <= 0x7fff && y + h <= 0x7fff)
-					region = Common::Rect(x, y, x + w, y + h);
-				links.push_back({&candidate, region, Common::move(movies)});
+				links.push_back({&candidate, {}, {}, region, Common::move(movies)});
 				break;
 			}
 		}

@@ -633,6 +633,21 @@ static Common::Array<PanoramaLink> linkedPanoramas(Common::FSDirectory &data, co
 		return result;
 	for (const auto &link : script.getLinkedViews(*view)) {
 		const AgesBlock *target = link.target;
+		Common::Path targetScript = scriptPath;
+		AgesScript otherScript;
+		if (!target) {
+			Common::String filename = link.script;
+			if (!filename.hasSuffixIgnoreCase(".aex"))
+				filename += ".aex";
+			if (!isLocalName(filename, ".aex"))
+				continue;
+			targetScript = scriptPath.getParent().appendComponent(filename);
+			if (!loadAgesScript(data, targetScript, otherScript))
+				continue;
+			target = otherScript.getInitialView(link.entry.empty() ? Common::String("start") : link.entry);
+			if (!target)
+				continue;
+		}
 		Common::Array<Common::Path> movies;
 		for (const auto &movie : link.transitionMovies) {
 			if (!isLocalName(movie, ".smk")) {
@@ -648,7 +663,8 @@ static Common::Array<PanoramaLink> linkedPanoramas(Common::FSDirectory &data, co
 		}
 		uint index = 0;
 		while (index < result.size() &&
-		       (result[index].view.blockOffset != target->offset || !sameTransitionMovies(result[index].movies, movies)))
+		       (!result[index].view.script.equalsIgnoreCase(targetScript) || result[index].view.blockOffset != target->offset ||
+		        !sameTransitionMovies(result[index].movies, movies)))
 			++index;
 		if (index < result.size()) {
 			if (!link.region.isEmpty())
@@ -658,14 +674,29 @@ static Common::Array<PanoramaLink> linkedPanoramas(Common::FSDirectory &data, co
 		const bool still = isLocalName(target->media, ".pcx");
 		if (!still && !isLocalName(target->media, ".smk"))
 			continue;
-		const Common::Path path = media.getParent().appendComponent(target->media);
+		Common::Path path = media.getParent().appendComponent(target->media);
+		if (!link.target && !data.hasFile(path)) {
+			path = Common::Path();
+			for (const auto &section : listDiscSections(data)) {
+				const Common::Path candidate = section.appendComponent(target->media);
+				if (!data.hasFile(candidate))
+					continue;
+				if (!path.empty()) {
+					path = Common::Path();
+					break;
+				}
+				path = candidate;
+			}
+		}
 		Common::File file;
-		if (!data.hasFile(path) || !file.open(path, data) || !isPanoramaFile(file, still))
+		if (path.empty() || !file.open(path, data) || !isPanoramaFile(file, still))
 			continue;
 		Common::String label = Common::String::format("%s - %s", target->name.c_str(), target->media.c_str());
+		if (!link.target)
+			label = Common::String::format("%s - %s", targetScript.baseName().c_str(), label.c_str());
 		for (const auto &movie : movies)
 			label += Common::String::format(" (%s)", movie.baseName().c_str());
-		result.push_back({{scriptPath, path, target->offset}, Common::move(movies)});
+		result.push_back({{targetScript, path, target->offset}, Common::move(movies)});
 		labels.push_back(Common::move(label));
 		if (!link.region.isEmpty())
 			regions.push_back({link.region, static_cast<int>(index)});
@@ -747,6 +778,7 @@ bool BlackDahliaEngine::verifyNavigation(Common::FSDirectory &data) {
 	AgesScript scriptWithTwoClips;
 	if (!loadAgesScript(data, scriptPathWithTwoClips, scriptWithTwoClips))
 		return false;
+	bool playedTwoClips = false;
 	for (const auto &view : scriptWithTwoClips.blocks) {
 		if (!view.name.equalsIgnoreCase("N2") || !view.media.equalsIgnoreCase("c35_1s1.pcx"))
 			continue;
@@ -760,8 +792,31 @@ bool BlackDahliaEngine::verifyNavigation(Common::FSDirectory &data) {
 			    link.movies[0].baseName().equalsIgnoreCase("c35_1w1o.smk") &&
 			    link.movies[1].baseName().equalsIgnoreCase("c35_6w2i.smk")) {
 				Image::PCXDecoder destination;
-				return playTransitionMovies(data, link.movies) && loadSceneImage(data, link.view.media, destination, true);
+				if (!playTransitionMovies(data, link.movies) || !loadSceneImage(data, link.view.media, destination, true))
+					return false;
+				playedTwoClips = true;
+				break;
 			}
+		}
+		break;
+	}
+	if (!playedTwoClips)
+		return false;
+
+	const Common::Path crossScriptPath("BDAHLIA/SCRIPT/E03.AEX");
+	const Common::Path crossMedia("P4A/E03S1.PCX");
+	AgesScript crossScript;
+	if (!loadAgesScript(data, crossScriptPath, crossScript))
+		return false;
+	labels.clear();
+	regions.clear();
+	for (const auto &link : linkedPanoramas(data, crossScript, nullptr, crossScriptPath, crossMedia, labels, regions)) {
+		if (link.view.script.baseName().equalsIgnoreCase("E02.AEX") &&
+		    link.view.media.baseName().equalsIgnoreCase("E02S1.SMK")) {
+			Video::SmackerDecoder decoder;
+			const bool decoded = openSmacker(data, link.view.media, decoder) && decoder.decodeNextFrame();
+			debug(1, "Black Dahlia: verified two-clip transfer and cross-script destination");
+			return decoded;
 		}
 	}
 	return false;
