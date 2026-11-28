@@ -21,6 +21,7 @@ constexpr byte kEventBlock = 6;
 constexpr byte kStartupAssignment = 0x10;
 constexpr byte kScriptTransfer = 0x23;
 constexpr byte kBlockTransfer = 0x15;
+constexpr byte kMovieRecord = 0x1b;
 constexpr byte kEndBlock = 0x38;
 
 struct StringTable {
@@ -243,6 +244,22 @@ Common::Array<AgesViewLink> AgesScript::getLinkedViews(const AgesBlock &view) co
 		    READ_LE_UINT16(transfer + 13) != event[0])
 			continue;
 		const uint16 target = READ_LE_UINT16(transfer + 3);
+		// Recognize the linear walk sequence seen in C06A. Leave any
+		// other handler body to the future AGES interpreter.
+		Common::String movie;
+		if (end - body == 59) {
+			const byte *code = _bytes.data() + body;
+			const byte *clip = code + 28;
+			const uint32 table = READ_LE_UINT32(_bytes.data() + 0x51);
+			const uint32 textSize = READ_LE_UINT32(_bytes.data() + 0x59);
+			const uint32 name = READ_LE_UINT16(clip + 5);
+			if (code[0] == kStartupAssignment && code[14] == kStartupAssignment &&
+			    clip[0] == kMovieRecord && READ_LE_UINT32(clip + 9) == 0 &&
+			    READ_LE_UINT16(clip + 13) == 0 && clip[15] == 0 &&
+			    name >= table && name - table < textSize &&
+			    (name == table || _bytes[name - 1] == 0))
+				readString(_bytes.data() + table, textSize, name - table, movie);
+		}
 		for (const auto &candidate : blocks) {
 			if (candidate.kind == kViewBlock && candidate.offset == target && candidate.offset != view.offset) {
 				const uint x = READ_LE_UINT16(event + 9);
@@ -253,7 +270,7 @@ Common::Array<AgesViewLink> AgesScript::getLinkedViews(const AgesBlock &view) co
 				Common::Rect region;
 				if (w && h && x + w <= 0x7fff && y + h <= 0x7fff)
 					region = Common::Rect(x, y, x + w, y + h);
-				links.push_back({&candidate, region});
+				links.push_back({&candidate, region, Common::move(movie)});
 				break;
 			}
 		}
