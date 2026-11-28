@@ -15,11 +15,18 @@ class SeekableReadStream;
 
 namespace BlackDahlia {
 
+struct AgesInstruction {
+	byte opcode;
+	uint16 offset;
+	uint16 end;
+};
+
 struct AgesEvent {
 	byte kind;
 	uint16 offset;
 	uint16 body;
 	uint16 end;
+	Common::Array<AgesInstruction> instructions;
 };
 
 struct AgesBlock {

@@ -24,6 +24,7 @@ constexpr byte kBlockTransfer = 0x15;
 constexpr byte kMovieRecord = 0x1b;
 constexpr byte kEndBlock = 0x38;
 constexpr uint kEndRecordSize = 7;
+constexpr uint kInstructionHeaderSize = 3;
 
 struct StringTable {
 	uint32 offset;
@@ -65,7 +66,49 @@ bool hasEndRecord(const byte *bytes, uint32 start, uint32 end, byte kind) {
 	       READ_LE_UINT16(bytes + end - 2) == kind;
 }
 
-bool readEvents(const byte *bytes, AgesBlock &block) {
+bool readInstructionSizes(const byte *bytes, uint32 limit, Common::Array<uint16> &sizes) {
+	// An AGES descriptor is a zero-terminated list of operand types.
+	// Types 11 and 15 include a mode byte and a 16-bit value or offset.
+	// Type 13 is a marker and consumes no bytes.
+	static constexpr byte operandSizes[] = {0, 4, 2, 2, 2, 2, 4, 2, 2, 1, 2, 3, 1, 0, 2, 3};
+	const uint32 offset = READ_LE_UINT32(bytes + 0x46);
+	const uint32 rowSize = bytes[0x4a];
+	const uint32 count = READ_LE_UINT16(bytes + 0x4b);
+	if (offset < kHeaderSize || offset > limit || rowSize == 0 ||
+	    count <= kEndBlock || count > 256 || count > (limit - offset) / rowSize)
+		return false;
+
+	sizes.resize(count);
+	for (uint i = 0; i < count; ++i) {
+		const byte *row = bytes + offset + i * rowSize;
+		const byte *end = static_cast<const byte *>(memchr(row, 0, rowSize));
+		if (!end)
+			return false;
+		uint16 size = kInstructionHeaderSize;
+		for (const byte *operand = row; operand != end; ++operand) {
+			if (*operand >= ARRAYSIZE(operandSizes))
+				return false;
+			size += operandSizes[*operand];
+		}
+		sizes[i] = size;
+	}
+	return sizes[kEndBlock] == kEndRecordSize;
+}
+
+bool readInstructions(const byte *bytes, const Common::Array<uint16> &sizes, AgesEvent &event) {
+	uint32 pc = event.body;
+	while (pc < event.end) {
+		const byte opcode = bytes[pc];
+		if (opcode >= sizes.size() || sizes[opcode] > event.end - pc)
+			return false;
+		const uint16 next = pc + sizes[opcode];
+		event.instructions.push_back({opcode, static_cast<uint16>(pc), next});
+		pc = next;
+	}
+	return !event.instructions.empty() && event.instructions.back().opcode == kEndBlock;
+}
+
+bool readEvents(const byte *bytes, const Common::Array<uint16> &sizes, AgesBlock &block) {
 	static constexpr byte headerSizes[] = {9, 13, 9, 25, 10, 10, 9};
 	if (!hasEndRecord(bytes, block.body, block.end, block.kind))
 		return false;
@@ -84,14 +127,17 @@ bool readEvents(const byte *bytes, AgesBlock &block) {
 		if (body != offset + headerSize || end > limit || !hasEndRecord(bytes, body, end, kind))
 			return false;
 
-		block.events.push_back({kind, static_cast<uint16>(offset), body, end});
+		AgesEvent event = {kind, static_cast<uint16>(offset), body, end, {}};
+		if (!readInstructions(bytes, sizes, event))
+			return false;
+		block.events.push_back(Common::move(event));
 		offset = end;
 	}
 	return offset == limit;
 }
 
 bool readBlocks(const Common::Array<byte> &bytes, const StringTable &symbols, const StringTable &resources, uint32 offset,
-                uint16 count, Common::Array<AgesBlock> &blocks) {
+                uint16 count, const Common::Array<uint16> &sizes, Common::Array<AgesBlock> &blocks) {
 	static constexpr byte headerSizes[] = {14, 13, 11, 14, 12, 15};
 	for (uint i = 0; i < count; ++i) {
 		if (offset >= bytes.size() || offset > 0xffff)
@@ -118,7 +164,7 @@ bool readBlocks(const Common::Array<byte> &bytes, const StringTable &symbols, co
 		if (kind != kExternalBlock) {
 			block.body = READ_LE_UINT16(record + headerSizes[kind] - 4);
 			block.end = READ_LE_UINT16(record + headerSizes[kind] - 2);
-			if (block.body != offset || block.end > bytes.size() || !readEvents(bytes.data(), block))
+			if (block.body != offset || block.end > bytes.size() || !readEvents(bytes.data(), sizes, block))
 				return false;
 			offset = block.end;
 		}
@@ -157,9 +203,11 @@ bool AgesScript::load(Common::SeekableReadStream &input) {
 	    symbolTable.offset + symbolTable.size != resourceTable.offset)
 		return false;
 
+	Common::Array<uint16> instructionSizes;
 	const uint32 literalStart = resourceTable.offset + resourceTable.size;
 	if (nextBlock < literalStart || nextBlock != codeStart || codeStart > bytes.size() ||
-	    !readBlocks(bytes, symbolTable, resourceTable, codeStart, blockCount, parsed.blocks))
+	    !readInstructionSizes(header, symbolTable.offset, instructionSizes) ||
+	    !readBlocks(bytes, symbolTable, resourceTable, codeStart, blockCount, instructionSizes, parsed.blocks))
 		return false;
 
 	parsed._literalStart = literalStart;
@@ -182,20 +230,19 @@ bool AgesScript::getStartupTarget(Common::String &script, Common::String &entry)
 		    !name.equalsIgnoreCase("INIT"))
 			return false;
 
-		// The verified startup sequence has fixed-size assignment records
-		// before the instruction that transfers control to the scene script.
-		const uint32 end = event.end - kEndRecordSize;
-		uint32 pc = event.body;
-		while (end - pc >= 14 && _bytes[pc] == kStartupAssignment)
-			pc += 14;
-		if (end - pc < 7 || _bytes[pc] != kScriptTransfer)
-			return false;
-
-		const uint16 scriptOffset = READ_LE_UINT16(_bytes.data() + pc + 3);
-		const uint16 entryOffset = READ_LE_UINT16(_bytes.data() + pc + 5);
-		return scriptOffset >= _literalStart && entryOffset >= _literalStart &&
-		       readString(_bytes.data(), _codeStart, scriptOffset, script) &&
-		       readString(_bytes.data(), _codeStart, entryOffset, entry) && !entry.empty();
+		for (const auto &instruction : event.instructions) {
+			if (instruction.opcode == kStartupAssignment)
+				continue;
+			if (instruction.opcode != kScriptTransfer || instruction.end - instruction.offset != 8)
+				return false;
+			const byte *transfer = _bytes.data() + instruction.offset;
+			const uint16 scriptOffset = READ_LE_UINT16(transfer + 3);
+			const uint16 entryOffset = READ_LE_UINT16(transfer + 5);
+			return scriptOffset >= _literalStart && entryOffset >= _literalStart &&
+			       readString(_bytes.data(), _codeStart, scriptOffset, script) &&
+			       readString(_bytes.data(), _codeStart, entryOffset, entry) && !entry.empty();
+		}
+		return false;
 	}
 	return false;
 }
@@ -208,16 +255,16 @@ const AgesBlock *AgesScript::getInitialView(const Common::String &entry) const {
 		const AgesEvent &event = block.events[0];
 		const uint16 nameOffset = READ_LE_UINT16(_bytes.data() + event.offset + 3);
 		Common::String name;
-		if (event.end < event.body + 8 + kEndRecordSize ||
+		if (event.instructions.size() < 2 ||
 		    nameOffset < _literalStart || !readString(_bytes.data(), _codeStart, nameOffset, name) ||
 		    !name.equalsIgnoreCase("INIT"))
 			continue;
 
 		// Resolve the transfer immediately before the closing INIT record.
-		const byte *transfer = _bytes.data() + event.end - kEndRecordSize - 8;
-		if (transfer[0] != kBlockTransfer)
+		const auto &transfer = event.instructions[event.instructions.size() - 2];
+		if (transfer.opcode != kBlockTransfer || transfer.end - transfer.offset != 8)
 			continue;
-		const uint16 target = READ_LE_UINT16(transfer + 3);
+		const uint16 target = READ_LE_UINT16(_bytes.data() + transfer.offset + 3);
 		for (const auto &view : blocks) {
 			if (view.kind == kViewBlock && view.offset == target)
 				return &view;
@@ -232,28 +279,35 @@ Common::Array<AgesViewLink> AgesScript::getLinkedViews(const AgesBlock &view) co
 		return links;
 	for (const auto &handler : view.events) {
 		const byte *event = _bytes.data() + handler.offset;
-		const uint16 body = handler.body;
-		const uint16 end = handler.end;
-		if (handler.kind != 9 || end < body + 8 + kEndRecordSize)
+		if (handler.kind != 9 || handler.instructions.size() < 2)
 			continue;
 
 		// Expose only the transfer at the end of a region event. The
 		// preceding instructions still require a full AGES interpreter.
-		const byte *transfer = _bytes.data() + end - kEndRecordSize - 8;
-		if (transfer[0] != kBlockTransfer)
+		const uint transferIndex = handler.instructions.size() - 2;
+		const auto &transfer = handler.instructions[transferIndex];
+		if (transfer.opcode != kBlockTransfer || transfer.end - transfer.offset != 8)
 			continue;
-		const uint16 target = READ_LE_UINT16(transfer + 3);
-		// Recognize the linear walk sequence seen in C06A. Leave any
-		// other handler body to the future AGES interpreter.
+		const uint16 target = READ_LE_UINT16(_bytes.data() + transfer.offset + 3);
+		// The preview can play one ordinary clip in a linear transfer.
 		Common::String movie;
-		if (end - body == 59) {
-			const byte *code = _bytes.data() + body;
-			const byte *clip = code + 28;
+		const AgesInstruction *movieInstruction = nullptr;
+		for (uint i = 0; i < transferIndex; ++i) {
+			const auto &instruction = handler.instructions[i];
+			if (instruction.opcode == kStartupAssignment)
+				continue;
+			if (instruction.opcode != kMovieRecord || movieInstruction) {
+				movieInstruction = nullptr;
+				break;
+			}
+			movieInstruction = &instruction;
+		}
+		if (movieInstruction && movieInstruction->end - movieInstruction->offset == 16) {
+			const byte *clip = _bytes.data() + movieInstruction->offset;
 			const uint32 table = READ_LE_UINT32(_bytes.data() + 0x51);
 			const uint32 textSize = READ_LE_UINT32(_bytes.data() + 0x59);
 			const uint32 name = READ_LE_UINT16(clip + 5);
-			if (code[0] == kStartupAssignment && code[14] == kStartupAssignment &&
-			    clip[0] == kMovieRecord && READ_LE_UINT32(clip + 9) == 0 &&
+			if (READ_LE_UINT32(clip + 9) == 0 &&
 			    READ_LE_UINT16(clip + 13) == 0 && clip[15] == 0 &&
 			    name >= table && name - table < textSize &&
 			    (name == table || _bytes[name - 1] == 0))

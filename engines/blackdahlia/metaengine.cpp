@@ -508,6 +508,7 @@ bool BlackDahliaEngine::verifyAgesFiles(Common::FSDirectory &data) {
 	uint files = 0;
 	uint blocks = 0;
 	uint handlers = 0;
+	uint instructions = 0;
 	for (const auto &member : members) {
 		const Common::Path path = member->getPathInArchive();
 		if (!path.getParent().equalsIgnoreCase(scriptFolder) || !isLocalName(path.baseName(), ".aex"))
@@ -519,10 +520,14 @@ bool BlackDahliaEngine::verifyAgesFiles(Common::FSDirectory &data) {
 		}
 		++files;
 		blocks += script.blocks.size();
-		for (const auto &block : script.blocks)
+		for (const auto &block : script.blocks) {
 			handlers += block.events.size();
+			for (const auto &event : block.events)
+				instructions += event.instructions.size();
+		}
 	}
-	debug(1, "Black Dahlia: verified %u AGES scripts, %u blocks and %u event handlers", files, blocks, handlers);
+	debug(1, "Black Dahlia: verified %u AGES scripts, %u blocks, %u event handlers and %u instructions",
+	      files, blocks, handlers, instructions);
 	Common::Path path;
 	Common::String view;
 	AgesScript scene;
