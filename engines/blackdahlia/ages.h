@@ -42,7 +42,7 @@ struct AgesBlock {
 struct AgesViewLink {
 	const AgesBlock *target;
 	Common::Rect region;
-	Common::String transitionMovie;
+	Common::Array<Common::String> transitionMovies;
 };
 
 struct AgesScript {

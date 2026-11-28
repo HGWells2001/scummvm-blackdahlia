@@ -28,4 +28,4 @@ Codice GPL-3.0-or-later. La copia del gioco è richiesta per l'esecuzione.
 
 ## Viste collegate
 
-Premi **N** nel panorama per vedere i passaggi locali ricavati dagli eventi AGES. Per provarli, scegli **Panorami**, poi `C06A.AEX` con `C06S2A.SMK`. Sono disponibili N1 e N3. Il selettore espone le destinazioni senza eseguire le condizioni e le azioni intermedie degli eventi. `--boot-param=8` verifica questi due collegamenti e decodifica il primo fotogramma delle destinazioni.
+Premi **N** nel panorama per vedere i passaggi locali ricavati dagli eventi AGES. Per provarli, scegli **Panorami**, poi `C06A.AEX` con `C06S2A.SMK`. Sono disponibili N1 e N3. Il selettore espone le destinazioni senza eseguire le condizioni e le azioni intermedie degli eventi. Nei passaggi lineari il motore riproduce in ordine i filmati di camminata indicati nello script. `--boot-param=8` verifica i due collegamenti di `C06A.AEX` e il passaggio con due filmati tra N2 e N5 di `C35B.AEX`.

@@ -289,29 +289,28 @@ Common::Array<AgesViewLink> AgesScript::getLinkedViews(const AgesBlock &view) co
 		if (transfer.opcode != kBlockTransfer || transfer.end - transfer.offset != 8)
 			continue;
 		const uint16 target = READ_LE_UINT16(_bytes.data() + transfer.offset + 3);
-		// The preview can play one ordinary clip in a linear transfer.
-		Common::String movie;
-		const AgesInstruction *movieInstruction = nullptr;
+		// The preview plays ordinary clips in a linear transfer in script order.
+		Common::Array<Common::String> movies;
+		const uint32 table = READ_LE_UINT32(_bytes.data() + 0x51);
+		const uint32 textSize = READ_LE_UINT32(_bytes.data() + 0x59);
 		for (uint i = 0; i < transferIndex; ++i) {
 			const auto &instruction = handler.instructions[i];
 			if (instruction.opcode == kStartupAssignment)
 				continue;
-			if (instruction.opcode != kMovieRecord || movieInstruction) {
-				movieInstruction = nullptr;
+			if (instruction.opcode != kMovieRecord || instruction.end - instruction.offset != 16) {
+				movies.clear();
 				break;
 			}
-			movieInstruction = &instruction;
-		}
-		if (movieInstruction && movieInstruction->end - movieInstruction->offset == 16) {
-			const byte *clip = _bytes.data() + movieInstruction->offset;
-			const uint32 table = READ_LE_UINT32(_bytes.data() + 0x51);
-			const uint32 textSize = READ_LE_UINT32(_bytes.data() + 0x59);
+			const byte *clip = _bytes.data() + instruction.offset;
 			const uint32 name = READ_LE_UINT16(clip + 5);
-			if (READ_LE_UINT32(clip + 9) == 0 &&
-			    READ_LE_UINT16(clip + 13) == 0 && clip[15] == 0 &&
-			    name >= table && name - table < textSize &&
-			    (name == table || _bytes[name - 1] == 0))
-				readString(_bytes.data() + table, textSize, name - table, movie);
+			Common::String movie;
+			if (READ_LE_UINT32(clip + 9) != 0 || READ_LE_UINT16(clip + 13) != 0 || clip[15] != 0 ||
+			    name < table || name - table >= textSize || (name != table && _bytes[name - 1] != 0) ||
+			    !readString(_bytes.data() + table, textSize, name - table, movie) || movie.empty()) {
+				movies.clear();
+				break;
+			}
+			movies.push_back(Common::move(movie));
 		}
 		for (const auto &candidate : blocks) {
 			if (candidate.kind == kViewBlock && candidate.offset == target && candidate.offset != view.offset) {
@@ -323,7 +322,7 @@ Common::Array<AgesViewLink> AgesScript::getLinkedViews(const AgesBlock &view) co
 				Common::Rect region;
 				if (w && h && x + w <= 0x7fff && y + h <= 0x7fff)
 					region = Common::Rect(x, y, x + w, y + h);
-				links.push_back({&candidate, region, Common::move(movie)});
+				links.push_back({&candidate, region, Common::move(movies)});
 				break;
 			}
 		}
