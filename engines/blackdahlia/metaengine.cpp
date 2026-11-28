@@ -555,6 +555,50 @@ static bool verifyAgesConditions(const AgesScript &scene, const AgesFlags &flags
 	return checked == 3;
 }
 
+static bool verifyAgesEntry(Common::FSDirectory &data, const AgesScript &scene, const AgesFlags &startupFlags) {
+	AgesFlags flags = startupFlags;
+	AgesSceneFlags sceneFlags;
+	AgesEntryResult opening;
+	using Action = AgesEntryAction;
+	if (!scene.executeEntry("start", "bd", flags, sceneFlags, opening) ||
+	    !opening.script.equalsIgnoreCase("c02a.aex") || !opening.entry.empty() || opening.view ||
+	    !flags.getValOrDefault(101, false) || !flags.getValOrDefault(107, false) ||
+	    !sceneFlags.getValOrDefault("bdintro", false) || !sceneFlags.getValOrDefault("bs101a", false))
+		return false;
+	const auto &actions = opening.actions;
+	if (actions.size() != 4 ||
+	    actions[0].kind != Action::kPlayMovie || !actions[0].media.equalsIgnoreCase("bdintro.tsh") ||
+	    actions[1].kind != Action::kSetMusic || !actions[1].media.equalsIgnoreCase("bdmus01.smk") ||
+	    actions[2].kind != Action::kSetSubtitle || actions[2].first != 5 ||
+	    actions[3].kind != Action::kPlayMovie || !actions[3].media.equalsIgnoreCase("bs101a.tsh"))
+		return false;
+
+	const Common::Path section("P1A");
+	const auto discs = listDiscSections(data);
+	for (const auto &action : actions) {
+		if (action.kind == Action::kPlayMovie &&
+		    resolveDiscFile(data, section, discs, action.media, true).empty())
+			return false;
+	}
+
+	AgesEntryResult returning;
+	if (!scene.executeEntry("", "c02a", flags, sceneFlags, returning) ||
+	    !returning.script.empty() || !returning.view || !returning.view->name.equalsIgnoreCase("N1") ||
+	    returning.actions.size() != 4 ||
+	    returning.actions[0].kind != Action::kSetMusic ||
+	    returning.actions[1].kind != Action::kSetSubtitle || returning.actions[1].first != 3 ||
+	    returning.actions[2].kind != Action::kPlayMovie || !returning.actions[2].media.equalsIgnoreCase("w101a.tsh") ||
+	    returning.actions[3].kind != Action::kSetNextNode ||
+	    returning.actions[3].first != 156 || returning.actions[3].second != 1300)
+		return false;
+
+	AgesEntryResult other;
+	return scene.executeEntry("start", "c03a", flags, sceneFlags, other) &&
+	       other.view == returning.view && other.actions.size() == 5 &&
+	       other.actions[1].kind == Action::kPlayMovie && other.actions[1].media.equalsIgnoreCase("cin101a.tsh") &&
+	       other.actions[3].kind == Action::kPlayMovie && other.actions[3].media.equalsIgnoreCase("w101a.tsh");
+}
+
 bool BlackDahliaEngine::verifyAgesFiles(Common::FSDirectory &data) {
 	const Common::Path scriptFolder("BDAHLIA/SCRIPT/");
 	Common::ArchiveMemberList members;
@@ -601,6 +645,11 @@ bool BlackDahliaEngine::verifyAgesFiles(Common::FSDirectory &data) {
 		return false;
 	}
 	debug(1, "Black Dahlia: verified AGES scene flags and nested dialogue conditions");
+	if (!verifyAgesEntry(data, scene, flags)) {
+		warning("Black Dahlia: AGES entry regression failed");
+		return false;
+	}
+	debug(1, "Black Dahlia: executed C01A entry for a new game and both return paths");
 	return true;
 }
 

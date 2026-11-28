@@ -54,6 +54,21 @@ struct AgesViewLink {
 	bool previewOnly;
 };
 
+struct AgesEntryAction {
+	enum Kind { kPlayMovie, kSetMusic, kSetSubtitle, kSetNextNode };
+	Kind kind;
+	Common::String media;
+	uint16 first = 0;
+	uint16 second = 0;
+};
+
+struct AgesEntryResult {
+	Common::Array<AgesEntryAction> actions;
+	Common::String script;
+	Common::String entry;
+	const AgesBlock *view = nullptr;
+};
+
 struct AgesScript {
 	Common::Array<Common::String> symbols;
 	Common::Array<Common::String> resources;
@@ -63,13 +78,19 @@ struct AgesScript {
 	bool executeStartup(AgesFlags &flags, Common::String &script, Common::String &entry) const;
 	// Returns false when the condition is malformed or needs unavailable game state.
 	bool evaluateCondition(const AgesEvent &event, const AgesInstruction &instruction, const AgesFlags &flags,
-	                       bool &value, const AgesSceneFlags *sceneFlags = nullptr) const;
+	                       bool &value, const AgesSceneFlags *sceneFlags = nullptr,
+	                       const Common::String *previousScript = nullptr) const;
+	bool executeEntry(const Common::String &entry, const Common::String &previousScript, AgesFlags &flags,
+	                  AgesSceneFlags &sceneFlags, AgesEntryResult &result) const;
 	const AgesBlock *getInitialView(const Common::String &entry) const;
 	Common::Array<AgesViewLink> getLinkedViews(const AgesBlock &view, const AgesFlags *flags = nullptr) const;
 
 private:
 	bool evaluateOperand(const AgesEvent &event, const byte *operand, const AgesFlags &flags,
-	                     const AgesSceneFlags *sceneFlags, uint depth, uint &remainingNodes, bool &value) const;
+	                     const AgesSceneFlags *sceneFlags, const Common::String *previousScript,
+	                     uint depth, uint &remainingNodes, bool &value) const;
+	bool readLiteral(uint16 offset, Common::String &value) const;
+	bool readMedia(uint16 offset, Common::String &value) const;
 	bool resolveNavigation(const AgesEvent &event, const AgesFlags &flags, Common::Array<AgesInstruction> &path) const;
 	Common::Array<byte> _bytes;
 	uint32 _literalStart = 0;
