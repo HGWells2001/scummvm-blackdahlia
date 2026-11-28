@@ -59,7 +59,7 @@ struct AgesScript {
 	bool load(Common::SeekableReadStream &input);
 	bool executeStartup(AgesFlags &flags, Common::String &script, Common::String &entry) const;
 	const AgesBlock *getInitialView(const Common::String &entry) const;
-	Common::Array<AgesViewLink> getLinkedViews(const AgesBlock &view) const;
+	Common::Array<AgesViewLink> getLinkedViews(const AgesBlock &view, const AgesFlags *flags = nullptr) const;
 
 private:
 	Common::Array<byte> _bytes;

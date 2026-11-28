@@ -18,6 +18,8 @@ constexpr byte kNamedBlock = 2;
 constexpr byte kViewBlock = 3;
 constexpr byte kExternalBlock = 5;
 constexpr byte kEventBlock = 6;
+constexpr byte kIf = 0x0d;
+constexpr byte kElse = 0x0f;
 constexpr byte kStartupAssignment = 0x10;
 constexpr byte kScriptTransfer = 0x23;
 constexpr byte kBlockTransfer = 0x15;
@@ -100,7 +102,7 @@ bool readBranches(const byte *bytes, AgesEvent &event) {
 		uint first = 0;
 		uint count = 2;
 		switch (instruction.opcode) {
-		case 0x0d:
+		case kIf:
 		case 0x0e:
 			first = 6;
 			break;
@@ -110,7 +112,7 @@ bool readBranches(const byte *bytes, AgesEvent &event) {
 		case 0x1f:
 			first = 3;
 			break;
-		case 0x0f:
+		case kElse:
 		case kEndBlock:
 			first = 3;
 			count = 1;
@@ -338,7 +340,75 @@ const AgesBlock *AgesScript::getInitialView(const Common::String &entry) const {
 	return nullptr;
 }
 
-Common::Array<AgesViewLink> AgesScript::getLinkedViews(const AgesBlock &view) const {
+// Resolve a navigation handler with numeric flag conditions and no state
+// changes other than the presentation settings used by walking clips.
+static bool resolveNavigation(const byte *bytes, uint32 literalStart, uint32 codeStart, const AgesEvent &event,
+                              const AgesFlags &flags, Common::Array<AgesInstruction> &path) {
+	// Reject unsupported instructions on any arm before choosing a path.
+	bool hasCondition = false;
+	for (const auto &instruction : event.instructions) {
+		switch (instruction.opcode) {
+		case kIf:
+			if (bytes[instruction.offset + 3] != 1)
+				return false;
+			hasCondition = true;
+			break;
+		case kStartupAssignment: {
+			if (instruction.end - instruction.offset != 14)
+				return false;
+			const uint16 offset = READ_LE_UINT16(bytes + instruction.offset + 3);
+			Common::String name;
+			if (offset < literalStart || !readString(bytes, codeStart, offset, name) ||
+			    (!name.equalsIgnoreCase("CENTERING") && !name.equalsIgnoreCase("NEXTNODE")))
+				return false;
+			break;
+		}
+		case kElse:
+		case kBlockTransfer:
+		case kMovieRecord:
+		case kEndBlock:
+			break;
+		default:
+			return false;
+		}
+	}
+	if (!hasCondition)
+		return false;
+
+	const auto &instructions = event.instructions;
+	auto pc = instructions.begin();
+	for (uint steps = 0; steps < instructions.size(); ++steps) {
+		uint16 target = 0;
+		switch (pc->opcode) {
+		case kIf: {
+			const uint16 flag = READ_LE_UINT16(bytes + pc->offset + 4);
+			const auto state = flags.find(flag);
+			target = pc->branches[state != flags.end() && state->_value ? 0 : 1];
+			break;
+		}
+		case kElse:
+		case kEndBlock:
+			target = pc->branches[0];
+			if (!target)
+				return true;
+			break;
+		case kBlockTransfer:
+			path.push_back(*pc);
+			return true;
+		default:
+			path.push_back(*pc);
+			break;
+		}
+		pc = target ? Common::lowerBound(instructions.begin(), instructions.end(), target,
+		                                 [](const AgesInstruction &record, uint16 offset) { return record.offset < offset; })
+		            : pc + 1;
+		if (pc == instructions.end())
+			return false;
+	}
+	return false;
+}
+
+Common::Array<AgesViewLink> AgesScript::getLinkedViews(const AgesBlock &view, const AgesFlags *flags) const {
 	Common::Array<AgesViewLink> links;
 	if (view.kind != kViewBlock || view.body >= view.end || view.end > _bytes.size())
 		return links;
@@ -347,10 +417,15 @@ Common::Array<AgesViewLink> AgesScript::getLinkedViews(const AgesBlock &view) co
 		if (handler.kind != 9 || handler.instructions.size() < 2)
 			continue;
 
-		// Expose only the transfer at the end of a region event. The
-		// preceding instructions still require a full AGES interpreter.
-		const uint transferIndex = handler.instructions.size() - 2;
-		const auto &transfer = handler.instructions[transferIndex];
+		// The preview still falls back to the final transfer in handlers
+		// that require additional AGES actions.
+		Common::Array<AgesInstruction> path;
+		const bool resolved = flags && resolveNavigation(_bytes.data(), _literalStart, _codeStart, handler, *flags, path);
+		if (resolved && path.empty())
+			continue;
+		const auto &instructions = resolved ? path : handler.instructions;
+		const uint transferIndex = instructions.size() - (resolved ? 1 : 2);
+		const auto &transfer = instructions[transferIndex];
 		if ((transfer.opcode != kBlockTransfer && transfer.opcode != kScriptTransfer) ||
 		    transfer.end - transfer.offset != 8)
 			continue;
@@ -362,7 +437,7 @@ Common::Array<AgesViewLink> AgesScript::getLinkedViews(const AgesBlock &view) co
 		const uint32 table = READ_LE_UINT32(_bytes.data() + 0x51);
 		const uint32 textSize = READ_LE_UINT32(_bytes.data() + 0x59);
 		for (uint i = 0; i < transferIndex; ++i) {
-			const auto &instruction = handler.instructions[i];
+			const auto &instruction = instructions[i];
 			if (instruction.opcode == kStartupAssignment) {
 				hasAssignments = true;
 				continue;

@@ -640,12 +640,12 @@ static bool sameTransitionMovies(const Common::Array<Common::Path> &left, const 
 static Common::Array<PanoramaLink> linkedPanoramas(Common::FSDirectory &data, const AgesScript &script,
                                                   const AgesPanorama *panorama, const Common::Path &scriptPath,
                                                   const Common::Path &media, Common::Array<Common::String> &labels,
-                                                  Common::Array<PanoramaHotspot> &regions) {
+                                                  Common::Array<PanoramaHotspot> &regions, const AgesFlags *flags = nullptr) {
 	Common::Array<PanoramaLink> result;
 	const AgesBlock *view = findView(script, panorama, media);
 	if (!view)
 		return result;
-	for (const auto &link : script.getLinkedViews(*view)) {
+	for (const auto &link : script.getLinkedViews(*view, flags)) {
 		const AgesBlock *target = link.target;
 		Common::Path targetScript = scriptPath;
 		AgesScript otherScript;
@@ -824,16 +824,44 @@ bool BlackDahliaEngine::verifyNavigation(Common::FSDirectory &data) {
 		return false;
 	labels.clear();
 	regions.clear();
+	bool decodedCrossScript = false;
 	for (const auto &link : linkedPanoramas(data, crossScript, nullptr, crossScriptPath, crossMedia, labels, regions)) {
 		if (link.view.script.baseName().equalsIgnoreCase("E02.AEX") &&
 		    link.view.media.baseName().equalsIgnoreCase("E02S1.SMK")) {
 			Video::SmackerDecoder decoder;
-			const bool decoded = openSmacker(data, link.view.media, decoder) && decoder.decodeNextFrame();
-			debug(1, "Black Dahlia: verified two-clip transfer and cross-script destination");
-			return decoded;
+			decodedCrossScript = openSmacker(data, link.view.media, decoder) && decoder.decodeNextFrame();
+			break;
 		}
 	}
-	return false;
+	if (!decodedCrossScript)
+		return false;
+	debug(1, "Black Dahlia: verified two-clip transfer and cross-script destination");
+
+	const Common::Path conditionalScriptPath("BDAHLIA/SCRIPT/C02A.AEX");
+	const Common::Path conditionalMedia("P1A/C02S2.PCX");
+	AgesScript conditionalScript;
+	if (!loadAgesScript(data, conditionalScriptPath, conditionalScript))
+		return false;
+	AgesFlags flags;
+	for (bool value : {false, true}) {
+		flags[319] = value;
+		labels.clear();
+		regions.clear();
+		const char *expected = value ? "c02w21b.smk" : "c02w21.smk";
+		Common::Path expectedMovie;
+		for (const auto &link : linkedPanoramas(data, conditionalScript, nullptr, conditionalScriptPath,
+		                                        conditionalMedia, labels, regions, &flags)) {
+			if (link.view.media.baseName().equalsIgnoreCase("c02s1.pcx") && link.movies.size() == 1 &&
+			    link.movies[0].baseName().equalsIgnoreCase(expected)) {
+				expectedMovie = link.movies[0];
+				break;
+			}
+		}
+		if (expectedMovie.empty() || !playSceneMovie(data, expectedMovie))
+			return false;
+	}
+	debug(1, "Black Dahlia: verified both walking clips selected by AGES flag 319");
+	return true;
 }
 
 bool BlackDahliaEngine::playTransitionMovies(Common::FSDirectory &data, const Common::Array<Common::Path> &movies) {
@@ -890,7 +918,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	const bool stillImage = media.baseName().hasSuffixIgnoreCase(".pcx");
 	Common::Array<Common::String> linkLabels;
 	Common::Array<PanoramaHotspot> linkRegions;
-	const auto links = linkedPanoramas(data, sceneScript, panorama, scriptPath, media, linkLabels, linkRegions);
+	const auto links = linkedPanoramas(data, sceneScript, panorama, scriptPath, media, linkLabels, linkRegions, &_flags);
 
 	Video::SmackerDecoder decoder;
 	Image::PCXDecoder image;
