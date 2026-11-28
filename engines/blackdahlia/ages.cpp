@@ -393,27 +393,41 @@ bool AgesScript::evaluateOperand(const AgesEvent &event, const byte *operand, co
 
 bool AgesScript::executeEntry(const Common::String &entry, const Common::String &previousScript,
                              AgesFlags &flags, AgesSceneFlags &sceneFlags, AgesEntryResult &result) const {
-	const AgesEvent *init = nullptr;
 	for (const auto &block : blocks) {
 		if (block.kind != kNamedBlock || !block.name.equalsIgnoreCase(entry.empty() ? "start" : entry))
 			continue;
-		for (const auto &event : block.events) {
-			Common::String name;
-			if (event.kind == kEventBlock && readLiteral(READ_LE_UINT16(_bytes.data() + event.offset + 3), name) &&
-			    name.equalsIgnoreCase("INIT")) {
-				init = &event;
-				break;
-			}
-		}
-		break;
+		const auto *init = findInit(block);
+		return init && executeInit(*init, previousScript, false, flags, sceneFlags, result);
 	}
-	if (!init)
-		return false;
+	return false;
+}
 
+const AgesEvent *AgesScript::findInit(const AgesBlock &block) const {
+	for (const auto &event : block.events) {
+		Common::String name;
+		if (event.kind == kEventBlock && readLiteral(READ_LE_UINT16(_bytes.data() + event.offset + 3), name) &&
+		    name.equalsIgnoreCase("INIT"))
+			return &event;
+	}
+	return nullptr;
+}
+
+bool AgesScript::executeViewInit(const AgesBlock &view, const Common::String &previousScript, AgesFlags &flags,
+                                AgesSceneFlags &sceneFlags, AgesEntryResult &result) const {
+	const auto *init = findInit(view);
+	if (!init) {
+		result = {};
+		return true;
+	}
+	return executeInit(*init, previousScript, true, flags, sceneFlags, result);
+}
+
+bool AgesScript::executeInit(const AgesEvent &init, const Common::String &previousScript, bool allowReturn,
+                            AgesFlags &flags, AgesSceneFlags &sceneFlags, AgesEntryResult &result) const {
 	AgesFlags pendingFlags = flags;
 	AgesSceneFlags pendingScenes = sceneFlags;
 	AgesEntryResult pending;
-	const auto &instructions = init->instructions;
+	const auto &instructions = init.instructions;
 	auto pc = instructions.begin();
 	for (uint steps = 0; steps < instructions.size() && pc && pc != instructions.end(); ++steps) {
 		const byte *record = _bytes.data() + pc->offset;
@@ -423,7 +437,7 @@ bool AgesScript::executeEntry(const Common::String &entry, const Common::String 
 		case kIf:
 		case kElseIf: {
 			bool condition;
-			if (!evaluateCondition(*init, *pc, pendingFlags, condition, &pendingScenes, &previousScript))
+			if (!evaluateCondition(init, *pc, pendingFlags, condition, &pendingScenes, &previousScript))
 				return false;
 			jump = pc->branches[condition ? 0 : 1];
 			break;
@@ -431,7 +445,7 @@ bool AgesScript::executeEntry(const Common::String &entry, const Common::String 
 		case kElse:
 		case kEndBlock:
 			jump = pc->branches[0];
-			if (!jump)
+			if (!jump && (!allowReturn || pc->opcode != kEndBlock || pc->end != init.end))
 				return false;
 			break;
 		case kStartupAssignment: {
@@ -448,6 +462,10 @@ bool AgesScript::executeEntry(const Common::String &entry, const Common::String 
 				pending.actions.push_back({AgesEntryAction::kSetSubtitle, {}, first});
 			} else if (name.equalsIgnoreCase("NEXTNODE") && record[5] == 1 && record[8] == 1) {
 				pending.actions.push_back({AgesEntryAction::kSetNextNode, {}, first, READ_LE_UINT16(record + 9)});
+			} else if ((name.equalsIgnoreCase("bright") || name.equalsIgnoreCase("brightness")) && record[5] == 1 && first <= 100) {
+				pending.actions.push_back({AgesEntryAction::kSetBrightness, {}, first});
+			} else if (name.equalsIgnoreCase("INIT_DISPLAY") && record[5] == 1 && first <= 1) {
+				pending.actions.push_back({AgesEntryAction::kSetInitDisplay, {}, first});
 			} else {
 				if (record[5] != 1 || name.empty())
 					return false;
@@ -527,13 +545,13 @@ bool AgesScript::executeEntry(const Common::String &entry, const Common::String 
 		default:
 			return false;
 		}
-		if (pending.view || !pending.script.empty()) {
+		if (pending.view || !pending.script.empty() || (pc->opcode == kEndBlock && !jump)) {
 			flags = Common::move(pendingFlags);
 			sceneFlags = Common::move(pendingScenes);
 			result = Common::move(pending);
 			return true;
 		}
-		pc = jump ? findInstruction(*init, jump) : pc + 1;
+		pc = jump ? findInstruction(init, jump) : pc + 1;
 	}
 	return false;
 }

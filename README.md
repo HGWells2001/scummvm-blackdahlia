@@ -2,7 +2,7 @@
 
 Motore sperimentale per **Black Dahlia (1998)**, edizione Windows. Nel menu, **Nuova partita** avvia gli script originali e riproduce i filmati di apertura fino al primo panorama di `C02A`. Un clic sinistro, Esc o Spazio salta il filmato corrente. Usa le frecce orizzontali o trascina con il mouse per esplorare il panorama. Ai bordi, le frecce originali indicano il verso di rotazione. Tieni premuto il tasto sinistro su un bordo per ruotare in continuo. I puntatori sono letti dai file BBM dell'installazione, inclusi palette, trasparenza e punto di aggancio.
 
-L'interprete AGES 2.50 segue gli ingressi di `BD.AEX`, `C01A.AEX` e `C02A.AEX`. Le interazioni, i dialoghi, gli enigmi e i salvataggi richiedono ancora sviluppo. I sottotitoli, i comandi di ingresso del nodo e l'orientamento iniziale restano da applicare.
+L'interprete AGES 2.50 segue gli ingressi di `BD.AEX`, `C01A.AEX` e `C02A.AEX`. La prima vista usa la luminosità e la coordinata orizzontale di avvio dello script. I sottotitoli, l'inquadratura verticale, le interazioni, i dialoghi, gli enigmi e i salvataggi richiedono ancora sviluppo.
 
 Nel panorama premi **D** o fai clic destro per aprire la vista diagnostica dei dettagli PCX disponibili. Un clic sull'immagine riporta al panorama.
 

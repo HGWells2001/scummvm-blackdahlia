@@ -55,7 +55,8 @@ struct AgesViewLink {
 };
 
 struct AgesEntryAction {
-	enum Kind { kPlayMovie, kPlaySample, kSetMusic, kSetSubtitle, kSetNextNode, kBlackPalette, kClearScreen };
+	enum Kind { kPlayMovie, kPlaySample, kSetMusic, kSetSubtitle, kSetNextNode, kBlackPalette, kClearScreen,
+	            kSetBrightness, kSetInitDisplay };
 	Kind kind;
 	Common::String media;
 	uint16 first = 0;
@@ -82,11 +83,16 @@ struct AgesScript {
 	                       const Common::String *previousScript = nullptr) const;
 	bool executeEntry(const Common::String &entry, const Common::String &previousScript, AgesFlags &flags,
 	                  AgesSceneFlags &sceneFlags, AgesEntryResult &result) const;
+	bool executeViewInit(const AgesBlock &view, const Common::String &previousScript, AgesFlags &flags,
+	                     AgesSceneFlags &sceneFlags, AgesEntryResult &result) const;
 	const AgesBlock *getInitialView(const Common::String &entry) const;
 	Common::Array<AgesViewLink> getLinkedViews(const AgesBlock &view, const AgesFlags *flags = nullptr,
 	                                          const AgesSceneFlags *sceneFlags = nullptr) const;
 
 private:
+	const AgesEvent *findInit(const AgesBlock &block) const;
+	bool executeInit(const AgesEvent &init, const Common::String &previousScript, bool allowReturn,
+	                 AgesFlags &flags, AgesSceneFlags &sceneFlags, AgesEntryResult &result) const;
 	bool evaluateOperand(const AgesEvent &event, const byte *operand, const AgesFlags &flags,
 	                     const AgesSceneFlags *sceneFlags, const Common::String *previousScript,
 	                     uint depth, uint &remainingNodes, bool &value) const;
