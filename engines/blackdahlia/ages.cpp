@@ -23,6 +23,7 @@ constexpr byte kScriptTransfer = 0x23;
 constexpr byte kBlockTransfer = 0x15;
 constexpr byte kMovieRecord = 0x1b;
 constexpr byte kEndBlock = 0x38;
+constexpr uint kEndRecordSize = 7;
 
 struct StringTable {
 	uint32 offset;
@@ -59,6 +60,36 @@ bool readTable(const Common::Array<byte> &bytes, const StringTable &table,
 	return true;
 }
 
+bool hasEndRecord(const byte *bytes, uint32 start, uint32 end, byte kind) {
+	return end >= start + kEndRecordSize && bytes[end - kEndRecordSize] == kEndBlock &&
+	       READ_LE_UINT16(bytes + end - 2) == kind;
+}
+
+bool readEvents(const byte *bytes, AgesBlock &block) {
+	static constexpr byte headerSizes[] = {9, 13, 9, 25, 10, 10, 9};
+	if (!hasEndRecord(bytes, block.body, block.end, block.kind))
+		return false;
+
+	const uint32 limit = block.end - kEndRecordSize;
+	uint32 offset = block.body;
+	while (offset < limit) {
+		const byte kind = bytes[offset];
+		if (kind < kEventBlock || kind - kEventBlock >= ARRAYSIZE(headerSizes))
+			return false;
+		const uint headerSize = headerSizes[kind - kEventBlock];
+		if (headerSize > limit - offset)
+			return false;
+		const uint16 body = READ_LE_UINT16(bytes + offset + headerSize - 4);
+		const uint16 end = READ_LE_UINT16(bytes + offset + headerSize - 2);
+		if (body != offset + headerSize || end > limit || !hasEndRecord(bytes, body, end, kind))
+			return false;
+
+		block.events.push_back({kind, static_cast<uint16>(offset), body, end});
+		offset = end;
+	}
+	return offset == limit;
+}
+
 bool readBlocks(const Common::Array<byte> &bytes, const StringTable &symbols, const StringTable &resources, uint32 offset,
                 uint16 count, Common::Array<AgesBlock> &blocks) {
 	static constexpr byte headerSizes[] = {14, 13, 11, 14, 12, 15};
@@ -73,7 +104,7 @@ bool readBlocks(const Common::Array<byte> &bytes, const StringTable &symbols, co
 		const uint16 symbol = READ_LE_UINT16(record + 3);
 		if (symbol < symbols.offset)
 			return false;
-		AgesBlock block = {kind, Common::String(), Common::String(), static_cast<uint16>(offset), 0, 0};
+		AgesBlock block = {kind, Common::String(), Common::String(), static_cast<uint16>(offset), 0, 0, {}};
 		if (!readString(bytes.data() + symbols.offset, symbols.textSize, symbol - symbols.offset, block.name))
 			return false;
 		if (kind == kViewBlock) {
@@ -87,7 +118,7 @@ bool readBlocks(const Common::Array<byte> &bytes, const StringTable &symbols, co
 		if (kind != kExternalBlock) {
 			block.body = READ_LE_UINT16(record + headerSizes[kind] - 4);
 			block.end = READ_LE_UINT16(record + headerSizes[kind] - 2);
-			if (block.body != offset || block.end <= block.body || block.end > bytes.size())
+			if (block.body != offset || block.end > bytes.size() || !readEvents(bytes.data(), block))
 				return false;
 			offset = block.end;
 		}
@@ -142,22 +173,19 @@ bool AgesScript::getStartupTarget(Common::String &script, Common::String &entry)
 	for (const auto &block : blocks) {
 		if (block.kind != kNamedBlock || !block.name.equalsIgnoreCase("start_game"))
 			continue;
-		const uint32 eventOffset = block.body;
-		if (block.end - eventOffset < 9 || _bytes[eventOffset] != kEventBlock)
+		if (block.events.empty() || block.events[0].kind != kEventBlock)
 			return false;
-		const byte *event = _bytes.data() + eventOffset;
-		const uint16 eventName = READ_LE_UINT16(event + 3);
-		const uint16 body = READ_LE_UINT16(event + 5);
-		const uint16 end = READ_LE_UINT16(event + 7);
+		const AgesEvent &event = block.events[0];
+		const uint16 eventName = READ_LE_UINT16(_bytes.data() + event.offset + 3);
 		Common::String name;
-		if (body != eventOffset + 9 || end <= body || end > block.end ||
-		    eventName < _literalStart || !readString(_bytes.data(), _codeStart, eventName, name) ||
+		if (eventName < _literalStart || !readString(_bytes.data(), _codeStart, eventName, name) ||
 		    !name.equalsIgnoreCase("INIT"))
 			return false;
 
 		// The verified startup sequence has fixed-size assignment records
 		// before the instruction that transfers control to the scene script.
-		uint32 pc = body;
+		const uint32 end = event.end - kEndRecordSize;
+		uint32 pc = event.body;
 		while (end - pc >= 14 && _bytes[pc] == kStartupAssignment)
 			pc += 14;
 		if (end - pc < 7 || _bytes[pc] != kScriptTransfer)
@@ -174,22 +202,20 @@ bool AgesScript::getStartupTarget(Common::String &script, Common::String &entry)
 
 const AgesBlock *AgesScript::getInitialView(const Common::String &entry) const {
 	for (const auto &block : blocks) {
-		if (block.kind != kNamedBlock || !block.name.equalsIgnoreCase(entry) || block.end - block.body < 9)
+		if (block.kind != kNamedBlock || !block.name.equalsIgnoreCase(entry) ||
+		    block.events.empty() || block.events[0].kind != kEventBlock)
 			continue;
-		const byte *event = _bytes.data() + block.body;
-		const uint16 nameOffset = READ_LE_UINT16(event + 3);
-		const uint16 body = READ_LE_UINT16(event + 5);
-		const uint16 end = READ_LE_UINT16(event + 7);
+		const AgesEvent &event = block.events[0];
+		const uint16 nameOffset = READ_LE_UINT16(_bytes.data() + event.offset + 3);
 		Common::String name;
-		if (event[0] != kEventBlock || body != block.body + 9 || end > block.end || end < body + 15 ||
+		if (event.end < event.body + 8 + kEndRecordSize ||
 		    nameOffset < _literalStart || !readString(_bytes.data(), _codeStart, nameOffset, name) ||
 		    !name.equalsIgnoreCase("INIT"))
 			continue;
 
 		// Resolve the transfer immediately before the closing INIT record.
-		const byte *transfer = _bytes.data() + end - 15;
-		if (transfer[0] != kBlockTransfer || transfer[8] != kEndBlock ||
-		    READ_LE_UINT16(transfer + 13) != kEventBlock)
+		const byte *transfer = _bytes.data() + event.end - kEndRecordSize - 8;
+		if (transfer[0] != kBlockTransfer)
 			continue;
 		const uint16 target = READ_LE_UINT16(transfer + 3);
 		for (const auto &view : blocks) {
@@ -204,44 +230,17 @@ Common::Array<AgesViewLink> AgesScript::getLinkedViews(const AgesBlock &view) co
 	Common::Array<AgesViewLink> links;
 	if (view.kind != kViewBlock || view.body >= view.end || view.end > _bytes.size())
 		return links;
-	uint32 offset = view.body;
-	while (offset < view.end) {
-		const byte *event = _bytes.data() + offset;
-		uint headerSize;
-		switch (event[0]) {
-		case 6:
-		case 8:
-			headerSize = 9;
-			break;
-		case 7:
-			headerSize = 13;
-			break;
-		case 9:
-			headerSize = 25;
-			break;
-		case 10:
-		case 11:
-			headerSize = 10;
-			break;
-		default:
-			headerSize = 0;
-			break;
-		}
-		if (!headerSize || headerSize > view.end - offset)
-			break;
-		const uint16 body = READ_LE_UINT16(event + headerSize - 4);
-		const uint16 end = READ_LE_UINT16(event + headerSize - 2);
-		if (body != offset + headerSize || end <= body || end > view.end)
-			break;
-		offset = end;
-		if (event[0] != 9 || end - body < 15)
+	for (const auto &handler : view.events) {
+		const byte *event = _bytes.data() + handler.offset;
+		const uint16 body = handler.body;
+		const uint16 end = handler.end;
+		if (handler.kind != 9 || end < body + 8 + kEndRecordSize)
 			continue;
 
 		// Expose only the transfer at the end of a region event. The
 		// preceding instructions still require a full AGES interpreter.
-		const byte *transfer = _bytes.data() + end - 15;
-		if (transfer[0] != kBlockTransfer || transfer[8] != kEndBlock ||
-		    READ_LE_UINT16(transfer + 13) != event[0])
+		const byte *transfer = _bytes.data() + end - kEndRecordSize - 8;
+		if (transfer[0] != kBlockTransfer)
 			continue;
 		const uint16 target = READ_LE_UINT16(transfer + 3);
 		// Recognize the linear walk sequence seen in C06A. Leave any
