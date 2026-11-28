@@ -2,7 +2,7 @@
 
 Motore sperimentale per **Black Dahlia (1998)**, edizione Windows. Nel menu, **Nuova partita** avvia gli script originali e riproduce i filmati di apertura fino al primo panorama di `C02A`. Un clic sinistro, Esc o Spazio salta il filmato corrente. Usa le frecce orizzontali o trascina con il mouse per esplorare il panorama. Ai bordi, le frecce originali indicano il verso di rotazione. Tieni premuto il tasto sinistro su un bordo per ruotare in continuo. I puntatori sono letti dai file BBM dell'installazione, inclusi palette, trasparenza e punto di aggancio.
 
-L'interprete AGES 2.50 segue gli ingressi di `BD.AEX`, `C01A.AEX` e `C02A.AEX`. La prima vista usa la luminosità e la coordinata orizzontale di avvio dello script. I sottotitoli, l'inquadratura verticale, le interazioni, i dialoghi, gli enigmi e i salvataggi richiedono ancora sviluppo.
+L'interprete AGES 2.50 segue gli ingressi di `BD.AEX`, `C01A.AEX` e `C02A.AEX`. Nel primo panorama si può accendere la luce e ispezionare le rune. I sottotitoli, l'inquadratura verticale, le altre interazioni, i dialoghi, gli enigmi e i salvataggi richiedono ancora sviluppo.
 
 Nel panorama premi **D** o fai clic destro per aprire la vista diagnostica dei dettagli PCX disponibili. Un clic sull'immagine riporta al panorama.
 
@@ -13,6 +13,7 @@ Dal menu scegli **Panorami** per sfogliare i panorami video Smacker e panorami s
 ## Compilazione
 
 `--boot-param=9` esegue la stessa apertura di **Nuova partita** e termina dopo la visualizzazione del primo panorama.
+`--boot-param=10` verifica l'accensione e lo spegnimento della luce, la composizione delle immagini e la scoperta delle rune con i dati originali.
 
 1. Copia `engines/blackdahlia` in `engines` nei sorgenti di ScummVM.
 2. Aggiungi `--enable-engine=blackdahlia` al comando `configure` o `create_project` e ricompila.

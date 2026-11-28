@@ -18,16 +18,19 @@
 #include "common/file.h"
 #include "common/fs.h"
 #include "common/hashmap.h"
+#include "common/ptr.h"
 #include "common/system.h"
 #include "common/textconsole.h"
 #include "engines/advancedDetector.h"
 #include "engines/engine.h"
 #include "engines/util.h"
 #include "graphics/cursorman.h"
+#include "graphics/managed_surface.h"
 #include "graphics/paletteman.h"
 #include "graphics/surface.h"
 #include "gui/chooser.h"
 #include "gui/message.h"
+#include "image/iff.h"
 #include "image/pcx.h"
 #include "video/smk_decoder.h"
 
@@ -56,6 +59,13 @@ struct PanoramaHotspot {
 struct PanoramaLink {
 	AgesPanorama view;
 	Common::Array<Common::Path> movies;
+};
+
+struct ViewInteractionState {
+	Graphics::ManagedSurface panorama;
+	Common::HashMap<uint, bool> enabled;
+	uint16 brightness = 100;
+	Audio::SoundHandle sound;
 };
 
 class PanoramaProjection {
@@ -135,6 +145,9 @@ private:
 	bool previewView(Common::FSDirectory &data, int bootMode, const AgesPanorama *panorama,
 	                 Common::Array<AgesPanorama> &history, AgesPanorama &next);
 	bool verifyNavigation(Common::FSDirectory &data);
+	bool verifyOfficeLight(Common::FSDirectory &data);
+	bool applyViewEvent(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
+	                    const AgesBlock &view, uint index, ViewInteractionState &state);
 	AgesFlags _flags;
 	AgesSceneFlags _sceneFlags;
 	Video::SmackerDecoder _sceneMusic;
@@ -170,7 +183,8 @@ static bool usableHotspot(const Common::Rect &region, int width) {
 }
 
 static int hotspotDestination(const Common::Array<PanoramaHotspot> &regions, const Common::Point &position,
-                              const PanoramaProjection &projection, int offset, bool includePreview = false) {
+                              const PanoramaProjection &projection, int offset, bool includePreview = false,
+                              const Common::HashMap<uint, bool> *enabled = nullptr) {
 	if (!projection.viewport().contains(position))
 		return -1;
 	const int width = projection.width();
@@ -178,7 +192,8 @@ static int hotspotDestination(const Common::Array<PanoramaHotspot> &regions, con
 	const int y = projection.sourceY(position.x, position.y);
 	int destination = -1;
 	for (const auto &region : regions) {
-		if ((region.previewOnly && !includePreview) || !usableHotspot(region.bounds, width))
+		if ((region.previewOnly && !includePreview) || !usableHotspot(region.bounds, width) ||
+		    (enabled && !enabled->getValOrDefault(region.destination, false)))
 			continue;
 		if (!region.bounds.contains(x, y) && !region.bounds.contains(x + width, y))
 			continue;
@@ -1043,6 +1058,170 @@ void BlackDahliaEngine::updateSceneMusic() {
 		_sceneMusic.decodeNextFrame();
 }
 
+bool BlackDahliaEngine::applyViewEvent(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
+                                      const AgesBlock &view, uint index, ViewInteractionState &state) {
+	if (!state.enabled.getValOrDefault(index, true))
+		return false;
+	AgesFlags flags = _flags;
+	AgesSceneFlags sceneFlags = _sceneFlags;
+	AgesEntryResult result;
+	if (!script.executeViewEvent(view, index, flags, sceneFlags, result) || result.view || !result.script.empty())
+		return false;
+
+	Graphics::ManagedSurface updated;
+	Common::HashMap<uint, bool> enabled = state.enabled;
+	uint16 brightness = state.brightness;
+	Common::ScopedPtr<Audio::SeekableAudioStream> sample;
+	Common::Path movie;
+	int fadeSteps = -1;
+	bool clearScreen = false;
+	byte volume = Audio::Mixer::kMaxChannelVolume;
+	for (const auto &action : result.actions) {
+		switch (action.kind) {
+		case AgesEntryAction::kSetInteraction:
+			enabled[action.first] = action.second != 0;
+			break;
+		case AgesEntryAction::kSetBrightness:
+			brightness = action.first;
+			break;
+		case AgesEntryAction::kSetPage:
+		case AgesEntryAction::kRefreshView:
+			// Scene overlays are kept in source coordinates and projected
+			// together when the event completes.
+			break;
+		case AgesEntryAction::kSetSubtitle:
+			debug(2, "Black Dahlia: deferred subtitle timing %u", action.first);
+			break;
+		case AgesEntryAction::kBlackPalette:
+			fadeSteps = action.first;
+			break;
+		case AgesEntryAction::kClearScreen:
+			clearScreen = true;
+			break;
+		case AgesEntryAction::kPlayMovie:
+			if (!movie.empty())
+				return false;
+			movie = resolveDiscFile(data, section, listDiscSections(data), action.media, true);
+			if (movie.empty())
+				return false;
+			break;
+		case AgesEntryAction::kPlaySample: {
+			if (sample || !isLocalName(action.media, ".wav"))
+				return false;
+			auto *stream = data.createReadStreamForMember(section.appendComponent(action.media));
+			sample.reset(stream ? Audio::makeWAVStream(stream, DisposeAfterUse::YES) : nullptr);
+			if (!sample)
+				return false;
+			if (action.first)
+				volume = action.first * Audio::Mixer::kMaxChannelVolume / 100;
+			break;
+		}
+		case AgesEntryAction::kDrawOverlay: {
+			const bool bbm = isLocalName(action.media, ".bbm");
+			if (!bbm && !isLocalName(action.media, ".pcx"))
+				return false;
+			Common::File file;
+			Image::IFFDecoder iff;
+			Image::PCXDecoder pcx;
+			Image::ImageDecoder &decoder = bbm ? static_cast<Image::ImageDecoder &>(iff) : pcx;
+			if (!file.open(section.appendComponent(action.media), data) || !decoder.loadStream(file))
+				return false;
+			const auto *patch = decoder.getSurface();
+			if (!patch || patch->format.bytesPerPixel != 1 || patch->w > state.panorama.w)
+				return false;
+			if (updated.empty())
+				updated.copyFrom(state.panorama);
+			const int transparent = bbm && iff.getHeader()->masking == 2 ? iff.getHeader()->transparentColor : -1;
+			for (int y = 0; y < patch->h && action.second + y < updated.h; ++y) {
+				const auto *source = static_cast<const byte *>(patch->getBasePtr(0, y));
+				auto *target = static_cast<byte *>(updated.getBasePtr(0, action.second + y));
+				for (int x = 0; x < patch->w; ++x) {
+					if (source[x] != transparent)
+						target[(action.first + x) % updated.w] = source[x];
+				}
+			}
+			break;
+		}
+		default:
+			return false;
+		}
+	}
+	if (fadeSteps >= 0) {
+		byte previous[256 * 3];
+		_system->getPaletteManager()->grabPalette(previous, 0, 256);
+		byte palette[256 * 3];
+		for (int step = MAX(1, fadeSteps); step > 0 && !shouldQuit(); --step) {
+			for (uint i = 0; i < ARRAYSIZE(palette); ++i)
+				palette[i] = previous[i] * (step - 1) / MAX(1, fadeSteps);
+			_system->getPaletteManager()->setPalette(palette, 0, 256);
+			_system->updateScreen();
+		}
+	}
+	if (clearScreen) {
+		_system->fillScreen(0);
+		_system->updateScreen();
+	}
+	if (shouldQuit() || (!movie.empty() && !playSceneMovie(data, movie)))
+		return false;
+	if (!updated.empty())
+		state.panorama = Common::move(updated);
+	state.enabled = Common::move(enabled);
+	state.brightness = brightness;
+	_flags = Common::move(flags);
+	_sceneFlags = Common::move(sceneFlags);
+	if (sample) {
+		_mixer->stopHandle(state.sound);
+		_mixer->playStream(Audio::Mixer::kSFXSoundType, &state.sound, sample.release(), -1, volume);
+	}
+	return true;
+}
+
+bool BlackDahliaEngine::verifyOfficeLight(Common::FSDirectory &data) {
+	const Common::Path section("P1A");
+	AgesScript script;
+	Image::PCXDecoder image;
+	if (!loadAgesScript(data, Common::Path("BDAHLIA/SCRIPT/C02A.AEX"), script) ||
+	    !loadSceneImage(data, section.appendComponent("C02S1.PCX"), image, true))
+		return false;
+	const auto *view = script.getInitialView("start");
+	if (!view || !view->name.equalsIgnoreCase("C02N1") || view->events.size() <= 5 ||
+	    script.getHotspotBounds(view->events[3]) != Common::Rect(742, 193, 779, 240))
+		return false;
+	ViewInteractionState state;
+	state.panorama.copyFrom(*image.getSurface());
+	state.brightness = 75;
+	const bool activated = applyViewEvent(data, section, script, *view, 1, state);
+	const bool initial = activated && state.enabled.getValOrDefault(3) && !state.enabled.getValOrDefault(4) &&
+	                     !state.enabled.getValOrDefault(5) && !applyViewEvent(data, section, script, *view, 4, state);
+	Common::Array<PanoramaHotspot> switches;
+	for (uint i = 3; i <= 4; ++i)
+		switches.push_back({script.getHotspotBounds(view->events[i]), int(i)});
+	_projection.prepare(state.panorama.w, state.panorama.h);
+	const Common::Point click(320, 200);
+	const int offIndex = hotspotDestination(switches, click, _projection, 425, false, &state.enabled);
+	const bool lightOn = initial && offIndex == 3 && applyViewEvent(data, section, script, *view, offIndex, state) &&
+	                     _flags.getValOrDefault(319) && state.brightness == 100 &&
+	                     !state.enabled.getValOrDefault(3) && state.enabled.getValOrDefault(4) &&
+	                     state.enabled.getValOrDefault(5);
+	const byte lit = *static_cast<const byte *>(state.panorama.getBasePtr(745, 209));
+	const int onIndex = hotspotDestination(switches, click, _projection, 425, false, &state.enabled);
+	const bool lightOff = lightOn && onIndex == 4 && applyViewEvent(data, section, script, *view, onIndex, state) &&
+	                      !_flags.getValOrDefault(319) && state.brightness == 75 &&
+	                      state.enabled.getValOrDefault(3) && !state.enabled.getValOrDefault(4) &&
+	                      !state.enabled.getValOrDefault(5) &&
+	                      lit != *static_cast<const byte *>(state.panorama.getBasePtr(745, 209));
+	_mixer->stopHandle(state.sound);
+	const bool runes = lightOff && !applyViewEvent(data, section, script, *view, 5, state) &&
+	                   applyViewEvent(data, section, script, *view, 3, state) &&
+	                   applyViewEvent(data, section, script, *view, 5, state) &&
+	                   _flags.getValOrDefault(104) && _flags.getValOrDefault(122) &&
+	                   !state.enabled.getValOrDefault(5) && !applyViewEvent(data, section, script, *view, 5, state);
+	_mixer->stopHandle(state.sound);
+	if (runes)
+		debug(1, "Black Dahlia: verified C02N1 ACTIVE, light on/off, overlays and rune discovery");
+	return runes;
+}
+
 bool BlackDahliaEngine::playOpening(Common::FSDirectory &data, AgesPanorama &panorama,
                                     Common::Array<Audio::SoundHandle> &samples) {
 	const Common::Path scripts("BDAHLIA/SCRIPT");
@@ -1136,6 +1315,8 @@ bool BlackDahliaEngine::playOpening(Common::FSDirectory &data, AgesPanorama &pan
 			case AgesEntryAction::kSetInitDisplay:
 				panorama.initDisplay = action.first != 0;
 				break;
+			default:
+				return false;
 			}
 		}
 		if (result.view) {
@@ -1220,7 +1401,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	const bool stillImage = media.baseName().hasSuffixIgnoreCase(".pcx");
 	Common::Array<Common::String> linkLabels;
 	Common::Array<PanoramaHotspot> linkRegions;
-	const auto links = linkedPanoramas(data, sceneScript, panorama, scriptPath, media, linkLabels, linkRegions,
+	auto links = linkedPanoramas(data, sceneScript, panorama, scriptPath, media, linkLabels, linkRegions,
 	                                   &_flags, _sceneFlags.empty() ? nullptr : &_sceneFlags);
 
 	Video::SmackerDecoder decoder;
@@ -1260,15 +1441,35 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	uint frameCount = 0;
 	const int initialOffset = panorama ? panorama->horizontalOffset : 0;
 	int offset = ((initialOffset % width) + width) % width;
-	const uint16 brightness = panorama ? panorama->brightness : 100;
+	ViewInteractionState interaction;
+	interaction.brightness = panorama ? panorama->brightness : 100;
 	const auto applyPalette = [&](const byte *palette, uint entries) {
 		byte adjusted[256 * 3];
 		for (uint i = 0; i < entries * 3; ++i)
-			adjusted[i] = palette[i] * brightness / 100;
+			adjusted[i] = palette[i] * interaction.brightness / 100;
 		_system->getPaletteManager()->setPalette(adjusted, 0, entries);
 	};
+	const AgesBlock *interactiveView = nullptr;
+	Common::Array<PanoramaHotspot> clickRegions;
+	if (stillImage && !singlePass && scriptPath.baseName().equalsIgnoreCase("C02A.AEX")) {
+		const auto *view = findView(sceneScript, panorama, media);
+		if (view && view->name.equalsIgnoreCase("C02N1")) {
+			interaction.panorama.copyFrom(*image.getSurface());
+			for (uint i = 0; i < view->events.size(); ++i) {
+				if (view->events[i].kind == 8 && applyViewEvent(data, section, sceneScript, *view, i, interaction)) {
+					interactiveView = view;
+					for (uint index = 0; index < view->events.size(); ++index) {
+						const auto bounds = sceneScript.getHotspotBounds(view->events[index]);
+						if (!bounds.isEmpty())
+							clickRegions.push_back({bounds, int(index)});
+					}
+					break;
+				}
+			}
+		}
+	}
 	if (stillImage) {
-		frame = image.getSurface();
+		frame = interactiveView ? interaction.panorama.surfacePtr() : image.getSurface();
 		if (!panorama || panorama->initDisplay) {
 			applyPalette(image.getPalette().data(), image.getPalette().size());
 			presentPanorama(*frame, offset);
@@ -1327,6 +1528,26 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 				bool clicked = false;
 				pan += mouse.handleEvent(event, cursorDirty, clicked);
 				if (clicked && clickedLink < 0 && frame) {
+					if (interactiveView) {
+						const int index = hotspotDestination(clickRegions, event.mouse, _projection, offset, false,
+						                                     &interaction.enabled);
+						if (index >= 0 && applyViewEvent(data, section, sceneScript, *interactiveView, index, interaction)) {
+							frame = interaction.panorama.surfacePtr();
+							applyPalette(image.getPalette().data(), image.getPalette().size());
+							redrawRegions = true;
+							linkLabels.clear();
+							linkRegions.clear();
+							links = linkedPanoramas(data, sceneScript, panorama, scriptPath, media, linkLabels, linkRegions,
+							                        &_flags, &_sceneFlags);
+							priorTick = _system->getMillis();
+							mouse.resetPress(_eventMan->getMousePos());
+							continue;
+						}
+						if (index >= 0 && !shouldQuit()) {
+							applyPalette(image.getPalette().data(), image.getPalette().size());
+							redrawRegions = true;
+						}
+					}
 					clickedLink = hotspotDestination(linkRegions, event.mouse, _projection, offset, showRegions);
 					openLinks |= clickedLink >= 0;
 				}
@@ -1335,6 +1556,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 		if (done || (singlePass && (stillImage || decoder.endOfVideo())))
 			break;
 		if (goBack && !history.empty() && !shouldQuit()) {
+			_mixer->stopHandle(interaction.sound);
 			next = Common::move(history.back());
 			history.pop_back();
 			return true;
@@ -1351,9 +1573,10 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 					if (selected >= 0 && !shouldQuit()) {
 						const auto &link = links[selected];
 						if (playTransitionMovies(data, link.movies)) {
+							_mixer->stopHandle(interaction.sound);
 							const AgesBlock *view = findView(sceneScript, panorama, media);
 							const uint16 blockOffset = view ? view->offset : 0;
-							history.push_back({scriptPath, media, blockOffset, offset});
+							history.push_back({scriptPath, media, blockOffset, offset, interaction.brightness});
 							next = link.view;
 							return true;
 						}
@@ -1404,6 +1627,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 		}
 		_system->delayMillis(5);
 	}
+	_mixer->stopHandle(interaction.sound);
 	debug(1, "Black Dahlia: scene preview displayed %u frames", frameCount);
 	return frameCount != 0 || done || shouldQuit();
 }
@@ -1572,6 +1796,9 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 9) {
 		if (!startGame(data, true))
 			result = Common::Error(Common::kUnknownError, "Impossibile eseguire l'apertura di Black Dahlia.");
+	} else if (bootMode == 10) {
+		if (!verifyOfficeLight(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare l'interruttore dell'ufficio.");
 	} else {
 		while (!shouldQuit()) {
 			const int choice = runMainMenu(data);

@@ -397,7 +397,7 @@ bool AgesScript::executeEntry(const Common::String &entry, const Common::String 
 		if (block.kind != kNamedBlock || !block.name.equalsIgnoreCase(entry.empty() ? "start" : entry))
 			continue;
 		const auto *init = findInit(block);
-		return init && executeInit(*init, previousScript, false, flags, sceneFlags, result);
+		return init && executeEvent(block, *init, previousScript, false, flags, sceneFlags, result);
 	}
 	return false;
 }
@@ -419,11 +419,29 @@ bool AgesScript::executeViewInit(const AgesBlock &view, const Common::String &pr
 		result = {};
 		return true;
 	}
-	return executeInit(*init, previousScript, true, flags, sceneFlags, result);
+	return executeEvent(view, *init, previousScript, true, flags, sceneFlags, result);
 }
 
-bool AgesScript::executeInit(const AgesEvent &init, const Common::String &previousScript, bool allowReturn,
-                            AgesFlags &flags, AgesSceneFlags &sceneFlags, AgesEntryResult &result) const {
+bool AgesScript::executeViewEvent(const AgesBlock &view, uint index, AgesFlags &flags, AgesSceneFlags &sceneFlags,
+                                 AgesEntryResult &result) const {
+	if (index >= view.events.size() || (view.events[index].kind != 8 && view.events[index].kind != 9))
+		return false;
+	return executeEvent(view, view.events[index], {}, true, flags, sceneFlags, result);
+}
+
+Common::Rect AgesScript::getHotspotBounds(const AgesEvent &event) const {
+	if (event.kind != 9 || uint(event.offset) + 25 > _bytes.size())
+		return {};
+	const byte *record = _bytes.data() + event.offset;
+	const uint x = READ_LE_UINT16(record + 9);
+	const uint y = READ_LE_UINT16(record + 7);
+	const uint w = READ_LE_UINT16(record + 13);
+	const uint h = READ_LE_UINT16(record + 11);
+	return w && h && x + w <= 0x7fff && y + h <= 0x7fff ? Common::Rect(x, y, x + w, y + h) : Common::Rect();
+}
+
+bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, const Common::String &previousScript,
+                             bool allowReturn, AgesFlags &flags, AgesSceneFlags &sceneFlags, AgesEntryResult &result) const {
 	AgesFlags pendingFlags = flags;
 	AgesSceneFlags pendingScenes = sceneFlags;
 	AgesEntryResult pending;
@@ -466,6 +484,8 @@ bool AgesScript::executeInit(const AgesEvent &init, const Common::String &previo
 				pending.actions.push_back({AgesEntryAction::kSetBrightness, {}, first});
 			} else if (name.equalsIgnoreCase("INIT_DISPLAY") && record[5] == 1 && first <= 1) {
 				pending.actions.push_back({AgesEntryAction::kSetInitDisplay, {}, first});
+			} else if (name.equalsIgnoreCase("page") && record[5] == 1 && (first == 0 || first == 99)) {
+				pending.actions.push_back({AgesEntryAction::kSetPage, {}, first});
 			} else {
 				if (record[5] != 1 || name.empty())
 					return false;
@@ -487,28 +507,54 @@ bool AgesScript::executeInit(const AgesEvent &init, const Common::String &previo
 			if (size != 5)
 				return false;
 			const uint16 target = READ_LE_UINT16(record + 3);
-			const auto *block = Common::find_if(blocks.begin(), blocks.end(), [target](const AgesBlock &candidate) {
+			const auto *external = Common::find_if(blocks.begin(), blocks.end(), [target](const AgesBlock &candidate) {
 				return candidate.offset == target && candidate.kind == kExternalBlock;
 			});
-			if (block == blocks.end() || (!block->media.hasSuffixIgnoreCase(".tsh") &&
-			                               !block->media.hasSuffixIgnoreCase(".ssk")))
+			if (external == blocks.end() || (!external->media.hasSuffixIgnoreCase(".tsh") &&
+			                                 !external->media.hasSuffixIgnoreCase(".ssk")))
 				return false;
-			pending.actions.push_back({AgesEntryAction::kPlayMovie, block->media});
-			pendingScenes[block->name] = true;
+			pending.actions.push_back({AgesEntryAction::kPlayMovie, external->media});
+			pendingScenes[external->name] = true;
 			break;
 		}
 		case kMovieRecord: {
 			Common::String media;
-			if (size != 16 || READ_LE_UINT32(record + 9) != 0 || READ_LE_UINT16(record + 13) != 0 || record[15] != 0 ||
-			    !readMedia(READ_LE_UINT16(record + 5), media))
+			if (size != 16 || record[9] || record[10] || record[11] || !readMedia(READ_LE_UINT16(record + 5), media))
 				return false;
-			pending.actions.push_back({AgesEntryAction::kPlayMovie, Common::move(media)});
+			const uint16 y = READ_LE_UINT16(record + 12);
+			const uint16 x = READ_LE_UINT16(record + 14);
+			if (media.hasSuffixIgnoreCase(".bbm") || media.hasSuffixIgnoreCase(".pcx"))
+				pending.actions.push_back({AgesEntryAction::kDrawOverlay, Common::move(media), x, y});
+			else if (!x && !y)
+				pending.actions.push_back({AgesEntryAction::kPlayMovie, Common::move(media)});
+			else
+				return false;
 			break;
 		}
-		case 0x22:
-			if (size != 6 || record[3] || READ_LE_UINT16(record + 4))
+		case 0x11:
+		case 0x12: {
+			if (size != 5 || READ_LE_UINT16(record + 3) >= block.events.size())
 				return false;
-			pending.actions.push_back({AgesEntryAction::kBlackPalette, {}});
+			pending.actions.push_back({AgesEntryAction::kSetInteraction, {}, READ_LE_UINT16(record + 3), uint16(pc->opcode == 0x12)});
+			break;
+		}
+		case 0x25: {
+			Common::String media;
+			if (size != 14 || !readLiteral(READ_LE_UINT16(record + 3), media) || media.empty() ||
+			    READ_LE_UINT16(record + 5) > 100 || READ_LE_UINT32(record + 7) || record[11] || READ_LE_UINT16(record + 12))
+				return false;
+			pending.actions.push_back({AgesEntryAction::kPlaySample, media + ".wav", READ_LE_UINT16(record + 5)});
+			break;
+		}
+		case 0x2e:
+			if (size != 4 || record[3])
+				return false;
+			pending.actions.push_back({AgesEntryAction::kRefreshView, {}});
+			break;
+		case 0x22:
+			if (size != 6 || record[3])
+				return false;
+			pending.actions.push_back({AgesEntryAction::kBlackPalette, {}, READ_LE_UINT16(record + 4)});
 			break;
 		case 0x2d: {
 			const byte empty[12] = {};
@@ -631,7 +677,6 @@ Common::Array<AgesViewLink> AgesScript::getLinkedViews(const AgesBlock &view, co
 	if (view.kind != kViewBlock || view.body >= view.end || view.end > _bytes.size())
 		return links;
 	for (const auto &handler : view.events) {
-		const byte *event = _bytes.data() + handler.offset;
 		if (handler.kind != 9 || handler.instructions.size() < 2)
 			continue;
 
@@ -677,14 +722,8 @@ Common::Array<AgesViewLink> AgesScript::getLinkedViews(const AgesBlock &view, co
 			}
 			movies.push_back(Common::move(movie));
 		}
-		const uint x = READ_LE_UINT16(event + 9);
-		const uint y = READ_LE_UINT16(event + 7);
-		const uint w = READ_LE_UINT16(event + 13);
-		const uint h = READ_LE_UINT16(event + 11);
 		// Special coordinates and empty regions still count as list links.
-		Common::Rect region;
-		if (w && h && x + w <= 0x7fff && y + h <= 0x7fff)
-			region = Common::Rect(x, y, x + w, y + h);
+		const Common::Rect region = getHotspotBounds(handler);
 
 		if (transfer.opcode == kScriptTransfer) {
 			const byte *changeScript = _bytes.data() + transfer.offset;
