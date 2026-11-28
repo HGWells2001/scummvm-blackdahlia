@@ -95,6 +95,45 @@ bool readInstructionSizes(const byte *bytes, uint32 limit, Common::Array<uint16>
 	return sizes[kEndBlock] == kEndRecordSize;
 }
 
+bool readBranches(const byte *bytes, AgesEvent &event) {
+	for (auto &instruction : event.instructions) {
+		uint first = 0;
+		uint count = 2;
+		switch (instruction.opcode) {
+		case 0x0d:
+		case 0x0e:
+			first = 6;
+			break;
+		case 0x16:
+			first = 8;
+			break;
+		case 0x1f:
+			first = 3;
+			break;
+		case 0x0f:
+		case kEndBlock:
+			first = 3;
+			count = 1;
+			break;
+		default:
+			continue;
+		}
+		if (first + count * 2 > uint(instruction.end - instruction.offset))
+			return false;
+		for (uint i = 0; i < count; ++i) {
+			const uint16 target = READ_LE_UINT16(bytes + instruction.offset + first + i * 2);
+			if (target == 0 && instruction.opcode == kEndBlock)
+				continue;
+			const auto *match = Common::lowerBound(event.instructions.begin(), event.instructions.end(), target,
+			                                      [](const AgesInstruction &record, uint16 offset) { return record.offset < offset; });
+			if (match == event.instructions.end() || match->offset != target)
+				return false;
+			instruction.branches[i] = target;
+		}
+	}
+	return true;
+}
+
 bool readInstructions(const byte *bytes, const Common::Array<uint16> &sizes, AgesEvent &event) {
 	uint32 pc = event.body;
 	while (pc < event.end) {
@@ -102,10 +141,10 @@ bool readInstructions(const byte *bytes, const Common::Array<uint16> &sizes, Age
 		if (opcode >= sizes.size() || sizes[opcode] > event.end - pc)
 			return false;
 		const uint16 next = pc + sizes[opcode];
-		event.instructions.push_back({opcode, static_cast<uint16>(pc), next});
+		event.instructions.push_back({opcode, static_cast<uint16>(pc), next, {}});
 		pc = next;
 	}
-	return !event.instructions.empty() && event.instructions.back().opcode == kEndBlock;
+	return !event.instructions.empty() && event.instructions.back().opcode == kEndBlock && readBranches(bytes, event);
 }
 
 bool readEvents(const byte *bytes, const Common::Array<uint16> &sizes, AgesBlock &block) {
@@ -217,7 +256,7 @@ bool AgesScript::load(Common::SeekableReadStream &input) {
 	return true;
 }
 
-bool AgesScript::getStartupTarget(Common::String &script, Common::String &entry) const {
+bool AgesScript::executeStartup(AgesFlags &flags, Common::String &script, Common::String &entry) const {
 	for (const auto &block : blocks) {
 		if (block.kind != kNamedBlock || !block.name.equalsIgnoreCase("start_game"))
 			continue;
@@ -230,17 +269,43 @@ bool AgesScript::getStartupTarget(Common::String &script, Common::String &entry)
 		    !name.equalsIgnoreCase("INIT"))
 			return false;
 
+		AgesFlags pending = flags;
 		for (const auto &instruction : event.instructions) {
-			if (instruction.opcode == kStartupAssignment)
+			const byte *record = _bytes.data() + instruction.offset;
+			if (instruction.opcode == kStartupAssignment) {
+				if (instruction.end - instruction.offset != 14 || record[5] != 1)
+					return false;
+				const uint16 flagOffset = READ_LE_UINT16(record + 3);
+				Common::String flag;
+				if (flagOffset < _literalStart || !readString(_bytes.data(), _codeStart, flagOffset, flag) || flag.empty())
+					return false;
+				uint32 id = 0;
+				for (const char *c = flag.c_str(); *c; ++c) {
+					if (*c < '0' || *c > '9')
+						return false;
+					id = id * 10 + (*c - '0');
+					if (id > 0x7fff)
+						return false;
+				}
+				if (id == 0)
+					return false;
+				// Numeric assignments use the low byte of an immediate value as a Boolean.
+				pending[id] = record[6] != 0;
 				continue;
+			}
 			if (instruction.opcode != kScriptTransfer || instruction.end - instruction.offset != 8)
 				return false;
-			const byte *transfer = _bytes.data() + instruction.offset;
-			const uint16 scriptOffset = READ_LE_UINT16(transfer + 3);
-			const uint16 entryOffset = READ_LE_UINT16(transfer + 5);
-			return scriptOffset >= _literalStart && entryOffset >= _literalStart &&
-			       readString(_bytes.data(), _codeStart, scriptOffset, script) &&
-			       readString(_bytes.data(), _codeStart, entryOffset, entry) && !entry.empty();
+			const uint16 scriptOffset = READ_LE_UINT16(record + 3);
+			const uint16 entryOffset = READ_LE_UINT16(record + 5);
+			Common::String targetScript, targetEntry;
+			if (record[7] != 0 || scriptOffset < _literalStart || entryOffset < _literalStart ||
+			    !readString(_bytes.data(), _codeStart, scriptOffset, targetScript) || targetScript.empty() ||
+			    !readString(_bytes.data(), _codeStart, entryOffset, targetEntry) || targetEntry.empty())
+				return false;
+			flags = Common::move(pending);
+			script = Common::move(targetScript);
+			entry = Common::move(targetEntry);
+			return true;
 		}
 		return false;
 	}

@@ -6,6 +6,7 @@
 #define BLACKDAHLIA_AGES_H
 
 #include "common/array.h"
+#include "common/hashmap.h"
 #include "common/rect.h"
 #include "common/str.h"
 
@@ -19,7 +20,10 @@ struct AgesInstruction {
 	byte opcode;
 	uint16 offset;
 	uint16 end;
+	uint16 branches[2];
 };
+
+using AgesFlags = Common::HashMap<uint16, bool>;
 
 struct AgesEvent {
 	byte kind;
@@ -53,7 +57,7 @@ struct AgesScript {
 	Common::Array<AgesBlock> blocks;
 
 	bool load(Common::SeekableReadStream &input);
-	bool getStartupTarget(Common::String &script, Common::String &entry) const;
+	bool executeStartup(AgesFlags &flags, Common::String &script, Common::String &entry) const;
 	const AgesBlock *getInitialView(const Common::String &entry) const;
 	Common::Array<AgesViewLink> getLinkedViews(const AgesBlock &view) const;
 

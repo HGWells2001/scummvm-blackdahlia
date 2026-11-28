@@ -127,6 +127,7 @@ private:
 	bool previewView(Common::FSDirectory &data, int bootMode, const AgesPanorama *panorama,
 	                 Common::Array<AgesPanorama> &history, AgesPanorama &next);
 	bool verifyNavigation(Common::FSDirectory &data);
+	AgesFlags _flags;
 	PanoramaProjection _projection;
 	Common::Array<byte> _panoramaPixels;
 };
@@ -482,12 +483,13 @@ void BlackDahliaEngine::showSceneDetails(Common::FSDirectory &data, const Common
 }
 
 static bool loadFirstSceneScript(Common::FSDirectory &data, Common::Path &path, AgesScript &sceneScript,
-                                 Common::String &viewFile) {
+                                 Common::String &viewFile, AgesFlags &flags) {
 	AgesScript bootScript;
+	AgesFlags startupFlags;
 	Common::String target;
 	Common::String entry;
 	if (!loadAgesScript(data, Common::Path("BDAHLIA/SCRIPT/BD.AEX"), bootScript) ||
-	    !bootScript.getStartupTarget(target, entry) || !isLocalName(target, ".aex"))
+	    !bootScript.executeStartup(startupFlags, target, entry) || !isLocalName(target, ".aex"))
 		return false;
 
 	path = Common::Path("BDAHLIA/SCRIPT").appendComponent(target);
@@ -497,6 +499,7 @@ static bool loadFirstSceneScript(Common::FSDirectory &data, Common::Path &path, 
 	if (!view || (!isLocalName(view->media, ".smk") && !isLocalName(view->media, ".pcx")))
 		return false;
 	viewFile = view->media;
+	flags = Common::move(startupFlags);
 	debug(1, "Black Dahlia: AGES startup target %s/%s -> %s (%s)",
 	      target.c_str(), entry.c_str(), view->name.c_str(), viewFile.c_str());
 	return true;
@@ -510,6 +513,7 @@ bool BlackDahliaEngine::verifyAgesFiles(Common::FSDirectory &data) {
 	uint blocks = 0;
 	uint handlers = 0;
 	uint instructions = 0;
+	uint branches = 0;
 	for (const auto &member : members) {
 		const Common::Path path = member->getPathInArchive();
 		if (!path.getParent().equalsIgnoreCase(scriptFolder) || !isLocalName(path.baseName(), ".aex"))
@@ -523,16 +527,26 @@ bool BlackDahliaEngine::verifyAgesFiles(Common::FSDirectory &data) {
 		blocks += script.blocks.size();
 		for (const auto &block : script.blocks) {
 			handlers += block.events.size();
-			for (const auto &event : block.events)
+			for (const auto &event : block.events) {
 				instructions += event.instructions.size();
+				for (const auto &instruction : event.instructions) {
+					for (uint16 branch : instruction.branches)
+						branches += branch != 0;
+				}
+			}
 		}
 	}
-	debug(1, "Black Dahlia: verified %u AGES scripts, %u blocks, %u event handlers and %u instructions",
-	      files, blocks, handlers, instructions);
+	debug(1, "Black Dahlia: verified %u AGES scripts, %u blocks, %u event handlers, %u instructions and %u branch targets",
+	      files, blocks, handlers, instructions, branches);
 	Common::Path path;
 	Common::String view;
 	AgesScript scene;
-	return files != 0 && loadFirstSceneScript(data, path, scene, view);
+	AgesFlags flags;
+	if (files == 0 || !loadFirstSceneScript(data, path, scene, view, flags) ||
+	    !flags.getValOrDefault(20, false) || !flags.getValOrDefault(21, false))
+		return false;
+	debug(1, "Black Dahlia: executed startup flags 20 and 21");
+	return true;
 }
 
 bool BlackDahliaEngine::browsePanoramas(Common::FSDirectory &data, bool verifyOnly) {
@@ -845,7 +859,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 		scriptPath = panorama->script;
 		if (!loadAgesScript(data, scriptPath, sceneScript))
 			return false;
-	} else if (!loadFirstSceneScript(data, scriptPath, sceneScript, viewFile)) {
+	} else if (!loadFirstSceneScript(data, scriptPath, sceneScript, viewFile, _flags)) {
 		return false;
 	}
 
