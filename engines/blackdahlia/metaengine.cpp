@@ -175,6 +175,7 @@ private:
 	Common::Array<Common::String> _notebook;
 	Video::SmackerDecoder _sceneMusic;
 	Common::Path _sceneMusicPath;
+	Audio::SoundHandle _sceneAmbient;
 	PanoramaProjection _projection;
 	Common::Array<byte> _panoramaPixels;
 };
@@ -2395,12 +2396,38 @@ bool BlackDahliaEngine::verifyWorldMap(Common::FSDirectory &data) {
 		    !third.executeViewEvent(*thirdView, 2, flags, scenes, returning, &menu) || menu.kind != AgesCall::kMenu)
 			return false;
 		debug(1, "Black Dahlia: verified unlocked C03A map destination, its arrival and return branch");
+		_flags[23] = true;
+		const Common::Point finster(470, 160);
+		samples.clear();
+		if (!showWorldMap(data, "c03a", selected, &finster) || !selected.equalsIgnoreCase("c05a.aex"))
+			return false;
+		const bool entered = runScriptChain(data, selected, {}, "c03a", Common::Path("P1A"), _flags, _sceneFlags, target, samples);
+		for (auto &sample : samples)
+			_mixer->stopHandle(sample);
+		if (!entered || target.blockOffset != 0x18f4 || !target.media.baseName().equalsIgnoreCase("c05s1.smk") ||
+		    !_sceneFlags.getValOrDefault("cin104a") || !_mixer->isSoundHandleActive(_sceneAmbient) ||
+		    _mixer->getChannelVolume(_sceneAmbient) != Audio::Mixer::kMaxChannelVolume / 2 ||
+		    !previewScene(data, 1, &target))
+			return false;
+		AgesScript fifth;
+		if (!loadAgesScript(data, target.script, fifth))
+			return false;
+		flags = _flags;
+		scenes = _sceneFlags;
+		AgesEntryResult revisit;
+		if (!fifth.executeEntry({}, "c03a", flags, scenes, revisit) ||
+		    Common::find_if(revisit.actions.begin(), revisit.actions.end(), [](const AgesEntryAction &action) {
+			    return action.kind == AgesEntryAction::kPlayMovie && action.media.equalsIgnoreCase("cin104a.tsh");
+		    }) != revisit.actions.end())
+			return false;
+		debug(1, "Black Dahlia: verified C05A map arrival, looping ambient volume and once-only scene");
 		debug(1, "Black Dahlia: verified first world map, disabled destinations and C02A/C01A round trip");
 		return true;
 	};
 	const bool ok = check();
 	_flags = Common::move(saved);
 	_sceneFlags = Common::move(savedScenes);
+	_mixer->stopHandle(_sceneAmbient);
 	_sceneMusic.close();
 	_sceneMusicPath = Common::Path();
 	return ok;
@@ -2426,6 +2453,16 @@ bool BlackDahliaEngine::runScriptChain(Common::FSDirectory &data, Common::String
                                       AgesSceneFlags sceneFlags, AgesPanorama &panorama, Common::Array<Audio::SoundHandle> &samples) {
 	const Common::Path scripts("BDAHLIA/SCRIPT");
 	const auto discs = listDiscSections(data);
+	struct PendingAmbient {
+		Audio::Mixer *mixer;
+		Audio::SoundHandle handle;
+		bool transferred = false;
+		~PendingAmbient() {
+			if (!transferred)
+				mixer->stopHandle(handle);
+		}
+	} ambient{_mixer, {}};
+	Common::String ambientName;
 	int horizontalOffset = 0;
 	for (uint transfers = 0; transfers < 32 && !shouldQuit(); ++transfers) {
 		if (!isLocalName(scriptName, ".aex"))
@@ -2466,6 +2503,24 @@ bool BlackDahliaEngine::runScriptChain(Common::FSDirectory &data, Common::String
 				samples.push_back(handle);
 				break;
 			}
+			case AgesEntryAction::kPlayLoop: {
+				const auto path = resolveDiscFile(data, section, discs, action.media, false);
+				auto *stream = path.empty() ? nullptr : data.createReadStreamForMember(path);
+				auto *wave = stream ? Audio::makeWAVStream(stream, DisposeAfterUse::YES) : nullptr;
+				if (!wave)
+					return false;
+				_mixer->stopHandle(ambient.handle);
+				const uint16 volume = action.first ? action.first : 100;
+				_mixer->playStream(Audio::Mixer::kSFXSoundType, &ambient.handle, Audio::makeLoopingAudioStream(wave, 0),
+				                   -1, volume * Audio::Mixer::kMaxChannelVolume / 100);
+				ambientName = action.media;
+				break;
+			}
+			case AgesEntryAction::kSetLoopVolume:
+				if (!ambientName.equalsIgnoreCase(action.media))
+					return false;
+				_mixer->setChannelVolume(ambient.handle, action.first * Audio::Mixer::kMaxChannelVolume / 100);
+				break;
 			case AgesEntryAction::kSetMusic: {
 				const auto music = findSceneFile(data, section.appendComponent("MUSIC"), action.media, false);
 				if (music.empty())
@@ -2520,6 +2575,9 @@ bool BlackDahliaEngine::runScriptChain(Common::FSDirectory &data, Common::String
 			panorama.media = viewPath;
 			panorama.blockOffset = result.view->offset;
 			panorama.horizontalOffset = horizontalOffset;
+			_mixer->stopHandle(_sceneAmbient);
+			_sceneAmbient = ambient.handle;
+			ambient.transferred = true;
 			_flags = Common::move(flags);
 			_sceneFlags = Common::move(sceneFlags);
 			debug(1, "Black Dahlia: script chain entered %s/%s", scriptName.c_str(), result.view->name.c_str());
@@ -2545,6 +2603,7 @@ bool BlackDahliaEngine::startGame(Common::FSDirectory &data, bool verifyOnly) {
 	_notebook.clear();
 	_flags.clear();
 	_sceneFlags.clear();
+	_mixer->stopHandle(_sceneAmbient);
 	_sceneMusic.close();
 	_sceneMusicPath = Common::Path();
 	for (auto &sample : samples)
@@ -2651,7 +2710,8 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	bool initDisplay = !panorama || panorama->initDisplay;
 	const auto scriptName = scriptPath.baseName();
 	const bool ownOffice = scriptName.equalsIgnoreCase("C02A.AEX");
-	const bool firstLocation = scriptName.equalsIgnoreCase("C01A.AEX") || scriptName.equalsIgnoreCase("C03A.AEX");
+	const bool firstLocation = scriptName.equalsIgnoreCase("C01A.AEX") || scriptName.equalsIgnoreCase("C03A.AEX") ||
+	                           scriptName.equalsIgnoreCase("C05A.AEX");
 	if (!singlePass && (ownOffice || firstLocation)) {
 		const auto *view = findView(sceneScript, panorama, media);
 		if (view && ((ownOffice && (view->name.equalsIgnoreCase("C02N1") || view->name.equalsIgnoreCase("N2"))) ||

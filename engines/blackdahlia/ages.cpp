@@ -659,6 +659,25 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 			pendingScenes[external->name] = true;
 			break;
 		}
+		case 0x1c: {
+			const uint32 table = READ_LE_UINT32(_bytes.data() + 0x5f);
+			const uint32 length = READ_LE_UINT32(_bytes.data() + 0x67);
+			if (size != 16 || record[9] || record[10] || record[11] || READ_LE_UINT32(record + 12))
+				return false;
+			const uint16 symbol = READ_LE_UINT16(record + 3);
+			Common::String name, media;
+			if (symbol < table || symbol - table >= length ||
+			    (symbol != table && _bytes[symbol - 1] != 0) ||
+			    !readString(_bytes.data() + table, length, symbol - table, name) || name.empty() ||
+			    !readMedia(READ_LE_UINT16(record + 5), media) ||
+			    (!media.hasSuffixIgnoreCase(".tsh") && !media.hasSuffixIgnoreCase(".ssk") && !media.hasSuffixIgnoreCase(".smk")))
+				return false;
+			if (!pendingScenes.getValOrDefault(name)) {
+				pending.actions.push_back({AgesEntryAction::kPlayMovie, Common::move(media)});
+				pendingScenes[name] = true;
+			}
+			break;
+		}
 		case kMovieRecord: {
 			Common::String media;
 			if (size != 16 || record[9] > 1 || record[10] || record[11] || !readMedia(READ_LE_UINT16(record + 5), media))
@@ -699,9 +718,19 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 		case 0x25: {
 			Common::String media;
 			if (size != 14 || !readLiteral(READ_LE_UINT16(record + 3), media) || media.empty() ||
-			    READ_LE_UINT16(record + 5) > 100 || READ_LE_UINT32(record + 7) || record[11] || READ_LE_UINT16(record + 12))
+			    READ_LE_UINT16(record + 5) > 100 || READ_LE_UINT16(record + 7) || record[9] > 1 ||
+			    READ_LE_UINT32(record + 10))
 				return false;
-			pending.actions.push_back({AgesEntryAction::kPlaySample, media + ".wav", READ_LE_UINT16(record + 5)});
+			pending.actions.push_back({record[9] ? AgesEntryAction::kPlayLoop : AgesEntryAction::kPlaySample,
+			                           media + ".wav", READ_LE_UINT16(record + 5)});
+			break;
+		}
+		case 0x28: {
+			Common::String media;
+			if (size != 15 || !readLiteral(READ_LE_UINT16(record + 3), media) || media.empty() ||
+			    READ_LE_UINT16(record + 5) > 100 || READ_LE_UINT32(record + 7) || READ_LE_UINT32(record + 11))
+				return false;
+			pending.actions.push_back({AgesEntryAction::kSetLoopVolume, media + ".wav", READ_LE_UINT16(record + 5)});
 			break;
 		}
 		case 0x2e:

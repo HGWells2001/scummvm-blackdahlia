@@ -164,3 +164,9 @@ Il motore è un'anteprima tecnica. La progressione completa, il finale e i salva
 - Il panorama N1 di C03A applica INIT e usa le aree interattive AGES della mappa e del dialogo. La prova 13 seleziona C03A nella mappa con il flag 22 attivo, esegue l'ingresso e presenta C03S1.SMK. Verifica l'orientamento orizzontale, il ramo W103A alla visita successiva a livello di interprete e la risoluzione del gestore del dialogo. Il dialogo e il ritorno non sono stati riprodotti interattivamente.
 - Build Windows Release x64, rilevamento e regressioni 7 e 13 passati. Log in `%TEMP%/blackdahlia-tests-723396f62f6c431aa547c2eb0e28fa26`.
 - Riprendere dalla prima conversazione di C03A, dal ramo del documento a `0x1aec` e dall'ingresso C05A a `0x1832`. Le note tecniche registrano gli indirizzi nativi per gli opcode multimediali `0x1c` e `0x28`. La progressione completa resta aperta.
+
+## Entrata in C05A e audio ambientale
+
+- L'ingresso dalla prima mappa esegue i comandi audio e multimediali di C05A. CIN104A viene registrato come scena vista. C04AMB resta in ripetizione al livello 50 dello script. N1 usa le aree AGES del panorama per dialogo, mappa e dettagli supportati.
+- Build Windows Release x64, rilevamento e regressioni 7, 10 e 13 passati. La prova 13 seleziona la destinazione dopo avere attivato il flag 23, riproduce CIN104A e HF105A, mostra C05S1 e verifica nel mixer la ripetizione con volume 50%. La visita successiva è verificata a livello di interprete. Log in `%TEMP%/blackdahlia-tests-2be9f586b9044dedafc850dc41710137`.
+- Riprendere dal menu principale di C05A a `0x1933`: il ramo a `0x195e` consulta il menu 2 e lo apre dopo il filmato. La scelta del sottomenu che imposta il flag 24 rende disponibile C06A. Restano da gestire le chiamate da menu a menu e da verificare dialogo, rientro interattivo, audio fuori dalle transizioni dirette e progressione completa.
