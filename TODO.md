@@ -1,6 +1,6 @@
 # Sviluppo rimanente
 
-- [ ] Completare il runtime AGES: ripresa generale dopo chiamate e menu, dispatch degli eventi, comandi nativi, variabili non booleane e operandi ancora privi di semantica. I flag booleani e quelli della lista scene sono collegati alla sessione; i trasferimenti verificati comprendono l'apertura e i due uffici.
+- [ ] Completare il runtime AGES per gli altri contesti di chiamata, gli eventi e i comandi ancora privi di semantica. Sono verificati l'apertura, gli ingressi nei primi luoghi della mappa fino a C06A e le camminate di andata e ritorno da N2. Proseguire dai dialoghi di C06A e dalla scelta della mappa successiva.
 - [ ] Completare la presentazione dell'apertura. Applicare la componente verticale di `NEXTNODE` e i sottotitoli, confrontare palette, audio e orientamento con l'originale e implementare il ramo `desk_note`. Estendere gli ingressi e i trasferimenti AGES oltre i due panorami dell'ufficio, completare l'ispezione dei dettagli e gli eventi al ritorno in `C01A/N1`.
 - [ ] Ricostruire le condizioni e la progressione di tutti i capitoli, inclusi i percorsi alternativi, i blocchi e il finale.
 - [ ] Confrontare orientamento di ingresso, proiezione, camera, input, puntatori, aree interattive e transizioni con l'originale.
