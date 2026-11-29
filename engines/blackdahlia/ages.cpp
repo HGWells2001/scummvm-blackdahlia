@@ -530,11 +530,15 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 		}
 		case kMovieRecord: {
 			Common::String media;
-			if (size != 16 || record[9] || record[10] || record[11] || !readMedia(READ_LE_UINT16(record + 5), media))
+			if (size != 16 || record[9] > 1 || record[10] || record[11] || !readMedia(READ_LE_UINT16(record + 5), media))
 				return false;
 			const uint16 y = READ_LE_UINT16(record + 12);
 			const uint16 x = READ_LE_UINT16(record + 14);
-			if (media.hasSuffixIgnoreCase(".bbm") || media.hasSuffixIgnoreCase(".pcx"))
+			if (record[9]) {
+				if (block.kind != kDetailBlock || !media.hasSuffixIgnoreCase(".pcx") || x || y)
+					return false;
+				pending.actions.push_back({AgesEntryAction::kRestoreDetail, Common::move(media)});
+			} else if (media.hasSuffixIgnoreCase(".bbm") || media.hasSuffixIgnoreCase(".pcx"))
 				pending.actions.push_back({AgesEntryAction::kDrawOverlay, Common::move(media), x, y});
 			else if (!x && !y)
 				pending.actions.push_back({AgesEntryAction::kPlayMovie, Common::move(media)});

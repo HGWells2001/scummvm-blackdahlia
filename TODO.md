@@ -5,7 +5,7 @@
 - [ ] Ricostruire le condizioni e la progressione di tutti i capitoli, inclusi i percorsi alternativi, i blocchi e il finale.
 - [ ] Confrontare orientamento di ingresso, proiezione, camera, input, puntatori, aree interattive e transizioni con l'originale.
 - [ ] Implementare inventario, ispezione, raccolta, uso degli oggetti e tutte le interazioni.
-- [ ] Completare le interazioni all'interno dei cassetti animati. Supportare i dettagli annidati, i documenti raccoglibili, la ripresa del gestore chiamante e il telefono.
+- [ ] Completare le interazioni all'interno dei cassetti animati oltre l'articolo. Supportare le note con più pagine nei blocchi nominati, la raccolta dei documenti, la ripresa generale dei gestori chiamanti e il telefono.
 - [ ] Implementare dialoghi, scelta delle risposte, sottotitoli e sequenze narrative.
 - [ ] Implementare e collaudare tutti gli enigmi, incluse soluzioni, errori, reset e stato persistente.
 - [ ] Integrare filmati, musica, audio di scena, effetti e le relative transizioni nella progressione.

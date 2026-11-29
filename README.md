@@ -17,6 +17,7 @@ Dal menu scegli **Panorami** per sfogliare i panorami video Smacker e panorami s
 `--boot-param=11` riproduce i trasferimenti di andata e ritorno nell'ufficio con la luce accesa e spenta.
 `--boot-param=12` verifica gli otto punti di ispezione semplici nei due panorami dell'ufficio e le aree di uscita dai dettagli PCX. Durante la partita questi dettagli si aprono cliccando gli oggetti.
 Il test apre anche le animazioni del cassetto centrale e dell'archivio e verifica il ritorno attraverso i rispettivi eventi di uscita. L'ispezione dei documenti al loro interno richiede ancora sviluppo.
+Nel cassetto centrale è disponibile l'articolo, con ritorno al cassetto tramite il relativo evento AGES. Le note con più pagine e la raccolta dei documenti richiedono ancora sviluppo.
 
 1. Copia `engines/blackdahlia` in `engines` nei sorgenti di ScummVM.
 2. Aggiungi `--enable-engine=blackdahlia` al comando `configure` o `create_project` e ricompila.

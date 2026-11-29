@@ -69,3 +69,9 @@ Il motore è un'anteprima tecnica. La progressione completa, il finale e i salva
 - I blocchi di dettaglio possono riprodurre risorse SSK o SMK e conservare l'ultimo fotogramma fino al clic nell'area di uscita. Nel secondo panorama dell'ufficio si aprono il cassetto centrale e l'archivio. La selezione dell'uscita deriva dagli eventi AGES dei blocchi.
 - Build Windows Release x64, rilevamento e regressioni `7` e `12` riusciti. I due filmati hanno riprodotto rispettivamente 55 e 50 fotogrammi prima del ritorno. Il test include nuovamente gli otto dettagli PCX. Il posizionamento delle viste animate è centrato e richiede confronto con l'originale.
 - Le interazioni con i documenti all'interno dei cassetti e il telefono restano da implementare. Il passaggio successivo è eseguire le chiamate annidate e l'azione che segue il ritorno al cassetto.
+
+## Articolo nel cassetto centrale
+
+- Il cassetto centrale apre l'articolo `coi_article` tramite la chiamata AGES a `0x2394`. Alla chiusura viene eseguito il ripristino `C02Z4A.PCX` indicato dall'istruzione successiva. Il clic di uscita dal dettaglio annidato viene consumato prima di riprendere la vista chiamante.
+- Build Windows Release x64, rilevamento e regressioni `7` e `12` riusciti. Il test comprende l'animazione di apertura, la chiamata al PCX dell'articolo e il ripristino del cassetto.
+- Riprendere dai blocchi nominati `nazi_notes` a `0x23cc` e `pensky_notes` a `0x2958` in `C02A.AEX`. Sono blocchi di tipo 2 con INIT, pulsanti di uscita e navigazione fra pagine. `pensky_notes` contiene anche un evento ACTIVE. La raccolta e la consultazione dei documenti richiedono ancora sviluppo.

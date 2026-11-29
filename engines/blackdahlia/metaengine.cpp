@@ -150,7 +150,7 @@ private:
 	bool verifyOfficeWalk(Common::FSDirectory &data);
 	bool verifyOfficeDetails(Common::FSDirectory &data);
 	bool showScriptDetail(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
-	                      const AgesBlock &detail, const Common::Point *testClick);
+	                      const AgesBlock &detail, const Common::Point *testClick, uint depth = 0, int testEvent = -1);
 	bool enterOfficeView(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
 	                     const AgesBlock &view, ViewInteractionState &state, bool &initDisplay);
 	bool walkOffice(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
@@ -1070,7 +1070,9 @@ void BlackDahliaEngine::updateSceneMusic() {
 }
 
 bool BlackDahliaEngine::showScriptDetail(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
-                                        const AgesBlock &detail, const Common::Point *testClick) {
+                                        const AgesBlock &detail, const Common::Point *testClick, uint depth, int testEvent) {
+	if (depth >= 16)
+		return false;
 	const bool still = isLocalName(detail.media, ".pcx");
 	if (!still && !isLocalName(detail.media, ".ssk") && !isLocalName(detail.media, ".smk"))
 		return false;
@@ -1121,6 +1123,29 @@ bool BlackDahliaEngine::showScriptDetail(Common::FSDirectory &data, const Common
 	if (!image || image->w > kWidth || image->h > kHeight || shouldQuit())
 		return false;
 	const Common::Point origin((kWidth - image->w) / 2, (kHeight - image->h) / 2);
+	Graphics::ManagedSurface restored;
+	const auto inspect = [&](uint index) {
+		AgesFlags flags = _flags;
+		AgesSceneFlags scenes = _sceneFlags;
+		AgesEntryResult result;
+		if (!script.executeViewEvent(detail, index, flags, scenes, result) || result.view || !result.script.empty() ||
+		    result.actions.size() != 2 || result.actions[0].kind != AgesEntryAction::kOpenDetail ||
+		    result.actions[1].kind != AgesEntryAction::kRestoreDetail)
+			return false;
+		const auto *child = script.findDetail(result.actions[0].first);
+		Image::PCXDecoder background;
+		if (!child || !loadSceneImage(data, section.appendComponent(result.actions[1].media), background) ||
+		    background.getSurface()->w != image->w || background.getSurface()->h != image->h)
+			return false;
+		if (!showScriptDetail(data, section, script, *child, testClick, depth + 1))
+			return false;
+		restored.copyFrom(*background.getSurface());
+		image = restored.surfacePtr();
+		_system->getPaletteManager()->setPalette(background.getPalette());
+		_system->copyRectToScreen(image->getPixels(), image->pitch, origin.x, origin.y, image->w, image->h);
+		_system->updateScreen();
+		return true;
+	};
 	const auto exitsAt = [&](const Common::Point &point) {
 		for (const auto &bounds : exits) {
 			if (bounds.contains(point.x - origin.x, point.y - origin.y))
@@ -1132,11 +1157,23 @@ bool BlackDahliaEngine::showScriptDetail(Common::FSDirectory &data, const Common
 	_system->copyRectToScreen(image->getPixels(), image->pitch, origin.x, origin.y, image->w, image->h);
 	_system->updateScreen();
 	if (testClick)
-		return exitsAt(*testClick);
+		return (testEvent < 0 || inspect(testEvent)) && exitsAt(*testClick);
 	Common::Event event;
 	while (!shouldQuit()) {
 		updateSceneMusic();
 		while (_eventMan->pollEvent(event)) {
+			if (event.type == Common::EVENT_LBUTTONUP) {
+				bool inspected = false;
+				for (uint i = 0; i < detail.events.size(); ++i) {
+					if (script.getHotspotBounds(detail.events[i], true).contains(event.mouse.x - origin.x, event.mouse.y - origin.y) &&
+					    inspect(i)) {
+						inspected = true;
+						break;
+					}
+				}
+				if (inspected)
+					continue;
+			}
 			if ((event.type == Common::EVENT_LBUTTONUP && exitsAt(event.mouse)) ||
 			    (event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE))
 				return true;
@@ -1491,6 +1528,9 @@ bool BlackDahliaEngine::verifyOfficeDetails(Common::FSDirectory &data) {
 			if (!applyViewEvent(data, section, script, block, index, state, &inside))
 				return false;
 		}
+		const auto *drawer = script.findDetail(0x22f0);
+		if (!drawer || !showScriptDetail(data, section, script, *drawer, &inside, 0, 1))
+			return false;
 		debug(1, "Black Dahlia: verified eight office detail interactions and their exit hotspots");
 		return true;
 	}
