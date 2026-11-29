@@ -56,3 +56,10 @@ Il motore è un'anteprima tecnica. La progressione completa, il finale e i salva
 - `walk12` e `walk21` eseguono gli eventi AGES originali. Applicano la componente orizzontale di `CENTERING` prima del filmato e di `NEXTNODE` all'arrivo. La scelta del filmato di ritorno dipende dal flag della luce. Le viste `C02N1` e `N2` eseguono `INIT` quando vengono aperte e conservano i flag della partita. `C02N1` esegue anche `ACTIVE` per ripristinare immagini e aree attive.
 - Build Windows Release x64, rilevamento e test `--boot-param=7`, `8`, `9`, `10` e `11` riusciti. Il nuovo test riproduce andata e ritorno con entrambi gli stati della luce e controlla l'orientamento orizzontale, i flag delle rune e l'abilitazione degli eventi durante l'ingresso. Il test di apertura completa continua a mostrare il primo panorama.
 - Riprendere da `0x2a`, la chiamata a un blocco di dettaglio, e da `0x2f`, usato nei gestori di uscita da verificare. I blocchi del telefono e dei cassetti offrono casi concreti. La componente verticale delle coordinate e l'estensione dei trasferimenti oltre l'ufficio restano da implementare.
+
+## Dettagli PCX dell'ufficio
+
+- I clic sugli oggetti semplici eseguono le chiamate AGES ai blocchi di dettaglio. Sono supportati i PCX con un solo gestore di uscita, inclusi libri, vasi e teschio. Le aree di uscita leggono le coordinate con segno dello script e il ritorno ripristina il panorama e la sua luminosità.
+- Il test `--boot-param=12` copre gli otto punti di ispezione dei due panorami, le cinque risorse PCX e il rifiuto dei clic fuori dall'area di uscita.
+- Build Windows Release x64, rilevamento e regressioni AGES, navigazione, luce, rune, camminate e dettagli riusciti. Dopo le ultime modifiche al ritorno dal dettaglio sono stati ripetuti i test `7` e `12`. I collaudi usano OpenGL e audio SDL simulato. Il posizionamento dei dettagli è centrato nella finestra e richiede il confronto visivo con l'originale.
+- Riprendere dai dettagli con più gestori e risorse SSK, dal telefono a `0x1e9b` e dai cassetti a `0x22f0` e `0x2625` in `C02A.AEX`. Occorrono chiamate annidate, raccolta dei documenti e restituzione al blocco chiamante.

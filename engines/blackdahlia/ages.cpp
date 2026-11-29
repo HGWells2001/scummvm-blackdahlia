@@ -14,6 +14,7 @@ namespace {
 
 constexpr uint32 kHeaderSize = 0x79;
 constexpr uint32 kMaxScriptSize = 4 * 1024 * 1024;
+constexpr byte kDetailBlock = 0;
 constexpr byte kNamedBlock = 2;
 constexpr byte kViewBlock = 3;
 constexpr byte kExternalBlock = 5;
@@ -208,7 +209,7 @@ bool readBlocks(const Common::Array<byte> &bytes, const StringTable &symbols, co
 		AgesBlock block = {kind, Common::String(), Common::String(), static_cast<uint16>(offset), 0, 0, {}};
 		if (!readString(bytes.data() + symbols.offset, symbols.textSize, symbol - symbols.offset, block.name))
 			return false;
-		if (kind == kViewBlock || kind == kExternalBlock) {
+		if (kind == kViewBlock || kind == kExternalBlock || kind == kDetailBlock) {
 			const uint16 resource = READ_LE_UINT16(record + 5);
 			if (resource < resources.offset ||
 			    !readString(bytes.data() + resources.offset, resources.textSize, resource - resources.offset, block.media))
@@ -429,15 +430,23 @@ bool AgesScript::executeViewEvent(const AgesBlock &view, uint index, AgesFlags &
 	return executeEvent(view, view.events[index], {}, true, flags, sceneFlags, result);
 }
 
-Common::Rect AgesScript::getHotspotBounds(const AgesEvent &event) const {
+Common::Rect AgesScript::getHotspotBounds(const AgesEvent &event, bool detail) const {
 	if (event.kind != 9 || uint(event.offset) + 25 > _bytes.size())
 		return {};
 	const byte *record = _bytes.data() + event.offset;
-	const uint x = READ_LE_UINT16(record + 9);
-	const uint y = READ_LE_UINT16(record + 7);
-	const uint w = READ_LE_UINT16(record + 13);
-	const uint h = READ_LE_UINT16(record + 11);
+	const int x = detail ? int(READ_LE_INT16(record + 9)) : READ_LE_UINT16(record + 9);
+	const int y = detail ? int(READ_LE_INT16(record + 7)) : READ_LE_UINT16(record + 7);
+	const int w = READ_LE_UINT16(record + 13);
+	const int h = READ_LE_UINT16(record + 11);
 	return w && h && x + w <= 0x7fff && y + h <= 0x7fff ? Common::Rect(x, y, x + w, y + h) : Common::Rect();
+}
+
+const AgesBlock *AgesScript::findDetail(uint16 offset) const {
+	for (const auto &block : blocks) {
+		if (block.offset == offset && block.kind == kDetailBlock)
+			return &block;
+	}
+	return nullptr;
 }
 
 bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, const Common::String &previousScript,
@@ -549,9 +558,19 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 			break;
 		}
 		case 0x2e:
-			if (size != 4 || record[3])
+			if (size != 4 || record[3] > 1)
 				return false;
-			pending.actions.push_back({AgesEntryAction::kRefreshView, {}});
+			pending.actions.push_back({AgesEntryAction::kRefreshView, {}, record[3]});
+			break;
+		case 0x2a:
+			if (size != 6 || record[5] || !findDetail(READ_LE_UINT16(record + 3)))
+				return false;
+			pending.actions.push_back({AgesEntryAction::kOpenDetail, {}, READ_LE_UINT16(record + 3)});
+			break;
+		case 0x2f:
+			if (size != 3 || block.kind != kDetailBlock)
+				return false;
+			pending.actions.push_back({AgesEntryAction::kCloseDetail, {}});
 			break;
 		case 0x22:
 			if (size != 6 || record[3])
@@ -593,7 +612,7 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 		default:
 			return false;
 		}
-		if (pending.view || !pending.script.empty() || (pc->opcode == kEndBlock && !jump)) {
+		if (pending.view || !pending.script.empty() || pc->opcode == 0x2f || (pc->opcode == kEndBlock && !jump)) {
 			flags = Common::move(pendingFlags);
 			sceneFlags = Common::move(pendingScenes);
 			result = Common::move(pending);

@@ -15,6 +15,7 @@ Dal menu scegli **Panorami** per sfogliare i panorami video Smacker e panorami s
 `--boot-param=9` esegue la stessa apertura di **Nuova partita** e termina dopo la visualizzazione del primo panorama.
 `--boot-param=10` verifica l'accensione e lo spegnimento della luce, la composizione delle immagini e la scoperta delle rune con i dati originali.
 `--boot-param=11` riproduce i trasferimenti di andata e ritorno nell'ufficio con la luce accesa e spenta.
+`--boot-param=12` verifica gli otto punti di ispezione semplici nei due panorami dell'ufficio e le aree di uscita dai dettagli PCX. Durante la partita questi dettagli si aprono cliccando gli oggetti.
 
 1. Copia `engines/blackdahlia` in `engines` nei sorgenti di ScummVM.
 2. Aggiungi `--enable-engine=blackdahlia` al comando `configure` o `create_project` e ricompila.

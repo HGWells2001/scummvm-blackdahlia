@@ -57,7 +57,8 @@ struct AgesViewLink {
 
 struct AgesEntryAction {
 	enum Kind { kPlayMovie, kPlaySample, kSetMusic, kSetSubtitle, kSetNextNode, kBlackPalette, kClearScreen,
-	            kSetBrightness, kSetInitDisplay, kSetInteraction, kDrawOverlay, kSetPage, kRefreshView, kSetCentering };
+	            kSetBrightness, kSetInitDisplay, kSetInteraction, kDrawOverlay, kSetPage, kRefreshView, kSetCentering,
+	            kOpenDetail, kCloseDetail };
 	Kind kind;
 	Common::String media;
 	uint16 first = 0;
@@ -88,7 +89,8 @@ struct AgesScript {
 	                     AgesSceneFlags &sceneFlags, AgesEntryResult &result) const;
 	bool executeViewEvent(const AgesBlock &view, uint index, AgesFlags &flags, AgesSceneFlags &sceneFlags,
 	                      AgesEntryResult &result) const;
-	Common::Rect getHotspotBounds(const AgesEvent &event) const;
+	Common::Rect getHotspotBounds(const AgesEvent &event, bool detail = false) const;
+	const AgesBlock *findDetail(uint16 offset) const;
 	const AgesBlock *getInitialView(const Common::String &entry) const;
 	Common::Array<AgesViewLink> getLinkedViews(const AgesBlock &view, const AgesFlags *flags = nullptr,
 	                                          const AgesSceneFlags *sceneFlags = nullptr) const;

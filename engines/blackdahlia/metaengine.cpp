@@ -148,12 +148,16 @@ private:
 	bool verifyNavigation(Common::FSDirectory &data);
 	bool verifyOfficeLight(Common::FSDirectory &data);
 	bool verifyOfficeWalk(Common::FSDirectory &data);
+	bool verifyOfficeDetails(Common::FSDirectory &data);
+	bool showScriptDetail(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
+	                      const AgesBlock &detail, const Common::Point *testClick);
 	bool enterOfficeView(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
 	                     const AgesBlock &view, ViewInteractionState &state, bool &initDisplay);
 	bool walkOffice(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
 	                const AgesBlock &view, const PanoramaLink &link, ViewInteractionState &state, AgesPanorama &next);
 	bool applyViewEvent(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
-	                    const AgesBlock &view, uint index, ViewInteractionState &state);
+	                    const AgesBlock &view, uint index, ViewInteractionState &state,
+	                    const Common::Point *testClick = nullptr);
 	AgesFlags _flags;
 	AgesSceneFlags _sceneFlags;
 	Video::SmackerDecoder _sceneMusic;
@@ -768,7 +772,7 @@ bool BlackDahliaEngine::previewScene(Common::FSDirectory &data, int bootMode, co
 static const AgesBlock *findView(const AgesScript &script, const AgesPanorama *panorama, const Common::Path &media) {
 	const AgesBlock *match = nullptr;
 	for (const auto &block : script.blocks) {
-		if (!block.media.equalsIgnoreCase(media.baseName()))
+		if (block.kind != 3 || !block.media.equalsIgnoreCase(media.baseName()))
 			continue;
 		if (panorama && panorama->blockOffset) {
 			if (panorama->blockOffset == block.offset)
@@ -1065,8 +1069,50 @@ void BlackDahliaEngine::updateSceneMusic() {
 		_sceneMusic.decodeNextFrame();
 }
 
+bool BlackDahliaEngine::showScriptDetail(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
+                                        const AgesBlock &detail, const Common::Point *testClick) {
+	if (!isLocalName(detail.media, ".pcx") || detail.events.size() != 1)
+		return false;
+	AgesFlags flags = _flags;
+	AgesSceneFlags sceneFlags = _sceneFlags;
+	AgesEntryResult leave;
+	const Common::Rect bounds = script.getHotspotBounds(detail.events[0], true);
+	if (bounds.isEmpty() || !script.executeViewEvent(detail, 0, flags, sceneFlags, leave) ||
+	    leave.view || !leave.script.empty() || leave.actions.size() != 1 ||
+	    leave.actions[0].kind != AgesEntryAction::kCloseDetail)
+		return false;
+	Image::PCXDecoder decoder;
+	if (!loadSceneImage(data, section.appendComponent(detail.media), decoder))
+		return false;
+	const auto &image = *decoder.getSurface();
+	if (image.w > kWidth || image.h > kHeight)
+		return false;
+	const Common::Point origin((kWidth - image.w) / 2, (kHeight - image.h) / 2);
+	const auto exits = [&](const Common::Point &point) {
+		return bounds.contains(point.x - origin.x, point.y - origin.y);
+	};
+	_system->getPaletteManager()->setPalette(decoder.getPalette());
+	_system->fillScreen(0);
+	_system->copyRectToScreen(image.getPixels(), image.pitch, origin.x, origin.y, image.w, image.h);
+	_system->updateScreen();
+	if (testClick)
+		return exits(*testClick);
+	Common::Event event;
+	while (!shouldQuit()) {
+		updateSceneMusic();
+		while (_eventMan->pollEvent(event)) {
+			if ((event.type == Common::EVENT_LBUTTONUP && exits(event.mouse)) ||
+			    (event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE))
+				return true;
+		}
+		_system->delayMillis(10);
+	}
+	return false;
+}
+
 bool BlackDahliaEngine::applyViewEvent(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
-                                      const AgesBlock &view, uint index, ViewInteractionState &state) {
+                                      const AgesBlock &view, uint index, ViewInteractionState &state,
+                                      const Common::Point *testClick) {
 	if (!state.enabled.getValOrDefault(index, true))
 		return false;
 	AgesFlags flags = _flags;
@@ -1080,6 +1126,7 @@ bool BlackDahliaEngine::applyViewEvent(Common::FSDirectory &data, const Common::
 	uint16 brightness = state.brightness;
 	Common::ScopedPtr<Audio::SeekableAudioStream> sample;
 	Common::Path movie;
+	const AgesBlock *detail = nullptr;
 	int fadeSteps = -1;
 	bool clearScreen = false;
 	byte volume = Audio::Mixer::kMaxChannelVolume;
@@ -1098,6 +1145,13 @@ bool BlackDahliaEngine::applyViewEvent(Common::FSDirectory &data, const Common::
 			break;
 		case AgesEntryAction::kSetSubtitle:
 			debug(2, "Black Dahlia: deferred subtitle timing %u", action.first);
+			break;
+		case AgesEntryAction::kOpenDetail:
+			if (detail)
+				return false;
+			detail = script.findDetail(action.first);
+			if (!detail)
+				return false;
 			break;
 		case AgesEntryAction::kBlackPalette:
 			fadeSteps = action.first;
@@ -1168,7 +1222,8 @@ bool BlackDahliaEngine::applyViewEvent(Common::FSDirectory &data, const Common::
 		_system->fillScreen(0);
 		_system->updateScreen();
 	}
-	if (shouldQuit() || (!movie.empty() && !playSceneMovie(data, movie)))
+	if (shouldQuit() || (!movie.empty() && !playSceneMovie(data, movie)) ||
+	    (detail && !showScriptDetail(data, section, script, *detail, testClick)))
 		return false;
 	if (!updated.empty())
 		state.panorama = Common::move(updated);
@@ -1366,6 +1421,40 @@ bool BlackDahliaEngine::verifyOfficeWalk(Common::FSDirectory &data) {
 	}
 	debug(1, "Black Dahlia: verified office round trips with both lighting states and destination INIT");
 	return true;
+}
+
+bool BlackDahliaEngine::verifyOfficeDetails(Common::FSDirectory &data) {
+	const Common::Path section("P1A");
+	AgesScript script;
+	if (!loadAgesScript(data, Common::Path("BDAHLIA/SCRIPT/C02A.AEX"), script))
+		return false;
+	const auto *view = script.getInitialView("start");
+	if (!view)
+		return false;
+	ViewInteractionState state;
+	const Common::Point inside(320, 240);
+	const Common::Point outside(639, 479);
+	for (const auto &test : {Common::Point(7, 0x2bd6), Common::Point(8, 0x2c0e), Common::Point(9, 0x2c46),
+	                         Common::Point(10, 0x2c7e), Common::Point(11, 0x2cb6)}) {
+		AgesEntryResult result;
+		if (!script.executeViewEvent(*view, test.x, _flags, _sceneFlags, result) ||
+		    result.actions.size() != 2 || result.actions[0].kind != AgesEntryAction::kOpenDetail ||
+		    result.actions[0].first != test.y ||
+		    applyViewEvent(data, section, script, *view, test.x, state, &outside) ||
+		    !applyViewEvent(data, section, script, *view, test.x, state, &inside))
+			return false;
+	}
+	for (const auto &block : script.blocks) {
+		if (!block.name.equalsIgnoreCase("N2"))
+			continue;
+		for (uint index = 8; index <= 10; ++index) {
+			if (!applyViewEvent(data, section, script, block, index, state, &inside))
+				return false;
+		}
+		debug(1, "Black Dahlia: verified eight office detail interactions and their exit hotspots");
+		return true;
+	}
+	return false;
 }
 
 bool BlackDahliaEngine::playOpening(Common::FSDirectory &data, AgesPanorama &panorama,
@@ -1606,8 +1695,22 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 			interactiveView = view;
 			for (uint index = 0; index < view->events.size(); ++index) {
 				const auto bounds = sceneScript.getHotspotBounds(view->events[index]);
-				if (!bounds.isEmpty())
-					clickRegions.push_back({bounds, int(index)});
+				if (bounds.isEmpty())
+					continue;
+				clickRegions.push_back({bounds, int(index)});
+				if (interaction.enabled.contains(index))
+					continue;
+				AgesFlags flags = _flags;
+				AgesSceneFlags sceneFlags = _sceneFlags;
+				AgesEntryResult plan;
+				if (sceneScript.executeViewEvent(*view, index, flags, sceneFlags, plan) &&
+				    !plan.view && plan.script.empty() && plan.actions.size() == 2 &&
+				    plan.actions[0].kind == AgesEntryAction::kOpenDetail &&
+				    plan.actions[1].kind == AgesEntryAction::kRefreshView) {
+					const auto *detail = sceneScript.findDetail(plan.actions[0].first);
+					if (detail && detail->events.size() == 1 && isLocalName(detail->media, ".pcx"))
+						interaction.enabled[index] = true;
+				}
 			}
 		}
 	}
@@ -1951,6 +2054,9 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 11) {
 		if (!verifyOfficeWalk(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare i trasferimenti nell'ufficio.");
+	} else if (bootMode == 12) {
+		if (!verifyOfficeDetails(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare i dettagli dell'ufficio.");
 	} else {
 		while (!shouldQuit()) {
 			const int choice = runMainMenu(data);

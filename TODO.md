@@ -5,6 +5,7 @@
 - [ ] Ricostruire le condizioni e la progressione di tutti i capitoli, inclusi i percorsi alternativi, i blocchi e il finale.
 - [ ] Confrontare orientamento di ingresso, proiezione, camera, input, puntatori, aree interattive e transizioni con l'originale.
 - [ ] Implementare inventario, ispezione, raccolta, uso degli oggetti e tutte le interazioni.
+- [ ] Estendere le chiamate ai dettagli oltre i PCX con un solo gestore di uscita. Supportare i cassetti animati SSK, i dettagli annidati, i documenti raccoglibili e il telefono.
 - [ ] Implementare dialoghi, scelta delle risposte, sottotitoli e sequenze narrative.
 - [ ] Implementare e collaudare tutti gli enigmi, incluse soluzioni, errori, reset e stato persistente.
 - [ ] Integrare filmati, musica, audio di scena, effetti e le relative transizioni nella progressione.
