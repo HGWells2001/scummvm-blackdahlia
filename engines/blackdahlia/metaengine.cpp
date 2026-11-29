@@ -19,6 +19,7 @@
 #include "common/fs.h"
 #include "common/hashmap.h"
 #include "common/ptr.h"
+#include "common/random.h"
 #include "common/substream.h"
 #include "common/system.h"
 #include "common/textconsole.h"
@@ -152,6 +153,7 @@ private:
 	bool verifyC06Dialogue(Common::FSDirectory &data);
 	bool verifyTaskList(Common::FSDirectory &data);
 	bool verifyMugBook(Common::FSDirectory &data);
+	bool verifyTelephone(Common::FSDirectory &data);
 	void updateSceneMusic();
 	bool previewScene(Common::FSDirectory &data, int bootMode, const AgesPanorama *panorama = nullptr);
 	bool previewView(Common::FSDirectory &data, int bootMode, const AgesPanorama *panorama,
@@ -167,6 +169,8 @@ private:
 	bool showScriptDetail(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
 	                      const AgesBlock &detail, const Common::Point *testClick, uint depth = 0, int testEvent = -1);
 	bool showTaskList(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags, uint16 flag);
+	bool showTelephone(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
+	                   const AgesBlock &phone, const char *testDial = nullptr);
 	bool enterOfficeView(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
 	                     const AgesBlock &view, ViewInteractionState &state, bool &initDisplay);
 	bool walkScriptView(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
@@ -1255,10 +1259,204 @@ bool BlackDahliaEngine::showTaskList(Common::FSDirectory &data, const Common::Pa
 	return false;
 }
 
+bool BlackDahliaEngine::showTelephone(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
+                                     const AgesBlock &phone, const char *testDial) {
+	using Action = AgesEntryAction;
+	AgesFlags flags = _flags;
+	AgesSceneFlags scenes = _sceneFlags;
+	AgesEntryResult init;
+	if (!script.executeViewInit(phone, {}, flags, scenes, init) || init.view || !init.script.empty())
+		return false;
+
+	Common::Array<uint> keys, exits;
+	bool dialing = false;
+	for (uint i = 0; i < phone.events.size(); ++i) {
+		const auto &event = phone.events[i];
+		if (event.kind != 8 && event.kind != 9)
+			continue;
+		AgesFlags probeFlags = flags;
+		AgesSceneFlags probeScenes = scenes;
+		AgesEntryResult plan;
+		if (!script.executeViewEvent(phone, i, probeFlags, probeScenes, plan) || plan.view || !plan.script.empty())
+			return false;
+		if (event.kind == 8 && plan.actions.size() == 1 && plan.actions[0].kind == Action::kDialTelephone)
+			dialing = true;
+		else if (event.kind == 9 && plan.actions.size() == 1 && plan.actions[0].kind == Action::kCloseDetail)
+			exits.push_back(i);
+		else if (event.kind == 9 && plan.actions.size() == 2 &&
+		         plan.actions[0].kind == Action::kStopSample && plan.actions[1].kind == Action::kPlayOverlayMovie)
+			keys.push_back(i);
+		else
+			return false;
+	}
+	if (!dialing || keys.size() != 10 || exits.empty())
+		return false;
+
+	Image::PCXDecoder background;
+	ScriptMouse mouse(data);
+	if (!loadSceneImage(data, section.appendComponent(phone.media), background) || !mouse.showDefault())
+		return false;
+	const auto *image = background.getSurface();
+	const Common::Point origin((kWidth - image->w) / 2, (kHeight - image->h) / 2);
+	const auto draw = [&] {
+		_system->getPaletteManager()->setPalette(background.getPalette());
+		_system->fillScreen(0);
+		_system->copyRectToScreen(image->getPixels(), image->pitch, origin.x, origin.y, image->w, image->h);
+		_system->updateScreen();
+	};
+	const auto bounds = [&](uint index) { return script.getHotspotBounds(phone.events[index], true); };
+	struct PhoneAudio {
+		Audio::Mixer *mixer;
+		Audio::SoundHandle tone, speech;
+		~PhoneAudio() {
+			mixer->stopHandle(tone);
+			mixer->stopHandle(speech);
+		}
+	} audio{_mixer, {}, {}};
+
+	const auto playKey = [&](const Action &action) {
+		Video::SmackerDecoder video;
+		if (!openSmacker(data, section.appendComponent(action.media), video) ||
+		    action.first + video.getWidth() > image->w || action.second + video.getHeight() > image->h)
+			return false;
+		video.start();
+		uint frames = 0;
+		while (!video.endOfVideo() && !shouldQuit()) {
+			if (!video.needsUpdate()) {
+				_system->delayMillis(5);
+				continue;
+			}
+			const auto *frame = video.decodeNextFrame();
+			if (!frame)
+				return false;
+			if (video.hasDirtyPalette())
+				_system->getPaletteManager()->setPalette(video.getPalette(), 0, 256);
+			_system->copyRectToScreen(frame->getPixels(), frame->pitch, origin.x + action.first,
+			                          origin.y + action.second, frame->w, frame->h);
+			_system->updateScreen();
+			++frames;
+		}
+		draw();
+		return frames && !shouldQuit();
+	};
+	const auto play = [&](const AgesEntryResult &plan) {
+		if (plan.view || !plan.script.empty())
+			return false;
+		for (const auto &action : plan.actions) {
+			switch (action.kind) {
+			case Action::kPlaySample:
+				// INIT registers the sample before starting its loop.
+				break;
+			case Action::kStopSample:
+				_mixer->stopHandle(audio.tone);
+				break;
+			case Action::kPlayLoop:
+			case Action::kPlaySpeech: {
+				auto *stream = data.createReadStreamForMember(section.appendComponent(action.media));
+				auto *wave = stream ? Audio::makeWAVStream(stream, DisposeAfterUse::YES) : nullptr;
+				if (!wave)
+					return false;
+				if (action.kind == Action::kPlayLoop) {
+					_mixer->stopHandle(audio.tone);
+					_mixer->playStream(Audio::Mixer::kSFXSoundType, &audio.tone, Audio::makeLoopingAudioStream(wave, 0));
+				} else {
+					_mixer->playStream(Audio::Mixer::kSpeechSoundType, &audio.speech, wave);
+					while (_mixer->isSoundHandleActive(audio.speech) && !interrupted()) {
+						updateSceneMusic();
+						_system->delayMillis(10);
+					}
+					_mixer->stopHandle(audio.speech);
+				}
+				break;
+			}
+			case Action::kPlayOverlayMovie:
+				if (!playKey(action))
+					return false;
+				break;
+			default:
+				return false;
+			}
+		}
+		return !shouldQuit();
+	};
+	draw();
+	if (!play(init))
+		return false;
+	Common::RandomSource replyRandom("blackdahlia-phone");
+	Common::String digits;
+	bool closed = false;
+	while (!closed && !shouldQuit()) {
+		updateSceneMusic();
+		Common::Event event;
+		if (testDial) {
+			event.type = Common::EVENT_KEYDOWN;
+			event.kbd.keycode = *testDial ? Common::KeyCode(*testDial++) : Common::KEYCODE_ESCAPE;
+		} else if (!_eventMan->pollEvent(event)) {
+			mouse.advance(_system->getMillis());
+			_system->delayMillis(10);
+			continue;
+		}
+		int digit = -1;
+		const Common::Point local(event.mouse.x - origin.x, event.mouse.y - origin.y);
+		if (event.type == Common::EVENT_KEYDOWN && !event.kbdRepeat) {
+			const auto key = event.kbd.keycode;
+			if (key == Common::KEYCODE_ESCAPE)
+				closed = true;
+			else if (key >= Common::KEYCODE_0 && key <= Common::KEYCODE_9)
+				digit = key - Common::KEYCODE_0;
+			else if (key >= Common::KEYCODE_KP0 && key <= Common::KEYCODE_KP9)
+				digit = key - Common::KEYCODE_KP0;
+		} else if (event.type == Common::EVENT_LBUTTONUP || event.type == Common::EVENT_MOUSEMOVE) {
+			for (uint i = 0; i < keys.size(); ++i) {
+				if (bounds(keys[i]).contains(local)) {
+					digit = i;
+					break;
+				}
+			}
+			const auto exit = Common::find_if(exits.begin(), exits.end(), [&](uint index) { return bounds(index).contains(local); });
+			if (event.type == Common::EVENT_MOUSEMOVE) {
+				if (digit >= 0)
+					mouse.select(script.getHotspotCursor(phone.events[keys[digit]]));
+				else if (exit != exits.end())
+					mouse.select(script.getHotspotCursor(phone.events[*exit]));
+				else
+					mouse.showDefault();
+				continue;
+			}
+			closed = digit < 0 && exit != exits.end();
+		} else if (event.type == Common::EVENT_RBUTTONUP) {
+			closed = true;
+		}
+		if (digit < 0)
+			continue;
+		AgesEntryResult key, response;
+		if (!script.executeViewEvent(phone, keys[digit], flags, scenes, key) || !play(key))
+			return false;
+		digits += char('0' + digit);
+		if (digits.size() == 6) {
+			// The native handler for command 90 uses the six digits at PE VA 0x4974a4.
+			const bool connected = digits == "267404";
+			if (digits == "267401")
+				flags[301] = true;
+			if (!script.executeSignal(phone, connected ? "good_call" : "bad_call", replyRandom.getRandomNumber(65535),
+			                          flags, scenes, response) || !play(response))
+				return false;
+			digits.clear();
+		}
+	}
+	if (!closed)
+		return false;
+	_flags = Common::move(flags);
+	_sceneFlags = Common::move(scenes);
+	return true;
+}
+
 bool BlackDahliaEngine::showScriptDetail(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
                                         const AgesBlock &detail, const Common::Point *testClick, uint depth, int testEvent) {
 	if (depth >= 16)
 		return false;
+	if (detail.kind == 0 && detail.name.equalsIgnoreCase("phone"))
+		return showTelephone(data, section, script, detail, testClick ? "" : nullptr);
 	if (detail.kind == 0 && detail.name.equalsIgnoreCase("gun_drawer")) {
 		AgesFlags flags = _flags;
 		AgesSceneFlags scenes = _sceneFlags;
@@ -1781,7 +1979,7 @@ static bool isPanoramaDocumentCall(const AgesScript &script, const AgesCall &cal
 		return false;
 	const auto *detail = script.findDetail(call.target);
 	return detail && (detail->name.equalsIgnoreCase("gun_drawer") || detail->name.equalsIgnoreCase("todo_list_drawer") ||
-	                  detail->name.equalsIgnoreCase("mug_book"));
+	                  detail->name.equalsIgnoreCase("mug_book") || detail->name.equalsIgnoreCase("phone"));
 }
 
 bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
@@ -2880,6 +3078,55 @@ bool BlackDahliaEngine::verifyMugBook(Common::FSDirectory &data) {
 	return true;
 }
 
+bool BlackDahliaEngine::verifyTelephone(Common::FSDirectory &data) {
+	AgesScript script;
+	const Common::Path section("P1A");
+	if (!loadAgesScript(data, Common::Path("BDAHLIA/SCRIPT/C02A.AEX"), script))
+		return false;
+	const auto *phone = script.findDetail(0x1e9b);
+	const auto view = Common::find_if(script.blocks.begin(), script.blocks.end(), [](const AgesBlock &block) {
+		return block.offset == 0x1bc3;
+	});
+	if (!phone || view == script.blocks.end())
+		return false;
+	const auto event = Common::find_if(view->events.begin(), view->events.end(), [](const AgesEvent &candidate) {
+		return candidate.offset == 0x1dec;
+	});
+	const uint hotspot = event - view->events.begin();
+	if (event == view->events.end() || !supportsViewHotspot(script, *view, hotspot)) {
+		warning("Black Dahlia: invalid telephone hotspot");
+		return false;
+	}
+	ViewInteractionState state;
+	state.enabled[hotspot] = true;
+	if (!runViewCalls(data, section, script, *view, hotspot, state, {}, true) ||
+	    _sceneFlags.getValOrDefault("jp102ph")) {
+		warning("Black Dahlia: telephone did not return from cancellation");
+		return false;
+	}
+
+	using Action = AgesEntryAction;
+	for (uint seed = 0; seed < 2; ++seed) {
+		AgesFlags flags = _flags;
+		AgesSceneFlags scenes = _sceneFlags;
+		AgesEntryResult plan;
+		if (!script.executeSignal(*phone, "bad_call", seed, flags, scenes, plan) ||
+		    plan.actions.size() != 2 || plan.actions[0].kind != Action::kPlaySpeech ||
+		    !plan.actions[0].media.equalsIgnoreCase(seed ? "JP102PHB.WAV" : "JP102PHA.WAV") ||
+		    plan.actions[1].kind != Action::kPlayLoop) {
+			warning("Black Dahlia: could not resolve an incorrect telephone response");
+			return false;
+		}
+	}
+	if (!showTelephone(data, section, script, *phone, "012345") || _sceneFlags.getValOrDefault("jp102ph") ||
+	    !showTelephone(data, section, script, *phone, "267404") || !_sceneFlags.getValOrDefault("jp102ph")) {
+		warning("Black Dahlia: telephone did not handle incorrect and correct numbers");
+		return false;
+	}
+	debug(1, "Black Dahlia: verified telephone keypad, both failure branches and the JP102PH story flag");
+	return true;
+}
+
 bool BlackDahliaEngine::playOpening(Common::FSDirectory &data, AgesPanorama &panorama,
                                     Common::Array<Audio::SoundHandle> &samples) {
 	const Common::Path scripts("BDAHLIA/SCRIPT");
@@ -3593,6 +3840,9 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 17) {
 		if (!verifyMugBook(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare l'album fotografico.");
+	} else if (bootMode == 18) {
+		if (!verifyTelephone(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare il telefono.");
 	} else {
 		while (!shouldQuit()) {
 			const int choice = runMainMenu(data);

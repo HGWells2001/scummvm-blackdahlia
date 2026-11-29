@@ -325,6 +325,13 @@ bool AgesScript::readMedia(uint16 offset, Common::String &value) const {
 	       readString(_bytes.data() + table, size, offset - table, value) && !value.empty();
 }
 
+bool AgesScript::readSymbol(uint16 offset, Common::String &value) const {
+	const uint32 table = READ_LE_UINT32(_bytes.data() + 0x5f);
+	const uint32 length = READ_LE_UINT32(_bytes.data() + 0x67);
+	return offset >= table && offset - table < length && (offset == table || _bytes[offset - 1] == 0) &&
+	       readString(_bytes.data() + table, length, offset - table, value) && !value.empty();
+}
+
 bool AgesScript::evaluateCondition(const AgesEvent &event, const AgesInstruction &instruction, const AgesFlags &flags,
                                   bool &value, const AgesSceneFlags *sceneFlags, const Common::String *previousScript) const {
 	if ((instruction.opcode != kIf && instruction.opcode != kElseIf && instruction.opcode != kChoice) ||
@@ -524,6 +531,17 @@ bool AgesScript::executeViewEvent(const AgesBlock &view, uint index, AgesFlags &
 	return executeEvent(view, view.events[index], {}, true, flags, sceneFlags, result, 0, 0, call);
 }
 
+bool AgesScript::executeSignal(const AgesBlock &block, const Common::String &name, uint32 randomValue,
+                               AgesFlags &flags, AgesSceneFlags &sceneFlags, AgesEntryResult &result) const {
+	for (const auto &event : block.events) {
+		Common::String candidate;
+		if ((event.kind == 0x0b || event.kind == 0x0c) &&
+		    readLiteral(READ_LE_UINT16(_bytes.data() + event.offset + 3), candidate) && candidate.equalsIgnoreCase(name))
+			return executeEvent(block, event, {}, true, flags, sceneFlags, result, 0, 0, nullptr, randomValue);
+	}
+	return false;
+}
+
 bool AgesScript::resumeCall(const AgesBlock &block, const AgesCall &suspended, AgesFlags &flags,
                            AgesSceneFlags &sceneFlags, AgesEntryResult &result, AgesCall *call) const {
 	const AgesEvent *event = Common::find_if(block.events.begin(), block.events.end(), [&](const AgesEvent &candidate) {
@@ -566,12 +584,14 @@ const AgesBlock *AgesScript::findDetail(uint16 offset) const {
 
 bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, const Common::String &previousScript,
                              bool allowReturn, AgesFlags &flags, AgesSceneFlags &sceneFlags, AgesEntryResult &result,
-                             uint16 start, uint16 choiceEnd, AgesCall *call) const {
+                             uint16 start, uint16 choiceEnd, AgesCall *call, uint32 randomValue) const {
 	AgesFlags pendingFlags = flags;
 	AgesSceneFlags pendingScenes = sceneFlags;
 	AgesEntryResult pending;
 	const auto &instructions = init.instructions;
 	auto pc = start ? findInstruction(init, start) : instructions.begin();
+	uint16 alternateEnd = 0;
+	uint16 afterAlternates = 0;
 	for (uint steps = 0; steps < instructions.size() && pc && pc != instructions.end(); ++steps) {
 		if (choiceEnd && (pc->offset < start || pc->offset >= choiceEnd))
 			return false;
@@ -597,6 +617,12 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 		case kElse:
 		case kEndBlock:
 			jump = pc->branches[0];
+			if (alternateEnd && pc->end == alternateEnd && pc->opcode == kEndBlock &&
+			    size == kEndRecordSize && READ_LE_UINT16(record + 5) == 0x1f) {
+				jump = afterAlternates;
+				alternateEnd = 0;
+				break;
+			}
 			if (!jump && (!allowReturn || pc->opcode != kEndBlock ||
 			              (choiceEnd ? pc->end != choiceEnd || size != kEndRecordSize ||
 			                            READ_LE_UINT16(record + 5) != kChoice : pc->end != init.end)))
@@ -660,15 +686,10 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 			break;
 		}
 		case 0x1c: {
-			const uint32 table = READ_LE_UINT32(_bytes.data() + 0x5f);
-			const uint32 length = READ_LE_UINT32(_bytes.data() + 0x67);
 			if (size != 16 || record[9] || record[10] || record[11] || READ_LE_UINT32(record + 12))
 				return false;
-			const uint16 symbol = READ_LE_UINT16(record + 3);
 			Common::String name, media;
-			if (symbol < table || symbol - table >= length ||
-			    (symbol != table && _bytes[symbol - 1] != 0) ||
-			    !readString(_bytes.data() + table, length, symbol - table, name) || name.empty() ||
+			if (!readSymbol(READ_LE_UINT16(record + 3), name) ||
 			    !readMedia(READ_LE_UINT16(record + 5), media) ||
 			    (!media.hasSuffixIgnoreCase(".tsh") && !media.hasSuffixIgnoreCase(".ssk") &&
 			     !media.hasSuffixIgnoreCase(".smk") && !media.hasSuffixIgnoreCase(".wav")))
@@ -678,6 +699,25 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 				pending.actions.push_back({kind, Common::move(media)});
 				pendingScenes[name] = true;
 			}
+			break;
+		}
+		case 0x1f: {
+			if (alternateEnd)
+				return false;
+			Common::Array<const AgesInstruction *> alternatives;
+			const AgesInstruction *candidate = pc;
+			while (candidate && candidate->opcode == 0x1f) {
+				if (candidate->branches[0] != candidate->end || candidate->branches[1] <= candidate->end)
+					return false;
+				alternatives.push_back(candidate);
+				candidate = findInstruction(init, candidate->branches[1]);
+			}
+			if (!candidate || candidate->opcode != 0x20 || candidate->end >= init.end)
+				return false;
+			const auto *chosen = alternatives[randomValue % alternatives.size()];
+			jump = chosen->branches[0];
+			alternateEnd = chosen->branches[1];
+			afterAlternates = candidate->end;
 			break;
 		}
 		case kMovieRecord: {
@@ -697,8 +737,13 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 				pending.actions.push_back({AgesEntryAction::kDrawOverlay, Common::move(media), x, y});
 			else if (!x && !y)
 				pending.actions.push_back({AgesEntryAction::kPlayMovie, Common::move(media)});
+			else if (record[11] && (media.hasSuffixIgnoreCase(".smk") || media.hasSuffixIgnoreCase(".ssk")))
+				pending.actions.push_back({AgesEntryAction::kPlayOverlayMovie, Common::move(media), x, y});
 			else
 				return false;
+			Common::String name;
+			if (readSymbol(READ_LE_UINT16(record + 3), name))
+				pendingScenes[name] = true;
 			break;
 		}
 		case 0x11:
@@ -736,6 +781,14 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 			pending.actions.push_back({AgesEntryAction::kSetLoopVolume, media + ".wav", READ_LE_UINT16(record + 5)});
 			break;
 		}
+		case 0x26:
+		case 0x27: {
+			Common::String media;
+			if (size != 5 || !readLiteral(READ_LE_UINT16(record + 3), media) || media.empty())
+				return false;
+			pending.actions.push_back({AgesEntryAction::kStopSample, media + ".wav"});
+			break;
+		}
 		case 0x2e:
 			if (size != 4 || record[3] > 1)
 				return false;
@@ -767,6 +820,8 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 			const uint16 argument = READ_LE_UINT16(record + 6);
 			if (command == 100 && !argument)
 				pending.actions.push_back({AgesEntryAction::kOpenWorldMap, {}});
+			else if (command == 90 && !argument)
+				pending.actions.push_back({AgesEntryAction::kDialTelephone, {}});
 			else if (command == 0 && argument > 0 && argument <= 0x7fff)
 				pending.actions.push_back({AgesEntryAction::kShowTaskList, {}, argument});
 			else

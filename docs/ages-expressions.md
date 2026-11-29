@@ -127,7 +127,9 @@ Nel PL, l'intestazione inizia con il conteggio LE a 16 bit e l'offset LE a 32 bi
 
 Per i record `0x1b` del cassetto, i byte di opzione +10 e +11 passano dalle verifiche a `0x419e07` e `0x419e14` a `0x416c94`. I rami di quest'ultima routine usano le stringhe di debug PLAY_CLEAR, PLAY_SAVE e PLAY_SAVE_SPIN a `0x48ec90`, `0x48ecaf` e `0x48ecba`. Il lettore AGES accetta i due valori booleani e il percorso attuale presenta i media del cassetto al centro. Le opzioni di composizione e la posizione durante il trascinamento sono ancora da confrontare con il runtime originale.
 
-Per JP102PH, il comando 90 richiamato dal telefono a `0x1ed8` collega il gestore nativo a `0x407766` e `0x41c624`. Il caso del comando 90 sceglie la tabella a `0x4974a4`, sei dword che valgono 2, 6, 7, 4, 0 e 4. Il confronto avviene dopo la sesta cifra da `0x41c80c` a `0x41c845`. Lo script gestisce le risposte nei due blocchi SUCCESS e FAILURE del dettaglio. Questo percorso resta da implementare.
+Per JP102PH, il comando 90 richiamato dal telefono a `0x1ed8` collega il gestore nativo a `0x407766` e `0x41c624`. Il caso del comando 90 sceglie la tabella a `0x4974a4`, sei dword che valgono 2, 6, 7, 4, 0 e 4. Il confronto avviene dopo la sesta cifra da `0x41c80c` a `0x41c845`. Per un numero errato, la routine confronta anche con `0x4974bc` e imposta 301 a `0x41c788` nel caso speciale. Lo script gestisce le risposte nei blocchi `good_call` a `0x1eea` e `bad_call` a `0x1f48`.
+
+Il dispatch di `0x1f` da `0x41a0ae` accumula le alternative e quello di `0x20` da `0x41a0d3` ne sceglie una. Il ramo errato usa JP102PHA o JP102PHB e ripristina il tono dopo la risposta. Il ramo corretto usa JP102PH alla prima chiamata e JP102PHB alle successive. La routine `0x419eee` aggiorna lo stato del simbolo associato a `0x1b`; questa semantica permette a JP102PH di soddisfare il controllo di `desk_note`. Nelle animazioni dei tasti `0x1b` fornisce le coordinate nel dettaglio. Gli opcode `0x27` e `0x26` si risolvono rispettivamente in `0x4142a6` e `0x413ed3`. Nel telefono interrompono il tono durante la composizione e all'uscita.
 
 ### Album fotografico di C03A
 

@@ -59,7 +59,8 @@ struct AgesEntryAction {
 	enum Kind { kPlayMovie, kPlaySample, kSetMusic, kSetSubtitle, kSetNextNode, kBlackPalette, kClearScreen,
 	            kSetBrightness, kSetInitDisplay, kSetInteraction, kDrawOverlay, kSetPage, kRefreshView, kSetCentering,
 	            kOpenDetail, kCloseDetail, kRestoreDetail, kSetEventCursor, kWait, kPlaySpeech, kOpenWorldMap,
-	            kRestorePalette, kAppendNotebook, kSetCurrentActive, kPlayLoop, kSetLoopVolume, kShowTaskList };
+	            kRestorePalette, kAppendNotebook, kSetCurrentActive, kPlayLoop, kSetLoopVolume, kShowTaskList,
+	            kDialTelephone, kStopSample, kPlayOverlayMovie };
 	Kind kind;
 	Common::String media;
 	uint16 first = 0;
@@ -104,6 +105,8 @@ struct AgesScript {
 	                     AgesSceneFlags &sceneFlags, AgesEntryResult &result) const;
 	bool executeViewEvent(const AgesBlock &view, uint index, AgesFlags &flags, AgesSceneFlags &sceneFlags,
 	                      AgesEntryResult &result, AgesCall *call = nullptr) const;
+	bool executeSignal(const AgesBlock &block, const Common::String &name, uint32 randomValue,
+	                   AgesFlags &flags, AgesSceneFlags &sceneFlags, AgesEntryResult &result) const;
 	bool resumeCall(const AgesBlock &block, const AgesCall &suspended, AgesFlags &flags,
 	                AgesSceneFlags &sceneFlags, AgesEntryResult &result, AgesCall *call = nullptr) const;
 	bool getMenuChoices(const AgesBlock &block, uint index, const AgesFlags &flags, const AgesSceneFlags &sceneFlags,
@@ -121,7 +124,7 @@ private:
 	const AgesEvent *findInit(const AgesBlock &block) const;
 	bool executeEvent(const AgesBlock &block, const AgesEvent &event, const Common::String &previousScript,
 	                  bool allowReturn, AgesFlags &flags, AgesSceneFlags &sceneFlags, AgesEntryResult &result,
-	                  uint16 start = 0, uint16 choiceEnd = 0, AgesCall *call = nullptr) const;
+	                  uint16 start = 0, uint16 choiceEnd = 0, AgesCall *call = nullptr, uint32 randomValue = 0) const;
 	bool scanMenu(const AgesEvent &menu, const AgesFlags &flags, const AgesSceneFlags *sceneFlags,
 	              const Common::String *previousScript, uint depth, uint &remainingNodes, bool &available,
 	              Common::Array<AgesMenuChoice> *choices = nullptr) const;
@@ -130,6 +133,7 @@ private:
 	                     uint depth, uint &remainingNodes, bool &value) const;
 	bool readLiteral(uint16 offset, Common::String &value) const;
 	bool readMedia(uint16 offset, Common::String &value) const;
+	bool readSymbol(uint16 offset, Common::String &value) const;
 	bool resolveNavigation(const AgesEvent &event, const AgesFlags &flags, const AgesSceneFlags *sceneFlags,
 	                       Common::Array<AgesInstruction> &path) const;
 	Common::Array<byte> _bytes;
