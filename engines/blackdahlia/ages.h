@@ -58,7 +58,7 @@ struct AgesViewLink {
 struct AgesEntryAction {
 	enum Kind { kPlayMovie, kPlaySample, kSetMusic, kSetSubtitle, kSetNextNode, kBlackPalette, kClearScreen,
 	            kSetBrightness, kSetInitDisplay, kSetInteraction, kDrawOverlay, kSetPage, kRefreshView, kSetCentering,
-	            kOpenDetail, kCloseDetail, kRestoreDetail, kSetEventCursor, kWait, kPlaySpeech };
+	            kOpenDetail, kCloseDetail, kRestoreDetail, kSetEventCursor, kWait, kPlaySpeech, kOpenWorldMap, kRestorePalette };
 	Kind kind;
 	Common::String media;
 	uint16 first = 0;

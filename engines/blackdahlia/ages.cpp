@@ -30,6 +30,7 @@ constexpr byte kCall = 0x1e;
 constexpr byte kChoice = 0x16;
 constexpr byte kBooleanPair = 0x33;
 constexpr byte kBooleanNot = 0x34;
+constexpr byte kAvailableChoices = 0x35;
 constexpr byte kPreviousScript = 0x36;
 constexpr byte kEndBlock = 0x38;
 constexpr uint kEndRecordSize = 7;
@@ -330,7 +331,7 @@ bool AgesScript::evaluateCondition(const AgesEvent &event, const AgesInstruction
 		return false;
 
 	bool result;
-	uint remainingNodes = event.instructions.size();
+	uint remainingNodes = _bytes.size() / kInstructionHeaderSize;
 	if (!evaluateOperand(event, _bytes.data() + instruction.offset + 3, flags, sceneFlags, previousScript,
 	                     0, remainingNodes, result))
 		return false;
@@ -368,6 +369,42 @@ bool AgesScript::evaluateOperand(const AgesEvent &event, const byte *operand, co
 	if (!node || node->end > event.end || node->end > _bytes.size())
 		return false;
 	const byte *record = _bytes.data() + argument;
+	if (node->opcode == kAvailableChoices && node->end - node->offset == 5) {
+		const uint16 index = READ_LE_UINT16(record + 3);
+		const AgesEvent *menu = nullptr;
+		for (const auto &block : blocks) {
+			for (const auto &candidate : block.events) {
+				if (candidate.offset == event.offset && index < block.events.size() && block.events[index].kind == 7)
+					menu = &block.events[index];
+			}
+		}
+		if (!menu)
+			return false;
+		auto pc = menu->instructions.begin();
+		while (pc != menu->instructions.end() && remainingNodes) {
+			--remainingNodes;
+			uint16 jump = 0;
+			if (pc->opcode == kIf || pc->opcode == kElseIf || pc->opcode == kChoice) {
+				bool eligible;
+				if (!evaluateOperand(*menu, _bytes.data() + pc->offset + 3, flags, sceneFlags, previousScript,
+				                     depth + 1, remainingNodes, eligible))
+					return false;
+				if (pc->opcode == kChoice && eligible) {
+					value = true;
+					return true;
+				}
+				jump = pc->branches[eligible ? 0 : 1];
+			} else if (pc->opcode == kElse || pc->opcode == kEndBlock) {
+				jump = pc->branches[0];
+				if (!jump && pc->opcode == kEndBlock && pc->end == menu->end) {
+					value = false;
+					return true;
+				}
+			}
+			pc = jump ? findInstruction(*menu, jump) : pc + 1;
+		}
+		return false;
+	}
 	if (node->opcode == kPreviousScript && node->end - node->offset == 5) {
 		Common::String name;
 		if (!previousScript || !readLiteral(READ_LE_UINT16(record + 3), name))
@@ -594,9 +631,16 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 			pending.actions.push_back({AgesEntryAction::kCloseDetail, {}});
 			break;
 		case 0x22:
-			if (size != 6 || record[3])
+			if (size != 6 || record[3] > 1)
 				return false;
-			pending.actions.push_back({AgesEntryAction::kBlackPalette, {}, READ_LE_UINT16(record + 4)});
+			pending.actions.push_back({record[3] ? AgesEntryAction::kRestorePalette : AgesEntryAction::kBlackPalette,
+			                           {}, READ_LE_UINT16(record + 4)});
+			break;
+		case 0x1a:
+			if (size != 11 || READ_LE_UINT16(record + 3) != 100 || record[5] != 1 ||
+			    READ_LE_UINT16(record + 6) || record[8] != 1 || READ_LE_UINT16(record + 9))
+				return false;
+			pending.actions.push_back({AgesEntryAction::kOpenWorldMap, {}});
 			break;
 		case 0x2d: {
 			const byte empty[12] = {};

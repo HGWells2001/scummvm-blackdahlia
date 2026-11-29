@@ -2,7 +2,7 @@
 
 Motore sperimentale per **Black Dahlia (1998)**, edizione Windows. Nel menu, **Nuova partita** avvia gli script originali e riproduce i filmati di apertura fino al primo panorama di `C02A`. Un clic sinistro, Esc o Spazio salta il filmato corrente. Usa le frecce orizzontali o trascina con il mouse per esplorare il panorama. Ai bordi, le frecce originali indicano il verso di rotazione. Tieni premuto il tasto sinistro su un bordo per ruotare in continuo. I puntatori sono letti dai file BBM dell'installazione, inclusi palette, trasparenza e punto di aggancio.
 
-L'interprete AGES 2.50 segue gli ingressi di `BD.AEX`, `C01A.AEX` e `C02A.AEX`. Nel primo panorama si può accendere la luce e ispezionare le rune. I sottotitoli, l'inquadratura verticale, le altre interazioni, i dialoghi, gli enigmi e i salvataggi richiedono ancora sviluppo.
+L'interprete AGES 2.50 segue gli ingressi di `BD.AEX`, `C01A.AEX` e `C02A.AEX`. Nel primo panorama si può accendere la luce e ispezionare le rune. Le aree della mappa nei due uffici permettono di passare dal proprio ufficio a quello di Sullivan e tornare, usando la prima mappa animata. I sottotitoli, l'inquadratura verticale, le altre interazioni, i dialoghi, gli enigmi e i salvataggi richiedono ancora sviluppo.
 
 Nel panorama premi **D** o fai clic destro per aprire la vista diagnostica dei dettagli PCX disponibili. Un clic sull'immagine riporta al panorama.
 
@@ -16,6 +16,7 @@ Dal menu scegli **Panorami** per sfogliare i panorami video Smacker e panorami s
 `--boot-param=10` verifica l'accensione e lo spegnimento della luce, la composizione delle immagini e la scoperta delle rune con i dati originali.
 `--boot-param=11` riproduce i trasferimenti di andata e ritorno nell'ufficio con la luce accesa e spenta.
 `--boot-param=12` verifica gli otto punti di ispezione semplici nei due panorami dell'ufficio e le aree di uscita dai dettagli PCX. Durante la partita questi dettagli si aprono cliccando gli oggetti.
+`--boot-param=13` verifica la prima mappa, l'illuminazione animata, i flag di accesso e il trasferimento fra il proprio ufficio e quello di Sullivan.
 Il test apre anche le animazioni del cassetto centrale e dell'archivio e verifica il ritorno attraverso i rispettivi eventi di uscita, l'articolo e i due documenti con quattro pagine.
 Nel cassetto centrale sono disponibili l'articolo e le quattro pagine delle note naziste, con ritorno al cassetto tramite gli eventi AGES. Nell'archivio si possono sfogliare le note Pensky, con attesa e voce introduttiva. Entrambi i documenti mostrano i puntatori originali di uscita e cambio pagina. La raccolta richiede ancora sviluppo.
 

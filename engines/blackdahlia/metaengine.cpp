@@ -141,6 +141,12 @@ private:
 	bool startGame(Common::FSDirectory &data, bool verifyOnly);
 	bool playOpening(Common::FSDirectory &data, AgesPanorama &panorama,
 	                 Common::Array<Audio::SoundHandle> &samples);
+	bool runScriptChain(Common::FSDirectory &data, Common::String scriptName, Common::String entry,
+	                    Common::String previousScript, const Common::Path &section, AgesFlags flags,
+	                    AgesSceneFlags sceneFlags, AgesPanorama &panorama, Common::Array<Audio::SoundHandle> &samples);
+	bool showWorldMap(Common::FSDirectory &data, const Common::String &current, Common::String &selected,
+	                  const Common::Point *testClick = nullptr);
+	bool verifyWorldMap(Common::FSDirectory &data);
 	void updateSceneMusic();
 	bool previewScene(Common::FSDirectory &data, int bootMode, const AgesPanorama *panorama = nullptr);
 	bool previewView(Common::FSDirectory &data, int bootMode, const AgesPanorama *panorama,
@@ -566,8 +572,11 @@ static bool verifyAgesConditions(const AgesScript &scene, const AgesFlags &flags
 						return false;
 					break;
 				case 0x9e4:
-					// The choice-state operand still needs a dialogue host.
-					if (scene.evaluateCondition(event, instruction, flags, value, &sceneFlags))
+					if (!scene.evaluateCondition(event, instruction, flags, value, &sceneFlags) || value)
+						return false;
+					for (const char *name : {"bs101ia", "bs101c1a", "bs101c1b", "bs101ic2", "dw106ib", "bs101id"})
+						sceneFlags[name] = true;
+					if (!scene.evaluateCondition(event, instruction, flags, value, &sceneFlags) || !value)
 						return false;
 					break;
 				case 0xa45:
@@ -1745,11 +1754,272 @@ bool BlackDahliaEngine::verifyOfficeDetails(Common::FSDirectory &data) {
 	return false;
 }
 
+bool BlackDahliaEngine::showWorldMap(Common::FSDirectory &data, const Common::String &current,
+                                    Common::String &selected, const Common::Point *testClick) {
+	// The first map's native table starts at 0x496718 in the detected Windows edition.
+	struct Location { const char *name; int x, y; uint16 flag; };
+	static const Location locations[] = {
+		{"c01a", 180, 204, 20}, {"c02a", 356, 216, 21}, {"c03a", 0, 195, 22},
+		{"c05a", 380, 92, 23}, {"c06a", 178, 66, 24}
+	};
+	const Common::Path folder("BDAHLIA/INTERFAC/WMAP");
+	Image::PCXDecoder image;
+	if (_flags.getValOrDefault(256) || _flags.getValOrDefault(257) ||
+	    !loadSceneImage(data, folder.appendComponent("WMAP1A.PCX"), image) ||
+	    image.getSurface()->w != 600 || image.getSurface()->h != 450)
+		return false;
+	Graphics::ManagedSurface background;
+	background.copyFrom(*image.getSurface());
+	Common::File lightingTable;
+	Common::Array<byte> lightMap;
+	lightMap.resize(32 * 256);
+	Video::SmackerDecoder lighting;
+	if (!lightingTable.open(folder.appendComponent("WMAP1.LTB"), data) || lightingTable.size() != lightMap.size() ||
+	    lightingTable.read(lightMap.data(), lightMap.size()) != lightMap.size() ||
+	    !openSmacker(data, folder.appendComponent("WMAP1.SMK"), lighting) ||
+	    lighting.getWidth() != 300 || lighting.getHeight() != 224)
+		return false;
+	const Graphics::Surface *illumination = nullptr;
+	Graphics::ManagedSurface highlights[ARRAYSIZE(locations)];
+	const auto compose = [](Graphics::ManagedSurface &target, const Graphics::Surface &source, int x, int y) {
+		for (int row = 0; row < source.h && y + row < target.h; ++row) {
+			const auto *pixels = static_cast<const byte *>(source.getBasePtr(0, row));
+			auto *destination = static_cast<byte *>(target.getBasePtr(0, y + row));
+			for (int column = 0; column < source.w && x + column < target.w; ++column) {
+				if (pixels[column] != 255)
+					destination[x + column] = pixels[column];
+			}
+		}
+	};
+	for (uint i = 0; i < ARRAYSIZE(locations); ++i) {
+		Common::File file;
+		Image::IFFDecoder icon;
+		if (!file.open(folder.appendComponent(Common::String(locations[i].name) + ".bbm"), data) ||
+		    !icon.loadStream(file) || !icon.getSurface() || icon.getSurface()->format.bytesPerPixel != 1 ||
+		    icon.getHeader()->masking != 2 || icon.getHeader()->transparentColor != 255)
+			return false;
+		highlights[i].copyFrom(*icon.getSurface());
+		if (i >= 2 && _flags.getValOrDefault(locations[i].flag)) {
+			Common::File alternate;
+			Image::IFFDecoder photo;
+			if (!alternate.open(folder.appendComponent(Common::String(locations[i].name) + "1.bbm"), data) ||
+			    !photo.loadStream(alternate) || !photo.getSurface() || photo.getSurface()->format.bytesPerPixel != 1)
+				return false;
+			const int x = i == 3 ? 378 : locations[i].x;
+			const int y = i == 2 ? 193 : i == 3 ? 91 : 65;
+			compose(background, *photo.getSurface(), x, y);
+		}
+	}
+	const Common::Point origin((kWidth - background.w) / 2, (kHeight - background.h) / 2);
+	const auto hit = [&](const Common::Point &position) {
+		for (int i = ARRAYSIZE(locations) - 1; i >= 0; --i) {
+			const Common::Rect bounds(locations[i].x, locations[i].y,
+			                          locations[i].x + highlights[i].w, locations[i].y + highlights[i].h);
+			if (_flags.getValOrDefault(locations[i].flag) && bounds.contains(position.x - origin.x, position.y - origin.y))
+				return i;
+		}
+		return -1;
+	};
+	ScriptMouse mouse(data);
+	if (!mouse.showDefault())
+		return false;
+	int previous = -2;
+	const auto paint = [&](int hover, bool force) {
+		if (hover == previous && !force)
+			return true;
+		Graphics::ManagedSurface frame;
+		frame.copyFrom(background);
+		if (hover >= 0) {
+			compose(frame, *highlights[hover].surfacePtr(), locations[hover].x, locations[hover].y);
+			mouse.select(9);
+		} else
+			mouse.showDefault();
+		if (illumination) {
+			for (int y = 0; y < frame.h; ++y) {
+				auto *pixels = static_cast<byte *>(frame.getBasePtr(0, y));
+				for (int x = 0; x < frame.w; ++x) {
+					const byte level = y < illumination->h * 2 ?
+					                   *static_cast<const byte *>(illumination->getBasePtr(x / 2, y / 2)) : 31;
+					if (level != 255) {
+						if (level >= 32)
+							return false;
+						pixels[x] = lightMap[level * 256 + pixels[x]];
+					}
+				}
+			}
+		}
+		_system->getPaletteManager()->setPalette(image.getPalette());
+		_system->fillScreen(0);
+		_system->copyRectToScreen(frame.getPixels(), frame.pitch, origin.x, origin.y, frame.w, frame.h);
+		_system->updateScreen();
+		previous = hover;
+		return true;
+	};
+	const auto choose = [&](const Common::Point &position) {
+		const int index = hit(position);
+		if (index < 0)
+			return false;
+		if (!current.equalsIgnoreCase(locations[index].name))
+			selected = Common::String(locations[index].name) + ".aex";
+		return true;
+	};
+	selected.clear();
+	if (testClick) {
+		uint frames = 0;
+		bool changed = false;
+		Graphics::ManagedSurface previousMask;
+		while (!lighting.endOfVideo()) {
+			illumination = lighting.decodeNextFrame();
+			if (!illumination || !paint(hit(*testClick), true))
+				return false;
+			if (!previousMask.empty()) {
+				for (int y = 0; y < illumination->h; ++y)
+					changed |= memcmp(previousMask.getBasePtr(0, y), illumination->getBasePtr(0, y), illumination->w) != 0;
+			}
+			previousMask.copyFrom(*illumination);
+			++frames;
+		}
+		if (frames < 30 || !changed)
+			return false;
+		debug(1, "Black Dahlia: verified %u world map lighting frames through the original LTB", frames);
+		choose(*testClick);
+		return true;
+	}
+	lighting.start();
+	while (!shouldQuit()) {
+		updateSceneMusic();
+		if (lighting.endOfVideo()) {
+			lighting.stop();
+			if (!lighting.rewind())
+				return false;
+			lighting.start();
+		}
+		bool lightDirty = false;
+		if (lighting.needsUpdate()) {
+			illumination = lighting.decodeNextFrame();
+			if (!illumination)
+				return false;
+			lightDirty = true;
+		}
+		if (!paint(hit(_eventMan->getMousePos()), lightDirty))
+			return false;
+		mouse.advance(_system->getMillis());
+		_system->updateScreen();
+		Common::Event event;
+		while (_eventMan->pollEvent(event)) {
+			if ((event.type == Common::EVENT_LBUTTONUP && choose(event.mouse)) ||
+			    (event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE))
+				return true;
+		}
+		_system->delayMillis(10);
+	}
+	return false;
+}
+
+bool BlackDahliaEngine::verifyWorldMap(Common::FSDirectory &data) {
+	AgesFlags saved = _flags;
+	AgesSceneFlags savedScenes = _sceneFlags;
+	_flags.clear();
+	_flags[20] = _flags[21] = _flags[101] = true;
+	_sceneFlags.clear();
+	_sceneFlags["bdintro"] = _sceneFlags["bs101a"] = _sceneFlags["cin100a1"] = _sceneFlags["cin100a2"] = true;
+	const auto check = [&]() {
+		AgesScript sullivanScript;
+		if (!loadAgesScript(data, Common::Path("BDAHLIA/SCRIPT/C01A.AEX"), sullivanScript))
+			return false;
+		bool availability = false;
+		for (const auto &view : sullivanScript.blocks) {
+			if (view.kind != 3 || view.name != "N1")
+				continue;
+			AgesFlags flags = _flags;
+			AgesSceneFlags scenes;
+			AgesEntryResult available, exhausted;
+			if (!sullivanScript.executeViewInit(view, "c02a", flags, scenes, available) || !available.actions.empty())
+				return false;
+			for (const char *name : {"bs101ia", "bs101c1a", "bs101c1b", "bs101ic2", "dw106ib", "bs101id"})
+				scenes[name] = true;
+			if (!sullivanScript.executeViewInit(view, "c02a", flags, scenes, exhausted) || exhausted.actions.size() != 1 ||
+			    exhausted.actions[0].kind != AgesEntryAction::kSetInteraction || exhausted.actions[0].first != 2 ||
+			    exhausted.actions[0].second != 0)
+				return false;
+			availability = true;
+		}
+		if (!availability)
+			return false;
+		AgesScript office;
+		if (!loadAgesScript(data, Common::Path("BDAHLIA/SCRIPT/C02A.AEX"), office))
+			return false;
+		bool handler = false;
+		for (const auto &block : office.blocks) {
+			if (block.name != "C02N1")
+				continue;
+			for (uint i = 0; i < block.events.size(); ++i) {
+				AgesFlags flags = _flags;
+				AgesSceneFlags scenes;
+				AgesEntryResult result;
+				if (office.executeViewEvent(block, i, flags, scenes, result) && result.actions.size() == 3 &&
+				    result.actions[0].kind == AgesEntryAction::kOpenWorldMap &&
+				    result.actions[1].kind == AgesEntryAction::kRestorePalette)
+					handler = true;
+			}
+		}
+		Common::String selected;
+		const Common::Point disabled(100, 300), sullivan(300, 320), ownOffice(500, 350), outside(639, 479);
+		if (!handler || !showWorldMap(data, "c02a", selected, &disabled) || !selected.empty() ||
+		    !showWorldMap(data, "c02a", selected, &outside) || !selected.empty() ||
+		    !showWorldMap(data, "c02a", selected, &ownOffice) || !selected.empty() ||
+		    !showWorldMap(data, "c02a", selected, &sullivan) || !selected.equalsIgnoreCase("c01a.aex"))
+			return false;
+		AgesPanorama target;
+		Common::Array<Audio::SoundHandle> samples;
+		AgesPanorama source{Common::Path("BDAHLIA/SCRIPT/C02A.AEX"), Common::Path("P1A/C02S1.PCX")};
+		for (const auto &view : office.blocks) {
+			if (view.kind == 3 && view.name == "C02N1")
+				source.blockOffset = view.offset;
+		}
+		source.horizontalOffset = 1000 - kWidth / 2;
+		Common::Event event;
+		event.mouse = Common::Point(320, 240);
+		event.type = Common::EVENT_LBUTTONDOWN;
+		_eventMan->pushEvent(event);
+		event.type = Common::EVENT_LBUTTONUP;
+		_eventMan->pushEvent(event);
+		event.mouse = sullivan;
+		_eventMan->pushEvent(event);
+		Common::Array<AgesPanorama> history;
+		const bool transferred = previewView(data, 0, &source, history, target);
+		for (auto &sample : samples)
+			_mixer->stopHandle(sample);
+		if (!transferred || !target.script.baseName().equalsIgnoreCase("c01a.aex") ||
+		    !target.media.baseName().equalsIgnoreCase("c01s1.smk") || target.horizontalOffset != 1300 - kWidth / 2)
+			return false;
+		if (!previewScene(data, 1, &target))
+			return false;
+		const auto *view = findView(sullivanScript, &target, target.media);
+		ViewInteractionState state;
+		bool display = true;
+		if (!view || !enterOfficeView(data, Common::Path("P1A"), sullivanScript, *view, state, display) ||
+		    !showWorldMap(data, "c01a", selected, &ownOffice) || !selected.equalsIgnoreCase("c02a.aex") ||
+		    !runScriptChain(data, selected, {}, "c01a", Common::Path("P1A"), _flags, _sceneFlags, target, samples) ||
+		    !target.script.baseName().equalsIgnoreCase("c02a.aex") || !target.media.baseName().equalsIgnoreCase("c02s1.pcx"))
+			return false;
+		for (auto &sample : samples)
+			_mixer->stopHandle(sample);
+		debug(1, "Black Dahlia: verified first world map, disabled destinations and C02A/C01A round trip");
+		return true;
+	};
+	const bool ok = check();
+	_flags = Common::move(saved);
+	_sceneFlags = Common::move(savedScenes);
+	_sceneMusic.close();
+	_sceneMusicPath = Common::Path();
+	return ok;
+}
+
 bool BlackDahliaEngine::playOpening(Common::FSDirectory &data, AgesPanorama &panorama,
                                     Common::Array<Audio::SoundHandle> &samples) {
 	const Common::Path scripts("BDAHLIA/SCRIPT");
 	const Common::Path section("P1A");
-	const auto discs = listDiscSections(data);
 	AgesFlags flags;
 	AgesSceneFlags sceneFlags;
 	AgesScript boot;
@@ -1758,7 +2028,14 @@ bool BlackDahliaEngine::playOpening(Common::FSDirectory &data, AgesPanorama &pan
 	    !boot.executeStartup(flags, scriptName, entry))
 		return false;
 
-	Common::String previousScript = "bd";
+	return runScriptChain(data, scriptName, entry, "bd", section, flags, sceneFlags, panorama, samples);
+}
+
+bool BlackDahliaEngine::runScriptChain(Common::FSDirectory &data, Common::String scriptName, Common::String entry,
+                                      Common::String previousScript, const Common::Path &section, AgesFlags flags,
+                                      AgesSceneFlags sceneFlags, AgesPanorama &panorama, Common::Array<Audio::SoundHandle> &samples) {
+	const Common::Path scripts("BDAHLIA/SCRIPT");
+	const auto discs = listDiscSections(data);
 	int horizontalOffset = 0;
 	for (uint transfers = 0; transfers < 32 && !shouldQuit(); ++transfers) {
 		if (!isLocalName(scriptName, ".aex"))
@@ -1838,6 +2115,9 @@ bool BlackDahliaEngine::playOpening(Common::FSDirectory &data, AgesPanorama &pan
 			case AgesEntryAction::kSetInitDisplay:
 				panorama.initDisplay = action.first != 0;
 				break;
+			case AgesEntryAction::kSetInteraction:
+				// The destination view applies its INIT again when it opens.
+				break;
 			default:
 				return false;
 			}
@@ -1852,7 +2132,7 @@ bool BlackDahliaEngine::playOpening(Common::FSDirectory &data, AgesPanorama &pan
 			panorama.horizontalOffset = horizontalOffset;
 			_flags = Common::move(flags);
 			_sceneFlags = Common::move(sceneFlags);
-			debug(1, "Black Dahlia: opening entered %s/%s", scriptName.c_str(), result.view->name.c_str());
+			debug(1, "Black Dahlia: script chain entered %s/%s", scriptName.c_str(), result.view->name.c_str());
 			return true;
 		}
 		previousScript = scriptName.substr(0, scriptName.size() - 4);
@@ -1971,13 +2251,19 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 			adjusted[i] = palette[i] * interaction.brightness / 100;
 		_system->getPaletteManager()->setPalette(adjusted, 0, entries);
 	};
+	const auto restorePalette = [&]() {
+		applyPalette(stillImage ? image.getPalette().data() : decoder.getPalette(),
+		             stillImage ? image.getPalette().size() : 256);
+	};
 	const AgesBlock *interactiveView = nullptr;
 	Common::Array<PanoramaHotspot> clickRegions;
 	bool initDisplay = !panorama || panorama->initDisplay;
-	if (stillImage && !singlePass && scriptPath.baseName().equalsIgnoreCase("C02A.AEX")) {
+	if (!singlePass && (scriptPath.baseName().equalsIgnoreCase("C02A.AEX") || scriptPath.baseName().equalsIgnoreCase("C01A.AEX"))) {
 		const auto *view = findView(sceneScript, panorama, media);
-		if (view && (view->name.equalsIgnoreCase("C02N1") || view->name.equalsIgnoreCase("N2"))) {
-			interaction.panorama.copyFrom(*image.getSurface());
+		if (view && (view->name.equalsIgnoreCase("C02N1") || view->name.equalsIgnoreCase("N2") ||
+		             (scriptPath.baseName().equalsIgnoreCase("C01A.AEX") && view->name.equalsIgnoreCase("N1")))) {
+			if (stillImage)
+				interaction.panorama.copyFrom(*image.getSurface());
 			if (!enterOfficeView(data, section, sceneScript, *view, interaction, initDisplay))
 				return false;
 			interactiveView = view;
@@ -1999,6 +2285,11 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 					if (detail && (isLocalName(detail->media, ".pcx") || isLocalName(detail->media, ".ssk")))
 						interaction.enabled[index] = true;
 				}
+				if (!plan.view && plan.script.empty() && plan.actions.size() == 3 &&
+				    plan.actions[0].kind == AgesEntryAction::kOpenWorldMap &&
+				    plan.actions[1].kind == AgesEntryAction::kRestorePalette &&
+				    plan.actions[2].kind == AgesEntryAction::kRefreshView)
+					interaction.enabled[index] = true;
 			}
 		}
 	}
@@ -2007,7 +2298,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	if (stillImage) {
 		frame = interactiveView ? interaction.panorama.surfacePtr() : image.getSurface();
 		if (initDisplay) {
-			applyPalette(image.getPalette().data(), image.getPalette().size());
+			restorePalette();
 			presentPanorama(*frame, offset);
 			frameCount = 1;
 		}
@@ -2021,7 +2312,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	while (!done && !shouldQuit()) {
 		updateSceneMusic();
 		if (stillImage && frameCount == 0) {
-			applyPalette(image.getPalette().data(), image.getPalette().size());
+			restorePalette();
 			presentPanorama(*frame, offset);
 			frameCount = 1;
 		}
@@ -2067,9 +2358,34 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 					if (interactiveView) {
 						const int index = hotspotDestination(clickRegions, event.mouse, _projection, offset, false,
 						                                     &interaction.enabled);
+						AgesFlags mapFlags = _flags;
+						AgesSceneFlags mapScenes = _sceneFlags;
+						AgesEntryResult mapPlan;
+						if (index >= 0 && sceneScript.executeViewEvent(*interactiveView, index, mapFlags, mapScenes, mapPlan) &&
+						    mapPlan.actions.size() == 3 && mapPlan.actions[0].kind == AgesEntryAction::kOpenWorldMap) {
+							Common::String selected;
+							Common::String current = scriptPath.baseName();
+							current = current.substr(0, current.size() - 4);
+							if (!stillImage)
+								decoder.pauseVideo(true);
+							if (showWorldMap(data, current, selected) && !selected.empty()) {
+								Common::Array<Audio::SoundHandle> samples;
+								if (runScriptChain(data, selected, {}, current, section, _flags, _sceneFlags, next, samples)) {
+									_mixer->stopHandle(interaction.sound);
+									return true;
+								}
+							}
+							if (!stillImage)
+								decoder.pauseVideo(false);
+							restorePalette();
+							redrawRegions = true;
+							priorTick = _system->getMillis();
+							mouse.resetPress(_eventMan->getMousePos());
+							continue;
+						}
 						if (index >= 0 && applyViewEvent(data, section, sceneScript, *interactiveView, index, interaction)) {
 							frame = interaction.panorama.surfacePtr();
-							applyPalette(image.getPalette().data(), image.getPalette().size());
+							restorePalette();
 							redrawRegions = true;
 							linkLabels.clear();
 							linkRegions.clear();
@@ -2080,7 +2396,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 							continue;
 						}
 						if (index >= 0 && !shouldQuit()) {
-							applyPalette(image.getPalette().data(), image.getPalette().size());
+							restorePalette();
 							redrawRegions = true;
 						}
 					}
@@ -2142,7 +2458,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 				break;
 			mouse.resetPress(_eventMan->getMousePos());
 			if (stillImage)
-				applyPalette(image.getPalette().data(), image.getPalette().size());
+				restorePalette();
 			else
 				applyPalette(decoder.getPalette(), 256);
 			_system->fillScreen(0);
@@ -2345,6 +2661,9 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 12) {
 		if (!verifyOfficeDetails(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare i dettagli dell'ufficio.");
+	} else if (bootMode == 13) {
+		if (!verifyWorldMap(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare la prima mappa.");
 	} else {
 		while (!shouldQuit()) {
 			const int choice = runMainMenu(data);
