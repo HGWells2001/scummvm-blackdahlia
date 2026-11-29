@@ -680,7 +680,8 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 		}
 		case kMovieRecord: {
 			Common::String media;
-			if (size != 16 || record[9] > 1 || record[10] || record[11] || !readMedia(READ_LE_UINT16(record + 5), media))
+			if (size != 16 || record[9] > 1 || record[10] > 1 || record[11] > 1 ||
+			    !readMedia(READ_LE_UINT16(record + 5), media))
 				return false;
 			const uint16 y = READ_LE_UINT16(record + 12);
 			const uint16 x = READ_LE_UINT16(record + 14);
@@ -757,12 +758,19 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 			pending.actions.push_back({record[3] ? AgesEntryAction::kRestorePalette : AgesEntryAction::kBlackPalette,
 			                           {}, READ_LE_UINT16(record + 4)});
 			break;
-		case 0x1a:
-			if (size != 11 || READ_LE_UINT16(record + 3) != 100 || record[5] != 1 ||
-			    READ_LE_UINT16(record + 6) || record[8] != 1 || READ_LE_UINT16(record + 9))
+		case 0x1a: {
+			if (size != 11 || record[5] != 1 || record[8] != 1 || READ_LE_UINT16(record + 9))
 				return false;
-			pending.actions.push_back({AgesEntryAction::kOpenWorldMap, {}});
+			const uint16 command = READ_LE_UINT16(record + 3);
+			const uint16 argument = READ_LE_UINT16(record + 6);
+			if (command == 100 && !argument)
+				pending.actions.push_back({AgesEntryAction::kOpenWorldMap, {}});
+			else if (command == 0 && argument > 0 && argument <= 0x7fff)
+				pending.actions.push_back({AgesEntryAction::kShowTaskList, {}, argument});
+			else
+				return false;
 			break;
+		}
 		case 0x2d: {
 			const byte empty[12] = {};
 			if (size != 15 || memcmp(record + 3, empty, sizeof(empty)) != 0)

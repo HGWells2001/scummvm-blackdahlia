@@ -1,11 +1,11 @@
 # Sviluppo rimanente
 
-- [ ] Completare il runtime AGES per gli altri contesti di chiamata, gli eventi e i comandi ancora privi di semantica. Sono verificati l'apertura, gli ingressi nei primi luoghi della mappa fino a C06A, le camminate da N2 e i dialoghi di N1 e N3. Proseguire dal rientro in C01A, dalla lista delle attività e dal passaggio C02A → CD1B → C09B.
+- [ ] Completare il runtime AGES per gli altri contesti di chiamata, gli eventi e i comandi ancora privi di semantica. Sono verificati l'apertura, gli ingressi nei primi luoghi della mappa fino a C06A, le camminate da N2 e i dialoghi di N1 e N3. Proseguire dai prerequisiti del rientro in C02A e dal passaggio C02A → CD1B → C09B.
 - [ ] Completare la presentazione dell'apertura. Applicare la componente verticale di `NEXTNODE` e i sottotitoli, confrontare palette, audio e orientamento con l'originale e implementare il ramo `desk_note`. Estendere gli ingressi e i trasferimenti AGES oltre i due panorami dell'ufficio, completare l'ispezione dei dettagli e gli eventi al ritorno in `C01A/N1`.
 - [ ] Ricostruire le condizioni e la progressione di tutti i capitoli, inclusi i percorsi alternativi, i blocchi e il finale.
 - [ ] Confrontare orientamento di ingresso, proiezione, camera, input, puntatori, aree interattive e transizioni con l'originale.
 - [ ] Implementare inventario, ispezione, raccolta, uso degli oggetti e tutte le interazioni.
-- [ ] Completare le interazioni all'interno dei cassetti animati oltre l'articolo e le note naziste. Supportare la raccolta dei documenti, la ripresa generale dei gestori chiamanti e il telefono.
+- [ ] Completare le interazioni all'interno dei cassetti animati oltre l'articolo e le note naziste. Il cassetto della pistola usa il pacchetto P0 e il flag 100. Verificare l'intera sequenza dalla selezione alla chiusura del secondo dettaglio. Supportare l'inventario, la raccolta dei documenti, la ripresa generale dei gestori chiamanti e il telefono.
 - [ ] Estendere i puntatori AGES dai documenti agli altri dettagli e ai panorami. Le note naziste e Pensky hanno puntatori di uscita e navigazione, inclusa l'animazione; la raccolta resta da implementare.
 - [ ] Estendere la gestione dei dialoghi AGES. Il panorama supporta le chiamate a sottomenu e dettagli, il ramo C05A che sblocca C06A, i due argomenti e il filmato alternativo di N1 e il dialogo esauribile di N3. Restano da verificare le altre risposte, le chiamate da altri contesti e la resa originale delle scelte e dei sottotitoli.
 - [ ] Applicare NOTEBOOK negli altri contesti AGES e includere le note nei salvataggi. La prova 12 verifica la scelta del fascicolo nel gestore di Sullivan, la registrazione dell'invito e il controllo originale contro i duplicati.

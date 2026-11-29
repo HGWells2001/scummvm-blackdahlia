@@ -19,6 +19,7 @@
 #include "common/fs.h"
 #include "common/hashmap.h"
 #include "common/ptr.h"
+#include "common/substream.h"
 #include "common/system.h"
 #include "common/textconsole.h"
 #include "engines/advancedDetector.h"
@@ -149,6 +150,7 @@ private:
 	bool verifyWorldMap(Common::FSDirectory &data);
 	bool verifyC06Walks(Common::FSDirectory &data);
 	bool verifyC06Dialogue(Common::FSDirectory &data);
+	bool verifyTaskList(Common::FSDirectory &data);
 	void updateSceneMusic();
 	bool previewScene(Common::FSDirectory &data, int bootMode, const AgesPanorama *panorama = nullptr);
 	bool previewView(Common::FSDirectory &data, int bootMode, const AgesPanorama *panorama,
@@ -163,6 +165,7 @@ private:
 	                       const AgesBlock &document, bool verifyOnly, uint depth = 0);
 	bool showScriptDetail(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
 	                      const AgesBlock &detail, const Common::Point *testClick, uint depth = 0, int testEvent = -1);
+	bool showTaskList(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags, uint16 flag);
 	bool enterOfficeView(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
 	                     const AgesBlock &view, ViewInteractionState &state, bool &initDisplay);
 	bool walkScriptView(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
@@ -498,11 +501,9 @@ bool BlackDahliaEngine::playSceneMovie(Common::FSDirectory &data, const Common::
 	return displayed || !completed;
 }
 
-static bool loadSceneImage(Common::FSDirectory &data, const Common::Path &path, Image::PCXDecoder &decoder, bool panorama = false) {
-	Common::File file;
+static bool loadSceneImage(Common::SeekableReadStream &file, Image::PCXDecoder &decoder, bool panorama = false) {
 	byte header[128];
-	if (!file.open(path, data) ||
-	    file.size() < 128 + 769 || file.read(header, sizeof(header)) != sizeof(header))
+	if (file.size() < 128 + 769 || file.read(header, sizeof(header)) != sizeof(header))
 		return false;
 
 	const int width = READ_LE_UINT16(header + 8) - READ_LE_UINT16(header + 4) + 1;
@@ -515,8 +516,49 @@ static bool loadSceneImage(Common::FSDirectory &data, const Common::Path &path, 
 	    rowWidth < width || rowWidth > maxWidth || !file.seek(-769, SEEK_END) || file.readByte() != 0x0c ||
 	    !file.seek(0) || !decoder.loadStream(file))
 		return false;
-	debug(1, "Black Dahlia: loaded %s %s (%d x %d)", panorama ? "panorama" : "detail", path.baseName().c_str(), width, height);
 	return true;
+}
+
+static bool loadSceneImage(Common::FSDirectory &data, const Common::Path &path, Image::PCXDecoder &decoder, bool panorama = false) {
+	Common::File file;
+	if (!file.open(path, data) || !loadSceneImage(file, decoder, panorama))
+		return false;
+	const auto *surface = decoder.getSurface();
+	debug(1, "Black Dahlia: loaded %s %s (%d x %d)", panorama ? "panorama" : "detail", path.baseName().c_str(), surface->w, surface->h);
+	return true;
+}
+
+static Common::SeekableReadStream *openPuzzleMember(Common::FSDirectory &data, const Common::Path &path,
+                                                   const Common::String &member) {
+	Common::ScopedPtr<Common::SeekableReadStream> stream(data.createReadStreamForMember(path));
+	if (!stream || stream->size() < 10 || stream->size() > 0xffffffff)
+		return nullptr;
+	const uint count = stream->readUint16LE();
+	const uint32 directory = stream->readUint32LE();
+	const uint32 size = stream->size();
+	if (!count || directory < 10 || directory > size || size - directory != count * 20 || !stream->seek(directory))
+		return nullptr;
+
+	uint32 previous = 9;
+	uint32 start = 0;
+	uint32 end = directory;
+	for (uint i = 0; i < count; ++i) {
+		const uint32 offset = stream->readUint32LE();
+		char name[9] = {};
+		char extension[5] = {};
+		if (offset <= previous || offset >= directory ||
+		    stream->read(name, 8) != 8 || stream->read(extension, 4) != 4 || !stream->skip(4))
+			return nullptr;
+		if (previous == start)
+			end = offset;
+		if ((Common::String(name) + "." + extension).equalsIgnoreCase(member)) {
+			if (start)
+				return nullptr;
+			start = offset;
+		}
+		previous = offset;
+	}
+	return start ? new Common::SeekableSubReadStream(stream.release(), start, end, DisposeAfterUse::YES) : nullptr;
 }
 
 void BlackDahliaEngine::showSceneDetails(Common::FSDirectory &data, const Common::Array<Common::Path> &details) {
@@ -1129,10 +1171,110 @@ void BlackDahliaEngine::updateSceneMusic() {
 		_sceneMusic.decodeNextFrame();
 }
 
+bool BlackDahliaEngine::showTaskList(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags, uint16 flag) {
+	const auto package = section.join(Common::Path("PUZZLE/P0/PUZZLE.PL"));
+	Common::ScopedPtr<Common::SeekableReadStream> drawer(openPuzzleMember(data, package, "C02Z11B.PCX"));
+	Common::ScopedPtr<Common::SeekableReadStream> paper(openPuzzleMember(data, package, "C02Z11A.PCX"));
+	Common::ScopedPtr<Common::SeekableReadStream> overlay(openPuzzleMember(data, package, "C02Z11C.BBM"));
+	Image::PCXDecoder background, closeup;
+	Image::IFFDecoder sheet;
+	if (!drawer || !paper || !overlay || !loadSceneImage(*drawer, background) || !loadSceneImage(*paper, closeup) ||
+	    !sheet.loadStream(*overlay) || !sheet.getSurface() || sheet.getSurface()->format.bytesPerPixel != 1 ||
+	    sheet.getHeader()->masking != 2 || sheet.getHeader()->transparentColor != 255) {
+		warning("Black Dahlia: could not decode the task list in %s", package.toString().c_str());
+		return false;
+	}
+	const auto *base = background.getSurface();
+	const Common::Point origin((kWidth - base->w) / 2, (kHeight - base->h) / 2);
+	const Common::Rect note(211, 55, 315, 158);
+	const Common::Rect take(246, 174, 410, 240);
+	const bool alreadyTaken = flags.getValOrDefault(flag);
+	ScriptMouse mouse(data);
+	if (!mouse.showDefault())
+		return false;
+	bool reading = false;
+	bool dragging = false;
+	bool moved = false;
+	Common::Point press;
+	int slide = 0;
+	Graphics::ManagedSurface frame(kWidth, kHeight, Graphics::PixelFormat::createFormatCLUT8());
+	const auto draw = [&] {
+		const Image::PCXDecoder &decoder = reading ? closeup : background;
+		const auto *image = decoder.getSurface();
+		const Common::Point center((kWidth - image->w) / 2, (kHeight - image->h) / 2);
+		_system->getPaletteManager()->setPalette(decoder.getPalette());
+		frame.clear(0);
+		frame.blitFrom(*image, center);
+		if (dragging && moved)
+			frame.transBlitFrom(*sheet.getSurface(), Common::Point(origin.x + 129 + slide * 45 / 48, origin.y + 36 + slide), 255);
+		_system->copyRectToScreen(frame.getPixels(), frame.pitch, 0, 0, frame.w, frame.h);
+		_system->updateScreen();
+	};
+	draw();
+	while (!shouldQuit()) {
+		updateSceneMusic();
+		Common::Event event;
+		while (_eventMan->pollEvent(event)) {
+			const Common::Point local(event.mouse.x - origin.x, event.mouse.y - origin.y);
+			const bool cancel = event.type == Common::EVENT_RBUTTONUP ||
+			                    (event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE);
+			if (cancel || (reading && event.type == Common::EVENT_LBUTTONUP)) {
+				if (!reading)
+					return true;
+				reading = false;
+				draw();
+			} else if (event.type == Common::EVENT_LBUTTONDOWN && !reading && note.contains(local)) {
+				press = local;
+				dragging = true;
+				moved = false;
+			} else if (event.type == Common::EVENT_MOUSEMOVE) {
+				if (dragging) {
+					moved |= local != press;
+					slide = CLIP(48 + local.y - press.y, 0, 48);
+					draw();
+				}
+				mouse.select(reading ? 11 : note.contains(local) || (!alreadyTaken && take.contains(local)) ? 9 : 11);
+			} else if (event.type == Common::EVENT_LBUTTONUP) {
+				if (dragging) {
+					reading = !moved;
+					dragging = false;
+					draw();
+				} else if (!alreadyTaken && take.contains(local)) {
+					flags[flag] = true;
+					return true;
+				} else if (!note.contains(local)) {
+					return true;
+				}
+			}
+		}
+		mouse.advance(_system->getMillis());
+		_system->delayMillis(10);
+	}
+	return false;
+}
+
 bool BlackDahliaEngine::showScriptDetail(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
                                         const AgesBlock &detail, const Common::Point *testClick, uint depth, int testEvent) {
 	if (depth >= 16)
 		return false;
+	if (detail.kind == 0 && detail.name.equalsIgnoreCase("gun_drawer")) {
+		AgesFlags flags = _flags;
+		AgesSceneFlags scenes = _sceneFlags;
+		AgesEntryResult result;
+		for (uint i = 0; i < detail.events.size(); ++i) {
+			if (detail.events[i].kind != 8)
+				continue;
+			using Action = AgesEntryAction;
+			if (!script.executeViewEvent(detail, i, flags, scenes, result) || result.view || !result.script.empty() ||
+			    result.actions.size() != 2 || result.actions[0].kind != Action::kShowTaskList ||
+			    result.actions[1].kind != Action::kCloseDetail || !showTaskList(data, section, flags, result.actions[0].first))
+				return false;
+			_flags = Common::move(flags);
+			_sceneFlags = Common::move(scenes);
+			return true;
+		}
+		return false;
+	}
 	if (detail.kind == 2 || (detail.kind == 0 && detail.name.equalsIgnoreCase("police_report")))
 		return showPagedDocument(data, section, script, detail, testClick != nullptr, depth);
 	const bool still = isLocalName(detail.media, ".pcx");
@@ -1450,9 +1592,10 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 		return true;
 	};
 	bool closed = false;
-	if (document.kind == 0) {
+	if (document.kind == 0 || document.name.equalsIgnoreCase("todo_list_drawer")) {
 		AgesEntryResult background;
-		background.actions.push_back({AgesEntryAction::kRestoreDetail, document.media});
+		background.actions.push_back({AgesEntryAction::kRestoreDetail,
+		                              document.kind == 0 ? document.media : Common::String("C02Z11D.PCX")});
 		if (!apply(background, closed))
 			return false;
 	}
@@ -1605,6 +1748,13 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 	return true;
 }
 
+static bool isGunDrawerCall(const AgesScript &script, const AgesCall &call) {
+	if (call.kind != AgesCall::kDetail)
+		return false;
+	const auto *detail = script.findDetail(call.target);
+	return detail && (detail->name.equalsIgnoreCase("gun_drawer") || detail->name.equalsIgnoreCase("todo_list_drawer"));
+}
+
 bool BlackDahliaEngine::runViewDialogue(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
                                        const AgesBlock &view, uint index, ViewInteractionState &state,
                                        const Common::Array<uint16> &testChoices) {
@@ -1613,8 +1763,8 @@ bool BlackDahliaEngine::runViewDialogue(Common::FSDirectory &data, const Common:
 	AgesEntryResult result;
 	AgesCall menu;
 	if (!state.enabled.getValOrDefault(index, false) ||
-	    !script.executeViewEvent(view, index, flags, scenes, result, &menu) || menu.kind != AgesCall::kMenu ||
-	    !result.actions.empty() || result.view || !result.script.empty())
+	    !script.executeViewEvent(view, index, flags, scenes, result, &menu) ||
+	    (menu.kind != AgesCall::kMenu && !isGunDrawerCall(script, menu)) || result.view || !result.script.empty())
 		return false;
 
 	auto enabled = state.enabled;
@@ -1633,6 +1783,19 @@ bool BlackDahliaEngine::runViewDialogue(Common::FSDirectory &data, const Common:
 				const auto path = resolveDiscFile(data, section, listDiscSections(data), action.media, true);
 				if (path.empty() || !playSceneMovie(data, path))
 					return false;
+				break;
+			}
+			case AgesEntryAction::kDrawOverlay: {
+				Image::PCXDecoder image;
+				if (action.first || action.second || !isLocalName(action.media, ".pcx") ||
+				    !loadSceneImage(data, section.appendComponent(action.media), image))
+					return false;
+				const auto *surface = image.getSurface();
+				_system->getPaletteManager()->setPalette(image.getPalette());
+				_system->fillScreen(0);
+				_system->copyRectToScreen(surface->getPixels(), surface->pitch, (kWidth - surface->w) / 2,
+				                          (kHeight - surface->h) / 2, surface->w, surface->h);
+				_system->updateScreen();
 				break;
 			}
 			case AgesEntryAction::kBlackPalette: {
@@ -1680,7 +1843,7 @@ bool BlackDahliaEngine::runViewDialogue(Common::FSDirectory &data, const Common:
 	stack.push_back({menu, false});
 	uint testIndex = 0;
 	const uint originalNotes = _notebook.size();
-	bool ok = true;
+	bool ok = apply(result);
 	for (uint steps = 0; ok && !stack.empty() && steps < 128 && !shouldQuit(); ++steps) {
 		AgesCall next;
 		const auto frame = stack.back();
@@ -1730,6 +1893,8 @@ bool BlackDahliaEngine::supportsViewHotspot(const AgesScript &script, const Ages
 		return false;
 	if (call.kind == AgesCall::kMenu)
 		return plan.actions.empty();
+	if (isGunDrawerCall(script, call))
+		return true;
 	if (call.kind == AgesCall::kDetail) {
 		// The detail handler still uses the flattened event plan.
 		flags = _flags;
@@ -2602,6 +2767,67 @@ bool BlackDahliaEngine::verifyC06Dialogue(Common::FSDirectory &data) {
 	return true;
 }
 
+bool BlackDahliaEngine::verifyTaskList(Common::FSDirectory &data) {
+	const auto fail = [](const char *step) {
+		warning("Black Dahlia: task list regression failed at %s", step);
+		return false;
+	};
+	AgesScript script;
+	const Common::Path section("P1A");
+	if (!loadAgesScript(data, Common::Path("BDAHLIA/SCRIPT/C02A.AEX"), script))
+		return fail("script load");
+	const auto *detail = script.findDetail(0x221a);
+	const auto view = Common::find_if(script.blocks.begin(), script.blocks.end(), [](const AgesBlock &block) {
+		return block.offset == 0x1bc3;
+	});
+	if (!detail || view == script.blocks.end())
+		return fail("drawer and panorama lookup");
+	const auto input = [&](Common::EventType type, const Common::Point &at) {
+		Common::Event event;
+		event.type = type;
+		event.mouse = at;
+		_eventMan->pushEvent(event);
+	};
+	const Common::Point note(270, 190), gun(310, 290);
+	const uint drawer = 2;
+	ViewInteractionState state;
+	bool display = true;
+	if (!enterOfficeView(data, section, script, *view, state, display) || !supportsViewHotspot(script, *view, drawer))
+		return fail("hotspot discovery");
+	state.enabled[drawer] = true;
+	input(Common::EVENT_RBUTTONUP, note);
+	if (!runViewDialogue(data, section, script, *view, drawer, state) || _flags.getValOrDefault(100))
+		return fail("panorama call and cancellation");
+	AgesFlags flags = _flags;
+	AgesSceneFlags scenes = _sceneFlags;
+	AgesEntryResult plan;
+	AgesCall initial, next;
+	if (!script.executeViewEvent(*view, drawer, flags, scenes, plan, &initial) ||
+	    initial.kind != AgesCall::kDetail || initial.target != 0x221a || !plan.actions.empty())
+		return fail("initial call");
+	input(Common::EVENT_LBUTTONDOWN, note);
+	input(Common::EVENT_LBUTTONUP, note);
+	input(Common::EVENT_RBUTTONUP, note);
+	input(Common::EVENT_LBUTTONDOWN, gun);
+	input(Common::EVENT_LBUTTONUP, gun);
+	if (_flags.getValOrDefault(100) || !showScriptDetail(data, section, script, *detail, nullptr) ||
+	    !_flags.getValOrDefault(100))
+		return fail("drawer selection");
+	flags = _flags;
+	using Action = AgesEntryAction;
+	if (!script.resumeCall(*view, initial, flags, scenes, plan, &next) || next.kind != AgesCall::kDetail ||
+	    next.target != 0x224d || plan.actions.size() != 3 || plan.actions[0].kind != Action::kSetSubtitle ||
+	    plan.actions[1].kind != Action::kPlayMovie || !plan.actions[1].media.equalsIgnoreCase("JP102B.TSH") ||
+	    plan.actions[2].kind != Action::kDrawOverlay || !plan.actions[2].media.equalsIgnoreCase("C02Z11D.PCX") ||
+	    !supportsViewHotspot(script, *view, drawer))
+		return fail("post-selection continuation");
+	input(Common::EVENT_RBUTTONUP, note);
+	if (!showScriptDetail(data, section, script, *detail, nullptr) || !_flags.getValOrDefault(100))
+		return fail("drawer revisit");
+	debug(1, "Black Dahlia: verified the P0 task list and its AGES flag");
+	return true;
+}
+
 bool BlackDahliaEngine::playOpening(Common::FSDirectory &data, AgesPanorama &panorama,
                                     Common::Array<Audio::SoundHandle> &samples) {
 	const Common::Path scripts("BDAHLIA/SCRIPT");
@@ -2998,7 +3224,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 						}
 						AgesCall call;
 						if (index >= 0 && sceneScript.executeViewEvent(*interactiveView, index, mapFlags, mapScenes, mapPlan, &call) &&
-						    call.kind == AgesCall::kMenu && mapPlan.actions.empty()) {
+						    ((call.kind == AgesCall::kMenu && mapPlan.actions.empty()) || isGunDrawerCall(sceneScript, call))) {
 							if (!stillImage)
 								decoder.pauseVideo(true);
 							if (!runViewDialogue(data, section, sceneScript, *interactiveView, index, interaction) && !shouldQuit()) {
@@ -3309,6 +3535,9 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 15) {
 		if (!verifyC06Dialogue(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare i dialoghi di C06A.");
+	} else if (bootMode == 16) {
+		if (!verifyTaskList(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare la lista delle attivita.");
 	} else {
 		while (!shouldQuit()) {
 			const int choice = runMainMenu(data);
