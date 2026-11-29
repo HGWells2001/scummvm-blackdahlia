@@ -538,7 +538,9 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 				if ((block.kind != kDetailBlock && block.kind != kNamedBlock) || !media.hasSuffixIgnoreCase(".pcx") || x || y)
 					return false;
 				pending.actions.push_back({AgesEntryAction::kRestoreDetail, Common::move(media)});
-			} else if (media.hasSuffixIgnoreCase(".bbm") || media.hasSuffixIgnoreCase(".pcx"))
+			} else if (media.hasSuffixIgnoreCase(".wav") && !x && !y)
+				pending.actions.push_back({AgesEntryAction::kPlaySpeech, Common::move(media)});
+			else if (media.hasSuffixIgnoreCase(".bbm") || media.hasSuffixIgnoreCase(".pcx"))
 				pending.actions.push_back({AgesEntryAction::kDrawOverlay, Common::move(media), x, y});
 			else if (!x && !y)
 				pending.actions.push_back({AgesEntryAction::kPlayMovie, Common::move(media)});
@@ -557,6 +559,11 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 			if (size != 7 || READ_LE_UINT16(record + 3) >= block.events.size())
 				return false;
 			pending.actions.push_back({AgesEntryAction::kSetEventCursor, {}, READ_LE_UINT16(record + 3), READ_LE_UINT16(record + 5)});
+			break;
+		case 0x30:
+			if (size != 5 || READ_LE_INT16(record + 3) < 0)
+				return false;
+			pending.actions.push_back({AgesEntryAction::kWait, {}, READ_LE_UINT16(record + 3)});
 			break;
 		case 0x25: {
 			Common::String media;

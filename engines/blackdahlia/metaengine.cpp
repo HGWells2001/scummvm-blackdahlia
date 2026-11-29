@@ -1194,10 +1194,11 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 	AgesEntryResult init;
 	if (!script.executeViewInit(document, {}, flags, scenes, init) || init.view || !init.script.empty())
 		return false;
-	for (const auto &event : document.events) {
-		if (event.kind == 8)
-			return false;
-	}
+	struct DocumentAudio {
+		Audio::Mixer *mixer;
+		Audio::SoundHandle handle;
+		~DocumentAudio() { mixer->stopHandle(handle); }
+	} speech{_mixer, {}};
 	Graphics::ManagedSurface page;
 	Common::HashMap<uint, bool> enabled;
 	Common::Point origin;
@@ -1223,6 +1224,29 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 					return false;
 				Audio::SoundHandle handle;
 				_mixer->playStream(Audio::Mixer::kSFXSoundType, &handle, sound);
+				break;
+			}
+			case AgesEntryAction::kPlaySpeech: {
+				if (!isLocalName(action.media, ".wav"))
+					return false;
+				auto *stream = data.createReadStreamForMember(section.appendComponent(action.media));
+				auto *sound = stream ? Audio::makeWAVStream(stream, DisposeAfterUse::YES) : nullptr;
+				if (!sound)
+					return false;
+				_mixer->stopHandle(speech.handle);
+				_mixer->playStream(Audio::Mixer::kSpeechSoundType, &speech.handle, sound);
+				break;
+			}
+			case AgesEntryAction::kWait: {
+				const uint32 start = _system->getMillis();
+				while (_system->getMillis() - start < uint32(action.first) * 100 && !shouldQuit()) {
+					updateSceneMusic();
+					Common::Event ignored;
+					while (_eventMan->pollEvent(ignored)) {}
+					_system->delayMillis(5);
+				}
+				if (shouldQuit())
+					return false;
 				break;
 			}
 			case AgesEntryAction::kCloseDetail:
@@ -1262,22 +1286,39 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 		scenes = Common::move(pendingScenes);
 		return true;
 	};
+	uint left = 0;
+	uint right = 0;
+	const uint32 activeStart = _system->getMillis();
+	for (uint i = 0; i < document.events.size(); ++i) {
+		if (document.events[i].kind == 8 && !execute(i))
+			return false;
+		if (document.events[i].kind == 9) {
+			// The two navigation handlers are the final events in these documents.
+			left = right;
+			right = i;
+		}
+	}
 	if (verifyOnly) {
-		// The four-page Nazi notes exercise each transition in both directions.
-		if (!document.name.equalsIgnoreCase("nazi_notes") || !flags.getValOrDefault(301))
+		if (document.name.equalsIgnoreCase("pensky_notes") &&
+		    (_system->getMillis() - activeStart < 2000 || !_mixer->isSoundHandleActive(speech.handle)))
+			return false;
+		// Both four-page documents exercise each transition in both directions.
+		if ((!document.name.equalsIgnoreCase("nazi_notes") && !document.name.equalsIgnoreCase("pensky_notes")) ||
+		    !flags.getValOrDefault(301))
 			return false;
 		for (uint16 pageFlag = 302; pageFlag <= 304; ++pageFlag) {
-			if (!execute(4) || !flags.getValOrDefault(pageFlag))
+			if (!execute(right) || !flags.getValOrDefault(pageFlag))
 				return false;
 		}
-		if (execute(4))
+		if (execute(right))
 			return false;
 		for (uint16 pageFlag = 304; pageFlag >= 302; --pageFlag) {
-			if (!execute(3) || flags.getValOrDefault(pageFlag))
+			if (!execute(left) || flags.getValOrDefault(pageFlag))
 				return false;
 		}
-		if (!execute(3) || !closed)
+		if (!execute(left) || !closed)
 			return false;
+		debug(1, "Black Dahlia: verified four pages and ACTIVE for %s", document.name.c_str());
 	} else {
 		Common::Event event;
 		while (!closed && !shouldQuit()) {
@@ -1661,6 +1702,9 @@ bool BlackDahliaEngine::verifyOfficeDetails(Common::FSDirectory &data) {
 		if (!drawer || !showScriptDetail(data, section, script, *drawer, &inside, 0, 1))
 			return false;
 		if (!showScriptDetail(data, section, script, *drawer, &inside, 0, 2))
+			return false;
+		const auto *cabinet = script.findDetail(0x2625);
+		if (!cabinet || !showScriptDetail(data, section, script, *cabinet, &inside, 0, 1))
 			return false;
 		debug(1, "Black Dahlia: verified eight office detail interactions and their exit hotspots");
 		return true;

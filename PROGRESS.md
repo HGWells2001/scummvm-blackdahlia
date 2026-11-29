@@ -80,4 +80,11 @@ Il motore è un'anteprima tecnica. La progressione completa, il finale e i salva
 
 - Il cassetto centrale apre `nazi_notes`, esegue l'INIT e permette di sfogliare le quattro pagine con i rettangoli dello script. I flag 301–304 guidano i rami originali e il pulsante avanti viene disabilitato all'ultima pagina. La chiusura ripristina il cassetto e conserva i flag modificati dal documento.
 - Build Windows Release x64, rilevamento e test `7` e `12` superati. Il test passa dalla prima alla quarta pagina e ritorna alla prima, verifica il rifiuto di avanzare oltre l'ultima e chiude con l'evento sinistro previsto dallo script. Sono stati ripetuti anche l'apertura dei cassetti e dei dettagli semplici.
-- I cambi di puntatore richiesti dall'opcode `0x13` sono letti e registrati nel log. L'immagine del puntatore resta da collegare. Le note Pensky richiedono l'evento ACTIVE e il comando di inventario `0x30`, ancora da implementare.
+- I cambi di puntatore richiesti dall'opcode `0x13` sono letti e registrati nel log. L'immagine del puntatore resta da collegare. L'evento ACTIVE delle note Pensky usa `0x30`, chiarito nella sezione successiva.
+
+## Note Pensky e attese AGES
+
+- L'archivio apre `pensky_notes`, esegue INIT e ACTIVE, attende due secondi e avvia `vo102h.wav` sul canale voce. Le quattro pagine usano i flag 301–304 e conservano lo stato al ritorno nell'archivio. Il canale della voce viene fermato alla chiusura del documento.
+- Correzione del reverse engineering: `0x30` attende in unità di 100 ms, senza modificare l'inventario. Indirizzi e provenienza del timer sono registrati in `docs/ages-expressions.md`.
+- Build Windows Release x64, rilevamento automatico e test `7` e `12` riusciti. Il test controlla l'attesa di almeno 2000 ms e la voce attiva nel mixer, percorre avanti e indietro entrambi i documenti e ripristina i cassetti. Audio SDL simulato; confronto uditivo con l'originale ancora da effettuare.
+- Riprendere dai puntatori dei documenti e dal telefono a `0x1e9b`. Inventario, raccolta, salvataggi, altri capitoli e verifica completa restano incompleti. ACTIVE viene eseguito una volta all'ingresso dei documenti supportati; il dispatch generale richiede ulteriore sviluppo.
