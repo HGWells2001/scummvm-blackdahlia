@@ -480,6 +480,8 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 				pending.actions.push_back({AgesEntryAction::kSetSubtitle, {}, first});
 			} else if (name.equalsIgnoreCase("NEXTNODE") && record[5] == 1 && record[8] == 1) {
 				pending.actions.push_back({AgesEntryAction::kSetNextNode, {}, first, READ_LE_UINT16(record + 9)});
+			} else if (name.equalsIgnoreCase("CENTERING") && record[5] == 1 && record[8] == 1) {
+				pending.actions.push_back({AgesEntryAction::kSetCentering, {}, first, READ_LE_UINT16(record + 9)});
 			} else if ((name.equalsIgnoreCase("bright") || name.equalsIgnoreCase("brightness")) && record[5] == 1 && first <= 100) {
 				pending.actions.push_back({AgesEntryAction::kSetBrightness, {}, first});
 			} else if (name.equalsIgnoreCase("INIT_DISPLAY") && record[5] == 1 && first <= 1) {
@@ -676,7 +678,8 @@ Common::Array<AgesViewLink> AgesScript::getLinkedViews(const AgesBlock &view, co
 	Common::Array<AgesViewLink> links;
 	if (view.kind != kViewBlock || view.body >= view.end || view.end > _bytes.size())
 		return links;
-	for (const auto &handler : view.events) {
+	for (uint eventIndex = 0; eventIndex < view.events.size(); ++eventIndex) {
+		const auto &handler = view.events[eventIndex];
 		if (handler.kind != 9 || handler.instructions.size() < 2)
 			continue;
 
@@ -732,12 +735,12 @@ Common::Array<AgesViewLink> AgesScript::getLinkedViews(const AgesBlock &view, co
 			if (linear && !hasAssignments && changeScript[7] == 0 && target >= _literalStart && entryName >= _literalStart &&
 			    readString(_bytes.data(), _codeStart, target, script) && !script.empty() &&
 			    readString(_bytes.data(), _codeStart, entryName, entry))
-				links.push_back({nullptr, Common::move(script), Common::move(entry), region, Common::move(movies), false});
+				links.push_back({nullptr, Common::move(script), Common::move(entry), region, Common::move(movies), false, eventIndex});
 			continue;
 		}
 		for (const auto &candidate : blocks) {
 			if (candidate.kind == kViewBlock && candidate.offset == target && candidate.offset != view.offset) {
-			links.push_back({&candidate, {}, {}, region, Common::move(movies), !linear || (hasAssignments && !resolved)});
+			links.push_back({&candidate, {}, {}, region, Common::move(movies), !linear || (hasAssignments && !resolved), eventIndex});
 				break;
 			}
 		}

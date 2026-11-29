@@ -52,11 +52,12 @@ struct AgesViewLink {
 	Common::Rect region;
 	Common::Array<Common::String> transitionMovies;
 	bool previewOnly;
+	uint eventIndex;
 };
 
 struct AgesEntryAction {
 	enum Kind { kPlayMovie, kPlaySample, kSetMusic, kSetSubtitle, kSetNextNode, kBlackPalette, kClearScreen,
-	            kSetBrightness, kSetInitDisplay, kSetInteraction, kDrawOverlay, kSetPage, kRefreshView };
+	            kSetBrightness, kSetInitDisplay, kSetInteraction, kDrawOverlay, kSetPage, kRefreshView, kSetCentering };
 	Kind kind;
 	Common::String media;
 	uint16 first = 0;

@@ -59,6 +59,7 @@ struct PanoramaHotspot {
 struct PanoramaLink {
 	AgesPanorama view;
 	Common::Array<Common::Path> movies;
+	uint eventIndex;
 };
 
 struct ViewInteractionState {
@@ -146,6 +147,11 @@ private:
 	                 Common::Array<AgesPanorama> &history, AgesPanorama &next);
 	bool verifyNavigation(Common::FSDirectory &data);
 	bool verifyOfficeLight(Common::FSDirectory &data);
+	bool verifyOfficeWalk(Common::FSDirectory &data);
+	bool enterOfficeView(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
+	                     const AgesBlock &view, ViewInteractionState &state, bool &initDisplay);
+	bool walkOffice(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
+	                const AgesBlock &view, const PanoramaLink &link, ViewInteractionState &state, AgesPanorama &next);
 	bool applyViewEvent(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
 	                    const AgesBlock &view, uint index, ViewInteractionState &state);
 	AgesFlags _flags;
@@ -836,6 +842,7 @@ static Common::Array<PanoramaLink> linkedPanoramas(Common::FSDirectory &data, co
 		uint index = 0;
 		while (index < result.size() &&
 		       (!result[index].view.script.equalsIgnoreCase(targetScript) || result[index].view.blockOffset != target->offset ||
+		        (scriptPath.baseName().equalsIgnoreCase("C02A.AEX") && result[index].eventIndex != link.eventIndex) ||
 		        !sameTransitionMovies(result[index].movies, movies)))
 			++index;
 		if (index < result.size()) {
@@ -855,7 +862,7 @@ static Common::Array<PanoramaLink> linkedPanoramas(Common::FSDirectory &data, co
 			label = Common::String::format("%s - %s", targetScript.baseName().c_str(), label.c_str());
 		for (const auto &movie : movies)
 			label += Common::String::format(" (%s)", movie.baseName().c_str());
-		result.push_back({{targetScript, path, target->offset}, Common::move(movies)});
+		result.push_back({{targetScript, path, target->offset}, Common::move(movies), link.eventIndex});
 		labels.push_back(Common::move(label));
 		if (!link.region.isEmpty())
 			regions.push_back({link.region, static_cast<int>(index), link.previewOnly});
@@ -1176,6 +1183,93 @@ bool BlackDahliaEngine::applyViewEvent(Common::FSDirectory &data, const Common::
 	return true;
 }
 
+bool BlackDahliaEngine::enterOfficeView(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
+                                       const AgesBlock &view, ViewInteractionState &state, bool &initDisplay) {
+	AgesFlags flags = _flags;
+	AgesSceneFlags sceneFlags = _sceneFlags;
+	AgesEntryResult init;
+	if (!script.executeViewInit(view, {}, flags, sceneFlags, init) || init.view || !init.script.empty())
+		return false;
+	for (const auto &action : init.actions) {
+		switch (action.kind) {
+		case AgesEntryAction::kSetBrightness:
+			state.brightness = action.first;
+			break;
+		case AgesEntryAction::kSetInitDisplay:
+			initDisplay = action.first != 0;
+			break;
+		case AgesEntryAction::kSetInteraction:
+			state.enabled[action.first] = action.second != 0;
+			break;
+		default:
+			return false;
+		}
+	}
+	_flags = Common::move(flags);
+	_sceneFlags = Common::move(sceneFlags);
+	for (uint i = 0; i < view.events.size(); ++i) {
+		if (view.events[i].kind == 8 && !applyViewEvent(data, section, script, view, i, state))
+			return false;
+	}
+	return true;
+}
+
+bool BlackDahliaEngine::walkOffice(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
+                                  const AgesBlock &view, const PanoramaLink &link, ViewInteractionState &state, AgesPanorama &next) {
+	if (!state.enabled.getValOrDefault(link.eventIndex, true))
+		return false;
+	AgesFlags flags = _flags;
+	AgesSceneFlags sceneFlags = _sceneFlags;
+	AgesEntryResult walk;
+	if (!script.executeViewEvent(view, link.eventIndex, flags, sceneFlags, walk) || !walk.view || !walk.script.empty() ||
+	    walk.view->offset != link.view.blockOffset)
+		return false;
+
+	AgesPanorama destination = link.view;
+	destination.brightness = state.brightness;
+	const auto discs = listDiscSections(data);
+	Common::Array<Common::Path> movies;
+	int centering = -1;
+	for (const auto &action : walk.actions) {
+		switch (action.kind) {
+		case AgesEntryAction::kSetCentering:
+			centering = action.second;
+			break;
+		case AgesEntryAction::kSetNextNode:
+			destination.horizontalOffset = int(action.second) - kWidth / 2;
+			break;
+		case AgesEntryAction::kPlayMovie: {
+			const bool iavf = isLocalName(action.media, ".tsh");
+			if (!iavf && !isLocalName(action.media, ".smk") && !isLocalName(action.media, ".ssk"))
+				return false;
+			const auto path = resolveDiscFile(data, section, discs, action.media, iavf);
+			if (path.empty())
+				return false;
+			movies.push_back(path);
+			break;
+		}
+		default:
+			return false;
+		}
+	}
+	if (!sameTransitionMovies(link.movies, movies))
+		return false;
+	Image::PCXDecoder target;
+	if (!loadSceneImage(data, destination.media, target, true))
+		return false;
+	if (centering >= 0 && !state.panorama.empty()) {
+		const int width = state.panorama.w;
+		const int shift = ((centering - kWidth / 2) % width + width) % width;
+		presentPanorama(state.panorama, shift);
+	}
+	if (!playTransitionMovies(data, movies))
+		return false;
+	_flags = Common::move(flags);
+	_sceneFlags = Common::move(sceneFlags);
+	next = Common::move(destination);
+	return true;
+}
+
 bool BlackDahliaEngine::verifyOfficeLight(Common::FSDirectory &data) {
 	const Common::Path section("P1A");
 	AgesScript script;
@@ -1189,8 +1283,9 @@ bool BlackDahliaEngine::verifyOfficeLight(Common::FSDirectory &data) {
 		return false;
 	ViewInteractionState state;
 	state.panorama.copyFrom(*image.getSurface());
-	state.brightness = 75;
-	const bool activated = applyViewEvent(data, section, script, *view, 1, state);
+	bool initDisplay = true;
+	const bool activated = enterOfficeView(data, section, script, *view, state, initDisplay) &&
+	                       state.brightness == 75 && !initDisplay;
 	const bool initial = activated && state.enabled.getValOrDefault(3) && !state.enabled.getValOrDefault(4) &&
 	                     !state.enabled.getValOrDefault(5) && !applyViewEvent(data, section, script, *view, 4, state);
 	Common::Array<PanoramaHotspot> switches;
@@ -1222,6 +1317,57 @@ bool BlackDahliaEngine::verifyOfficeLight(Common::FSDirectory &data) {
 	return runes;
 }
 
+bool BlackDahliaEngine::verifyOfficeWalk(Common::FSDirectory &data) {
+	const Common::Path section("P1A");
+	const Common::Path scriptPath("BDAHLIA/SCRIPT/C02A.AEX");
+	AgesScript script;
+	if (!loadAgesScript(data, scriptPath, script))
+		return false;
+	const auto *entrance = script.getInitialView("start");
+	if (!entrance)
+		return false;
+	_flags[1] = true;
+	_flags[104] = true;
+	_flags[122] = true;
+	for (int lit = 0; lit <= 1; ++lit) {
+		_flags[319] = lit != 0;
+		AgesPanorama current = {scriptPath, section.appendComponent(entrance->media), entrance->offset};
+		for (uint leg = 0; leg < 2; ++leg) {
+			const auto *view = findView(script, &current, current.media);
+			Image::PCXDecoder image;
+			if (!view || !loadSceneImage(data, current.media, image, true))
+				return false;
+			ViewInteractionState state;
+			state.panorama.copyFrom(*image.getSurface());
+			state.brightness = current.brightness;
+			bool initDisplay = true;
+			if (!enterOfficeView(data, section, script, *view, state, initDisplay))
+				return false;
+			if (leg == 0 ? initDisplay || state.enabled.getValOrDefault(5, true)
+			             : state.enabled.getValOrDefault(7, true))
+				return false;
+			Common::Array<Common::String> labels;
+			Common::Array<PanoramaHotspot> regions;
+			const auto links = linkedPanoramas(data, script, &current, scriptPath, current.media, labels, regions,
+			                                   &_flags, &_sceneFlags);
+			const char *target = leg == 0 ? "c02s2.pcx" : "c02s1.pcx";
+			const char *movie = leg == 0 ? "c02w12.smk" : lit ? "c02w21b.smk" : "c02w21.smk";
+			const auto *link = Common::find_if(links.begin(), links.end(), [target](const PanoramaLink &candidate) {
+				return candidate.view.media.baseName().equalsIgnoreCase(target);
+			});
+			AgesPanorama next;
+			if (link == links.end() || link->movies.size() != 1 || !link->movies[0].baseName().equalsIgnoreCase(movie) ||
+			    !walkOffice(data, section, script, *view, *link, state, next) ||
+			    next.horizontalOffset != (leg == 0 ? 2550 : 990) - kWidth / 2 ||
+			    next.brightness != (lit ? 100 : 75) || !_flags.getValOrDefault(104) || !_flags.getValOrDefault(122))
+				return false;
+			current = Common::move(next);
+		}
+	}
+	debug(1, "Black Dahlia: verified office round trips with both lighting states and destination INIT");
+	return true;
+}
+
 bool BlackDahliaEngine::playOpening(Common::FSDirectory &data, AgesPanorama &panorama,
                                     Common::Array<Audio::SoundHandle> &samples) {
 	const Common::Path scripts("BDAHLIA/SCRIPT");
@@ -1247,7 +1393,7 @@ bool BlackDahliaEngine::playOpening(Common::FSDirectory &data, AgesPanorama &pan
 			warning("Black Dahlia: could not execute entry of %s", scriptName.c_str());
 			return false;
 		}
-		if (result.view) {
+		if (result.view && !scriptName.equalsIgnoreCase("C02A.AEX")) {
 			AgesEntryResult init;
 			if (!script.executeViewInit(*result.view, previousScript, flags, sceneFlags, init) ||
 			    init.view || !init.script.empty())
@@ -1346,7 +1492,6 @@ bool BlackDahliaEngine::startGame(Common::FSDirectory &data, bool verifyOnly) {
 	const bool expected = !verifyOnly || (panorama.script.baseName().equalsIgnoreCase("c02a.aex") &&
 	                                       panorama.media.baseName().equalsIgnoreCase("c02s1.pcx") &&
 	                                       panorama.horizontalOffset == 2550 - kWidth / 2 &&
-	                                       panorama.brightness == 75 && !panorama.initDisplay &&
 	                                       _sceneFlags.getValOrDefault("cin100a2", false) &&
 	                                       _flags.getValOrDefault(101, false) && _flags.getValOrDefault(107, false));
 	const bool ok = opened && expected && previewScene(data, verifyOnly ? 9 : 0, &panorama);
@@ -1451,26 +1596,26 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	};
 	const AgesBlock *interactiveView = nullptr;
 	Common::Array<PanoramaHotspot> clickRegions;
+	bool initDisplay = !panorama || panorama->initDisplay;
 	if (stillImage && !singlePass && scriptPath.baseName().equalsIgnoreCase("C02A.AEX")) {
 		const auto *view = findView(sceneScript, panorama, media);
-		if (view && view->name.equalsIgnoreCase("C02N1")) {
+		if (view && (view->name.equalsIgnoreCase("C02N1") || view->name.equalsIgnoreCase("N2"))) {
 			interaction.panorama.copyFrom(*image.getSurface());
-			for (uint i = 0; i < view->events.size(); ++i) {
-				if (view->events[i].kind == 8 && applyViewEvent(data, section, sceneScript, *view, i, interaction)) {
-					interactiveView = view;
-					for (uint index = 0; index < view->events.size(); ++index) {
-						const auto bounds = sceneScript.getHotspotBounds(view->events[index]);
-						if (!bounds.isEmpty())
-							clickRegions.push_back({bounds, int(index)});
-					}
-					break;
-				}
+			if (!enterOfficeView(data, section, sceneScript, *view, interaction, initDisplay))
+				return false;
+			interactiveView = view;
+			for (uint index = 0; index < view->events.size(); ++index) {
+				const auto bounds = sceneScript.getHotspotBounds(view->events[index]);
+				if (!bounds.isEmpty())
+					clickRegions.push_back({bounds, int(index)});
 			}
 		}
 	}
+	if (bootMode == 9 && (!interactiveView || interaction.brightness != 75 || initDisplay))
+		return false;
 	if (stillImage) {
 		frame = interactiveView ? interaction.panorama.surfacePtr() : image.getSurface();
-		if (!panorama || panorama->initDisplay) {
+		if (initDisplay) {
 			applyPalette(image.getPalette().data(), image.getPalette().size());
 			presentPanorama(*frame, offset);
 			frameCount = 1;
@@ -1572,12 +1717,16 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 					const int selected = clickedLink >= 0 ? clickedLink : chooseSceneResource("Viste collegate", linkLabels);
 					if (selected >= 0 && !shouldQuit()) {
 						const auto &link = links[selected];
-						if (playTransitionMovies(data, link.movies)) {
+						const bool officeWalk = interactiveView && link.view.script.equalsIgnoreCase(scriptPath);
+						const bool moved = officeWalk ? walkOffice(data, section, sceneScript, *interactiveView, link, interaction, next)
+						                              : playTransitionMovies(data, link.movies);
+						if (moved) {
 							_mixer->stopHandle(interaction.sound);
 							const AgesBlock *view = findView(sceneScript, panorama, media);
 							const uint16 blockOffset = view ? view->offset : 0;
 							history.push_back({scriptPath, media, blockOffset, offset, interaction.brightness});
-							next = link.view;
+							if (!officeWalk)
+								next = link.view;
 							return true;
 						}
 						if (!shouldQuit()) {
@@ -1799,6 +1948,9 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 10) {
 		if (!verifyOfficeLight(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare l'interruttore dell'ufficio.");
+	} else if (bootMode == 11) {
+		if (!verifyOfficeWalk(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare i trasferimenti nell'ufficio.");
 	} else {
 		while (!shouldQuit()) {
 			const int choice = runMainMenu(data);

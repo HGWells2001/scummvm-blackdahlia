@@ -1,7 +1,7 @@
 # Sviluppo rimanente
 
 - [ ] Completare il runtime AGES. Collegare i flag numerici e quelli della lista scene alla sessione, implementare chiamate e trasferimenti, dispatch degli eventi, comandi nativi, variabili e operandi ancora privi di semantica.
-- [ ] Completare la presentazione dell'apertura. Applicare la componente verticale di `NEXTNODE` e i sottotitoli, confrontare palette, audio e orientamento con l'originale e implementare il ramo `desk_note`. Generalizzare l'attivazione dei gestori negli eventi `INIT`, portare le azioni AGES di camminata nei trasferimenti verso `N2` e completare le altre interazioni nell'ufficio e gli eventi al ritorno in `C01A/N1`.
+- [ ] Completare la presentazione dell'apertura. Applicare la componente verticale di `NEXTNODE` e i sottotitoli, confrontare palette, audio e orientamento con l'originale e implementare il ramo `desk_note`. Estendere gli ingressi e i trasferimenti AGES oltre i due panorami dell'ufficio, completare l'ispezione dei dettagli e gli eventi al ritorno in `C01A/N1`.
 - [ ] Ricostruire le condizioni e la progressione di tutti i capitoli, inclusi i percorsi alternativi, i blocchi e il finale.
 - [ ] Confrontare orientamento di ingresso, proiezione, camera, input, puntatori, aree interattive e transizioni con l'originale.
 - [ ] Implementare inventario, ispezione, raccolta, uso degli oggetti e tutte le interazioni.
