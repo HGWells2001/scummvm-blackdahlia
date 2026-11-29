@@ -148,6 +148,7 @@ private:
 	                  const Common::Point *testClick = nullptr);
 	bool verifyWorldMap(Common::FSDirectory &data);
 	bool verifyC06Walks(Common::FSDirectory &data);
+	bool verifyC06Dialogue(Common::FSDirectory &data);
 	void updateSceneMusic();
 	bool previewScene(Common::FSDirectory &data, int bootMode, const AgesPanorama *panorama = nullptr);
 	bool previewView(Common::FSDirectory &data, int bootMode, const AgesPanorama *panorama,
@@ -169,6 +170,7 @@ private:
 	                    const Graphics::Surface *frame = nullptr);
 	bool runViewDialogue(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
 	                     const AgesBlock &view, uint index, ViewInteractionState &state, const Common::Array<uint16> &testChoices = {});
+	bool supportsViewHotspot(const AgesScript &script, const AgesBlock &view, uint index) const;
 	bool applyViewEvent(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
 	                    const AgesBlock &view, uint index, ViewInteractionState &state,
 	                    const Common::Point *testClick = nullptr);
@@ -1719,6 +1721,35 @@ bool BlackDahliaEngine::runViewDialogue(Common::FSDirectory &data, const Common:
 	return true;
 }
 
+bool BlackDahliaEngine::supportsViewHotspot(const AgesScript &script, const AgesBlock &view, uint index) const {
+	AgesFlags flags = _flags;
+	AgesSceneFlags scenes = _sceneFlags;
+	AgesEntryResult plan;
+	AgesCall call;
+	if (!script.executeViewEvent(view, index, flags, scenes, plan, &call) || plan.view || !plan.script.empty())
+		return false;
+	if (call.kind == AgesCall::kMenu)
+		return plan.actions.empty();
+	if (call.kind == AgesCall::kDetail) {
+		// The detail handler still uses the flattened event plan.
+		flags = _flags;
+		scenes = _sceneFlags;
+		if (!script.executeViewEvent(view, index, flags, scenes, plan) || plan.view || !plan.script.empty())
+			return false;
+	}
+
+	using Action = AgesEntryAction;
+	const auto &actions = plan.actions;
+	if (actions.size() == 2 && actions[0].kind == Action::kOpenDetail && actions[1].kind == Action::kRefreshView) {
+		const auto *detail = script.findDetail(actions[0].first);
+		return detail && (isLocalName(detail->media, ".pcx") || isLocalName(detail->media, ".ssk"));
+	}
+	if (actions.size() == 3 && actions[0].kind == Action::kOpenWorldMap &&
+	    actions[1].kind == Action::kRestorePalette && actions[2].kind == Action::kRefreshView)
+		return true;
+	return actions.size() == 2 && actions[0].kind == Action::kSetSubtitle && actions[1].kind == Action::kPlayMovie;
+}
+
 bool BlackDahliaEngine::applyViewEvent(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
                                       const AgesBlock &view, uint index, ViewInteractionState &state,
                                       const Common::Point *testClick) {
@@ -2533,6 +2564,44 @@ bool BlackDahliaEngine::verifyC06Walks(Common::FSDirectory &data) {
 	return true;
 }
 
+bool BlackDahliaEngine::verifyC06Dialogue(Common::FSDirectory &data) {
+	const Common::Path section("P1A");
+	AgesScript script;
+	if (!loadAgesScript(data, Common::Path("BDAHLIA/SCRIPT/C06A.AEX"), script))
+		return false;
+	const AgesPanorama roomPath = {Common::Path(), section.appendComponent("C06S1A.SMK"), 0x141c};
+	const AgesPanorama platformPath = {Common::Path(), section.appendComponent("C06S3A.SMK"), 0x167d};
+	const auto *room = findView(script, &roomPath, roomPath.media);
+	const auto *platform = findView(script, &platformPath, platformPath.media);
+	ViewInteractionState roomState, platformState;
+	bool display = true;
+	if (!room || !platform || !enterOfficeView(data, section, script, *room, roomState, display) ||
+	    !supportsViewHotspot(script, *room, 1))
+		return false;
+	roomState.enabled[1] = true;
+	if (!runViewDialogue(data, section, script, *room, 1, roomState, {0x1437}) ||
+	    !_sceneFlags.getValOrDefault("dw106ia") || !runViewDialogue(data, section, script, *room, 1, roomState, {0x1483}) ||
+	    !_sceneFlags.getValOrDefault("dw106ib"))
+		return false;
+	// With both choices exhausted, the same hotspot executes the external clip directly.
+	ViewInteractionState revisited;
+	if (!enterOfficeView(data, section, script, *room, revisited, display) || !supportsViewHotspot(script, *room, 1) ||
+	    !applyViewEvent(data, section, script, *room, 1, revisited) || !_sceneFlags.getValOrDefault("dw106pb"))
+		return false;
+	debug(1, "Black Dahlia: verified both C06A N1 choices and the direct conversation");
+
+	if (!enterOfficeView(data, section, script, *platform, platformState, display) ||
+	    !supportsViewHotspot(script, *platform, 2))
+		return false;
+	platformState.enabled[2] = true;
+	if (!runViewDialogue(data, section, script, *platform, 2, platformState, {0x16c9}) ||
+	    !_sceneFlags.getValOrDefault("e106ia") || platformState.enabled.getValOrDefault(2) ||
+	    runViewDialogue(data, section, script, *platform, 2, platformState, {0x16c9}))
+		return false;
+	debug(1, "Black Dahlia: verified C06A N3 dialogue and exhausted hotspot");
+	return true;
+}
+
 bool BlackDahliaEngine::playOpening(Common::FSDirectory &data, AgesPanorama &panorama,
                                     Common::Array<Audio::SoundHandle> &samples) {
 	const Common::Path scripts("BDAHLIA/SCRIPT");
@@ -2829,27 +2898,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 				if (bounds.isEmpty())
 					continue;
 				clickRegions.push_back({bounds, int(index)});
-				if (interaction.enabled.contains(index))
-					continue;
-				AgesFlags flags = _flags;
-				AgesSceneFlags sceneFlags = _sceneFlags;
-				AgesEntryResult plan;
-				AgesCall call;
-				if (sceneScript.executeViewEvent(*view, index, flags, sceneFlags, plan, &call) &&
-				    call.kind == AgesCall::kMenu && plan.actions.empty())
-					interaction.enabled[index] = true;
-				if (sceneScript.executeViewEvent(*view, index, flags, sceneFlags, plan) &&
-				    !plan.view && plan.script.empty() && plan.actions.size() == 2 &&
-				    plan.actions[0].kind == AgesEntryAction::kOpenDetail &&
-				    plan.actions[1].kind == AgesEntryAction::kRefreshView) {
-					const auto *detail = sceneScript.findDetail(plan.actions[0].first);
-					if (detail && (isLocalName(detail->media, ".pcx") || isLocalName(detail->media, ".ssk")))
-						interaction.enabled[index] = true;
-				}
-				if (!plan.view && plan.script.empty() && plan.actions.size() == 3 &&
-				    plan.actions[0].kind == AgesEntryAction::kOpenWorldMap &&
-				    plan.actions[1].kind == AgesEntryAction::kRestorePalette &&
-				    plan.actions[2].kind == AgesEntryAction::kRefreshView)
+				if (!interaction.enabled.contains(index) && supportsViewHotspot(sceneScript, *view, index))
 					interaction.enabled[index] = true;
 			}
 		}
@@ -2964,7 +3013,13 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 							mouse.resetPress(_eventMan->getMousePos());
 							continue;
 						}
-						if (index >= 0 && applyViewEvent(data, section, sceneScript, *interactiveView, index, interaction)) {
+						if (index >= 0 && !stillImage)
+							decoder.pauseVideo(true);
+						const bool handled = index >= 0 &&
+						                     applyViewEvent(data, section, sceneScript, *interactiveView, index, interaction);
+						if (index >= 0 && !stillImage)
+							decoder.pauseVideo(false);
+						if (handled) {
 							if (stillImage)
 								frame = interaction.panorama.surfacePtr();
 							restorePalette();
@@ -3251,6 +3306,9 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 14) {
 		if (!verifyC06Walks(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il percorso di C06A.");
+	} else if (bootMode == 15) {
+		if (!verifyC06Dialogue(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare i dialoghi di C06A.");
 	} else {
 		while (!shouldQuit()) {
 			const int choice = runMainMenu(data);

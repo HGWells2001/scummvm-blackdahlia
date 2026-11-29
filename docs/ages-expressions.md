@@ -111,6 +111,20 @@ Il record `0x1c` a `0x1864` legge il nome cin104a dalla tabella simboli e la ris
 
 Nel menu principale a `0x1933`, la CHOICE a `0x195e` usa l'operando `0x35` a `0x196a` per chiedere se il menu locale 2 abbia risposte disponibili. Se selezionata, riproduce HF105IB e apre il menu 2 con `0x18` a `0x1974`. La CHOICE a `0x19b2` in quel menu imposta il flag 24 a `0x19c4` e chiama HF105IB2. Il motore conserva l'indirizzo di ripresa del menu padre e del gestore del clic. Il sottomenu restituisce il controllo con i flag e le scene aggiornati. Il limite di 128 passaggi impedisce a una catena ciclica di bloccare il gioco. Il flag 24 abilita la foto di C06A nella prima mappa.
 
+### Dialoghi di C06A
+
+Nella stessa edizione, il gestore di N1 a `0x14c1` prova la disponibilità del menu 0 a `0x14d1`. Quando è vuoto, imposta la modalità sottotitoli 3 e la chiamata a `0x14e4` riproduce DW106PB. Altrimenti la chiamata a `0x14f7` apre il menu. La scelta a `0x1437` richiede che DW106IA, GF106IA e DW106IB siano tutti falsi. Riproduce DW106IA. La scelta a `0x1483` richiede che DW106IB sia falso e riproduce DW106IB. Il flag di scena così registrato entra nella condizione della scelta di Sullivan a `0xab3` in C01A, che può attivare il flag numerico 105.
+
+In N3, l'INIT a `0x1694` disabilita il punto interattivo 2 quando il menu 1 è vuoto. Lo stesso controllo è ripetuto a `0x171c` al ritorno dal menu. La scelta a `0x16c9` richiede che E106IA e GF106IA siano falsi, quindi la chiamata a `0x16eb` riproduce E106IA e aggiorna lo stato della scena.
+
+### Passaggio verso CD1B
+
+In C02A, la condizione a `0x1426` seleziona il blocco `desk_note` a `0x14a1` quando il flag 1 è falso, la scena JP102PH è avvenuta e sono impostati i flag 100, 102 e 105. In C03A un ramo imposta 102 a `0x1f4e`; il ramo di Sullivan discusso sopra imposta 105. Il blocco `desk_note` invoca il comando 108 a `0x14b8` e ha un'area di uscita che trasferisce a CD1B a `0x14e3`. Nel PE, 108 passa da `0x407bc6` a `0x40fb9e`, con la stringa `Emergency Save Game` a `0x48e4ad`. L'INIT di CD1B a `0x0462` usa lo stesso comando, aggiorna i flag della nuova fase e trasferisce a C09B a `0x0507`. DISKGEOG.DEF assegna a CD1B il valore 202 (sezione 2, mappa 2).
+
+Il dettaglio `todo_list` a `0x221a` invoca il comando 0 con argomento 100 a `0x2231` nel gestore ACTIVE. Il comando passa da `0x407750` a `0x41bd2c`, che legge lo stato del flag in ingresso a `0x41bd56` e lo imposta a `0x41c231` tramite `0x416625` quando viene azionato il controllo con ID 1001. Il controllo e la sovrimpressione usano C02Z11B.PCX e C02Z11C.BBM, cercati nel pacchetto `P0/PUZZLE.PL`. Una conferma della lista può sbloccare la prosecuzione del clic sul cassetto a `0x1cc7`, dopo il ritorno dalla chiamata a `0x1cc1`.
+
+Nel PL, l'intestazione inizia con il conteggio LE a 16 bit e l'offset LE a 32 bit dell'indice in coda. Ogni voce contiene l'offset LE a 32 bit, il nome di 8 byte, l'estensione di 4 byte e 4 byte ancora da interpretare. I 30 pacchetti esaminati in questa installazione hanno indici ordinati con offset distinti e il primo contenuto a `0x0a`. In P0 la tabella inizia a `0x570d1`. I tre membri partono rispettivamente a `0x0a`, `0x296fb` e `0x4efd3`, con dimensione data dalla voce successiva o dall'inizio dell'indice.
+
 ## Arrivo e camminate di C06A
 
 L'INIT di start a `0x13ca` imposta la musica, riproduce CIN106A e W106A, imposta NEXTNODE a (106, 518) a `0x13f8` e trasferisce a N2 (`0x1565`). Le aree N2 a `0x1599` e `0x15ed` impostano CENTERING e NEXTNODE, poi eseguono C06W21 e C06W23A prima dei trasferimenti. NEXTNODE dà 10 verso N1 (`0x141c`) e 12 verso N3 (`0x167d`) come seconda coordinata. Il motore usa il fotogramma corrente per mostrare CENTERING quando la sorgente è video e verifica che il panorama SMK di arrivo sia decodificabile prima di camminare. Gli indirizzi sono offset in C06A.AEX dell'edizione locale. La componente verticale rimane da applicare.
