@@ -1090,15 +1090,21 @@ bool BlackDahliaEngine::showScriptDetail(Common::FSDirectory &data, const Common
 	if (!still && !isLocalName(detail.media, ".ssk") && !isLocalName(detail.media, ".smk"))
 		return false;
 	Common::Array<Common::Rect> exits;
+	Common::Array<uint> interactive;
 	for (uint i = 0; i < detail.events.size(); ++i) {
 		AgesFlags flags = _flags;
 		AgesSceneFlags sceneFlags = _sceneFlags;
 		AgesEntryResult leave;
 		const auto bounds = script.getHotspotBounds(detail.events[i], true);
 		if (!bounds.isEmpty() && script.executeViewEvent(detail, i, flags, sceneFlags, leave) &&
-		    !leave.view && leave.script.empty() && leave.actions.size() == 1 &&
-		    leave.actions[0].kind == AgesEntryAction::kCloseDetail)
-			exits.push_back(bounds);
+		    !leave.view && leave.script.empty()) {
+			if (leave.actions.size() == 1 && leave.actions[0].kind == AgesEntryAction::kCloseDetail) {
+				exits.push_back(bounds);
+				interactive.push_back(i);
+			} else if (leave.actions.size() == 2 && leave.actions[0].kind == AgesEntryAction::kOpenDetail &&
+			           leave.actions[1].kind == AgesEntryAction::kRestoreDetail)
+				interactive.push_back(i);
+		}
 	}
 	if (exits.empty())
 		return false;
@@ -1136,6 +1142,16 @@ bool BlackDahliaEngine::showScriptDetail(Common::FSDirectory &data, const Common
 	if (!image || image->w > kWidth || image->h > kHeight || shouldQuit())
 		return false;
 	const Common::Point origin((kWidth - image->w) / 2, (kHeight - image->h) / 2);
+	ScriptMouse mouse(data);
+	if (!mouse.showDefault())
+		return false;
+	const auto updateCursor = [&](const Common::Point &position) {
+		for (const auto index : interactive) {
+			if (script.getHotspotBounds(detail.events[index], true).contains(position.x - origin.x, position.y - origin.y))
+				return mouse.select(script.getHotspotCursor(detail.events[index]));
+		}
+		return mouse.showDefault();
+	};
 	Graphics::ManagedSurface restored;
 	const auto inspect = [&](uint index) {
 		AgesFlags flags = _flags;
@@ -1169,11 +1185,21 @@ bool BlackDahliaEngine::showScriptDetail(Common::FSDirectory &data, const Common
 	_system->fillScreen(0);
 	_system->copyRectToScreen(image->getPixels(), image->pitch, origin.x, origin.y, image->w, image->h);
 	_system->updateScreen();
-	if (testClick)
-		return (testEvent < 0 || inspect(testEvent)) && exitsAt(*testClick);
+	if (testClick) {
+		if (!updateCursor(*testClick))
+			return false;
+		const uint before = mouse.resource();
+		if (testEvent >= 0 && !inspect(testEvent))
+			return false;
+		// The child owns a cursor layer; its destruction restores this one.
+		return mouse.resource() == before && exitsAt(*testClick);
+	}
 	Common::Event event;
 	while (!shouldQuit()) {
 		updateSceneMusic();
+		updateCursor(_eventMan->getMousePos());
+		mouse.advance(_system->getMillis());
+		_system->updateScreen();
 		while (_eventMan->pollEvent(event)) {
 			if (event.type == Common::EVENT_LBUTTONUP) {
 				bool inspected = false;
@@ -1709,6 +1735,22 @@ bool BlackDahliaEngine::verifyOfficeWalk(Common::FSDirectory &data) {
 }
 
 bool BlackDahliaEngine::verifyOfficeDetails(Common::FSDirectory &data) {
+	{
+		ScriptMouse cursors(data);
+		for (uint id = 0; id <= 22; ++id) {
+			if (!cursors.select(id))
+				return false;
+			if (id == 0 || id == 9) {
+				cursors.advance(1000);
+				cursors.advance(1050);
+				if (cursors.frame() != 1)
+					return false;
+			}
+		}
+		if (!cursors.showDefault())
+			return false;
+		debug(1, "Black Dahlia: verified 23 native cursor slots and both animated strips");
+	}
 	const Common::Path section("P1A");
 	AgesScript script;
 	if (!loadAgesScript(data, Common::Path("BDAHLIA/SCRIPT/C02A.AEX"), script))

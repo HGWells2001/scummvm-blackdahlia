@@ -187,6 +187,12 @@ bool ScriptMouse::showResource(uint resource) {
 			image.hotspot = Common::Point(0, 0);
 		else if (resource == 9 || resource == 10)
 			image.hotspot.y = 0;
+		else if (resource <= 8) {
+			static const int x[] = {0, 0, -2, -1, -1, 0, -2, 0, -2};
+			static const int y[] = {0, -1, -1, 0, -2, 0, 0, -2, -2};
+			image.hotspot.x = x[resource] == -1 ? image.size.x / 2 : x[resource] == -2 ? image.size.x : 0;
+			image.hotspot.y = y[resource] == -1 ? image.size.y / 2 : y[resource] == -2 ? image.size.y : 0;
+		}
 	}
 	_frame = 0;
 	_animationStart = 0;
