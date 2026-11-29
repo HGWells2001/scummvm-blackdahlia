@@ -2504,27 +2504,32 @@ bool BlackDahliaEngine::verifyC06Walks(Common::FSDirectory &data) {
 	AgesScript script;
 	if (!loadAgesScript(data, arrival.script, script))
 		return false;
-	const auto *view = findView(script, &arrival, arrival.media);
-	ViewInteractionState state;
-	bool display = true;
-	if (!view || !enterOfficeView(data, section, script, *view, state, display))
-		return false;
-	Common::Array<Common::String> labels;
-	Common::Array<PanoramaHotspot> regions;
-	const auto links = linkedPanoramas(data, script, &arrival, arrival.script, arrival.media, labels, regions, &_flags, &_sceneFlags);
-	const uint16 destinationBlocks[] = {0x141c, 0x167d};
-	const int destinationAngles[] = {10, 12};
-	for (uint i = 0; i < ARRAYSIZE(destinationBlocks); ++i) {
-		const auto link = Common::find_if(links.begin(), links.end(), [&](const PanoramaLink &candidate) {
-			return candidate.view.blockOffset == destinationBlocks[i];
-		});
-		AgesPanorama next;
-		if (link == links.end() || !walkScriptView(data, section, script, *view, *link, state, next) ||
-		    next.blockOffset != destinationBlocks[i] || next.horizontalOffset != destinationAngles[i] - kWidth / 2 ||
-		    !previewScene(data, 1, &next))
+	const auto walk = [&](const AgesPanorama &source, uint16 block, int angle, AgesPanorama &next) {
+		const auto *view = findView(script, &source, source.media);
+		ViewInteractionState state;
+		bool display = true;
+		Video::SmackerDecoder video;
+		if (!view || !enterOfficeView(data, section, script, *view, state, display) ||
+		    !openSmacker(data, source.media, video))
 			return false;
-	}
-	debug(1, "Black Dahlia: verified C06A map arrival and both scripted walks to video panoramas");
+		const auto *frame = video.decodeNextFrame();
+		if (!frame)
+			return false;
+		_system->getPaletteManager()->setPalette(video.getPalette(), 0, 256);
+		Common::Array<Common::String> labels;
+		Common::Array<PanoramaHotspot> regions;
+		const auto links = linkedPanoramas(data, script, &source, source.script, source.media, labels, regions, &_flags, &_sceneFlags);
+		const auto link = Common::find_if(links.begin(), links.end(), [block](const PanoramaLink &candidate) {
+			return candidate.view.blockOffset == block;
+		});
+		return link != links.end() && walkScriptView(data, section, script, *view, *link, state, next, frame) &&
+		       next.blockOffset == block && next.horizontalOffset == angle - kWidth / 2 && previewScene(data, 1, &next);
+	};
+	AgesPanorama destination, returned;
+	if (!walk(arrival, 0x141c, 10, destination) || !walk(destination, 0x1565, 10, returned) ||
+	    !walk(arrival, 0x167d, 12, destination) || !walk(destination, 0x1565, 1790, returned))
+		return false;
+	debug(1, "Black Dahlia: verified C06A map arrival and both scripted round trips");
 	return true;
 }
 
