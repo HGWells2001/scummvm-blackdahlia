@@ -670,10 +670,12 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 			    (symbol != table && _bytes[symbol - 1] != 0) ||
 			    !readString(_bytes.data() + table, length, symbol - table, name) || name.empty() ||
 			    !readMedia(READ_LE_UINT16(record + 5), media) ||
-			    (!media.hasSuffixIgnoreCase(".tsh") && !media.hasSuffixIgnoreCase(".ssk") && !media.hasSuffixIgnoreCase(".smk")))
+			    (!media.hasSuffixIgnoreCase(".tsh") && !media.hasSuffixIgnoreCase(".ssk") &&
+			     !media.hasSuffixIgnoreCase(".smk") && !media.hasSuffixIgnoreCase(".wav")))
 				return false;
 			if (!pendingScenes.getValOrDefault(name)) {
-				pending.actions.push_back({AgesEntryAction::kPlayMovie, Common::move(media)});
+				const auto kind = media.hasSuffixIgnoreCase(".wav") ? AgesEntryAction::kPlaySpeech : AgesEntryAction::kPlayMovie;
+				pending.actions.push_back({kind, Common::move(media)});
 				pendingScenes[name] = true;
 			}
 			break;

@@ -129,6 +129,10 @@ Per i record `0x1b` del cassetto, i byte di opzione +10 e +11 passano dalle veri
 
 Per JP102PH, il comando 90 richiamato dal telefono a `0x1ed8` collega il gestore nativo a `0x407766` e `0x41c624`. Il caso del comando 90 sceglie la tabella a `0x4974a4`, sei dword che valgono 2, 6, 7, 4, 0 e 4. Il confronto avviene dopo la sesta cifra da `0x41c80c` a `0x41c845`. Lo script gestisce le risposte nei due blocchi SUCCESS e FAILURE del dettaglio. Questo percorso resta da implementare.
 
+### Album fotografico di C03A
+
+In C03A, il gestore `mug_book` a `0x1aec` seleziona C03Z1A2 se 102 è attivo e C03Z1A altrimenti. La chiamata a `0x1b2b` apre il blocco a `0x1b43`. INIT prepara i flag di pagina 301–308. Il dettaglio usa come prima pagina l'ultimo fotogramma 600×452 della rispettiva clip. ACTIVE attende due secondi a `0x1c19` e richiede JP103VO1.WAV con il comando una tantum `0x1c` a `0x1c1e`. Il primo clic verso destra imposta il flag 102 a `0x1f4e`; le altre pagine utilizzano le risorse C03Z1C–I. Il puntatore e gli indici di pagina seguono i flag e i comandi dello script.
+
 ## Arrivo e camminate di C06A
 
 L'INIT di start a `0x13ca` imposta la musica, riproduce CIN106A e W106A, imposta NEXTNODE a (106, 518) a `0x13f8` e trasferisce a N2 (`0x1565`). Le aree N2 a `0x1599` e `0x15ed` impostano CENTERING e NEXTNODE, poi eseguono C06W21 e C06W23A prima dei trasferimenti. NEXTNODE dà 10 verso N1 (`0x141c`) e 12 verso N3 (`0x167d`) come seconda coordinata. Il motore usa il fotogramma corrente per mostrare CENTERING quando la sorgente è video e verifica che il panorama SMK di arrivo sia decodificabile prima di camminare. Gli indirizzi sono offset in C06A.AEX dell'edizione locale. La componente verticale rimane da applicare.
