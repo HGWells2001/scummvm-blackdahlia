@@ -110,3 +110,7 @@ Il record `0x1c` a `0x1864` legge il nome cin104a dalla tabella simboli e la ris
 ## Menu annidato di C05A
 
 Nel menu principale a `0x1933`, la CHOICE a `0x195e` usa l'operando `0x35` a `0x196a` per chiedere se il menu locale 2 abbia risposte disponibili. Se selezionata, riproduce HF105IB e apre il menu 2 con `0x18` a `0x1974`. La CHOICE a `0x19b2` in quel menu imposta il flag 24 a `0x19c4` e chiama HF105IB2. Il motore conserva l'indirizzo di ripresa del menu padre e del gestore del clic. Il sottomenu restituisce il controllo con i flag e le scene aggiornati. Il limite di 128 passaggi impedisce a una catena ciclica di bloccare il gioco. Il flag 24 abilita la foto di C06A nella prima mappa.
+
+## Arrivo e camminate di C06A
+
+L'INIT di start a `0x13ca` imposta la musica, riproduce CIN106A e W106A, imposta NEXTNODE a (106, 518) a `0x13f8` e trasferisce a N2 (`0x1565`). Le aree N2 a `0x1599` e `0x15ed` impostano CENTERING e NEXTNODE, poi eseguono C06W21 e C06W23A prima dei trasferimenti. NEXTNODE dà 10 verso N1 (`0x141c`) e 12 verso N3 (`0x167d`) come seconda coordinata. Il motore usa il fotogramma corrente per mostrare CENTERING quando la sorgente è video e verifica che il panorama SMK di arrivo sia decodificabile prima di camminare. Gli indirizzi sono offset in C06A.AEX dell'edizione locale. La componente verticale rimane da applicare.

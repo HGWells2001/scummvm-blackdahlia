@@ -17,6 +17,7 @@ Dal menu scegli **Panorami** per sfogliare i panorami video Smacker e panorami s
 `--boot-param=11` riproduce i trasferimenti di andata e ritorno nell'ufficio con la luce accesa e spenta.
 `--boot-param=12` verifica gli otto punti di ispezione semplici nei due panorami dell'ufficio e le aree di uscita dai dettagli PCX. Durante la partita questi dettagli si aprono cliccando gli oggetti.
 `--boot-param=13` verifica la prima mappa, l'illuminazione animata, i flag di accesso e il trasferimento fra il proprio ufficio e quello di Sullivan.
+`--boot-param=14` verifica l'ingresso a C06A dalla mappa, le due camminate da N2 e la visualizzazione dei panorami video di arrivo.
 Il test apre anche le animazioni del cassetto centrale e dell'archivio e verifica il ritorno attraverso i rispettivi eventi di uscita, l'articolo e i due documenti con quattro pagine.
 Nel cassetto centrale sono disponibili l'articolo e le quattro pagine delle note naziste, con ritorno al cassetto tramite gli eventi AGES. Nell'archivio si possono sfogliare le note Pensky, con attesa e voce introduttiva. Entrambi i documenti mostrano i puntatori originali di uscita e cambio pagina. La raccolta richiede ancora sviluppo.
 
