@@ -7,7 +7,7 @@
 - [ ] Implementare inventario, ispezione, raccolta, uso degli oggetti e tutte le interazioni.
 - [ ] Completare le interazioni all'interno dei cassetti animati oltre l'articolo e le note naziste. Supportare la raccolta dei documenti, la ripresa generale dei gestori chiamanti e il telefono.
 - [ ] Estendere i puntatori AGES dai documenti agli altri dettagli e ai panorami. Le note naziste e Pensky hanno puntatori di uscita e navigazione, inclusa l'animazione; la raccolta resta da implementare.
-- [ ] Estendere la gestione dei dialoghi dal menu del panorama di Sullivan agli altri contesti AGES. Restano i menu annidati, la resa originale delle scelte e dei sottotitoli e le altre sequenze narrative.
+- [ ] Estendere la gestione dei dialoghi dal panorama di Sullivan e dal rapporto agli altri contesti AGES. Verificare la seconda scelta del rapporto, la resa originale delle scelte e dei sottotitoli e le sequenze narrative successive.
 - [ ] Applicare NOTEBOOK negli altri contesti AGES e includere le note nei salvataggi. La prova 12 verifica la scelta del fascicolo nel gestore di Sullivan, la registrazione dell'invito e il controllo originale contro i duplicati.
 - [ ] Estendere la mappa oltre la prima variante, gestire i numeri di mappa assegnati da CD e i percorsi speciali dei flag 256 e 257. Confrontare con l'originale la composizione delle foto aggiuntive e l'illuminazione delle aree selezionate.
 - [ ] Implementare e collaudare tutti gli enigmi, incluse soluzioni, errori, reset e stato persistente.

@@ -1128,7 +1128,7 @@ bool BlackDahliaEngine::showScriptDetail(Common::FSDirectory &data, const Common
                                         const AgesBlock &detail, const Common::Point *testClick, uint depth, int testEvent) {
 	if (depth >= 16)
 		return false;
-	if (detail.kind == 2)
+	if (detail.kind == 2 || (detail.kind == 0 && detail.name.equalsIgnoreCase("police_report")))
 		return showPagedDocument(data, section, script, detail, testClick != nullptr, depth);
 	const bool still = isLocalName(detail.media, ".pcx");
 	if (!still && !isLocalName(detail.media, ".ssk") && !isLocalName(detail.media, ".smk"))
@@ -1308,6 +1308,18 @@ static bool readGameText(Common::FSDirectory &data, uint16 id, Common::String &t
 	return false;
 }
 
+static uint16 chooseDialogue(const Common::Array<AgesMenuChoice> &choices) {
+	if (choices.empty())
+		return 0;
+	Common::U32StringArray labels;
+	for (const auto &choice : choices)
+		labels.push_back(Common::U32String(choice.label.c_str(), Common::kWindows1252));
+	GUI::ChooserDialog dialogue(Common::U32String("Dialogo"));
+	dialogue.setList(labels);
+	const int row = dialogue.runModal();
+	return row >= 0 && uint(row) < choices.size() ? choices[row].offset : 0;
+}
+
 bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
                                          const AgesBlock &document, bool verifyOnly, uint depth) {
 	AgesFlags flags = _flags;
@@ -1433,7 +1445,13 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 		return true;
 	};
 	bool closed = false;
-	if (!apply(init, closed) || page.empty())
+	if (document.kind == 0) {
+		AgesEntryResult background;
+		background.actions.push_back({AgesEntryAction::kRestoreDetail, document.media});
+		if (!apply(background, closed))
+			return false;
+	}
+	if (!apply(init, closed))
 		return false;
 	const auto execute = [&](uint index) {
 		if (!enabled.getValOrDefault(index, true))
@@ -1443,7 +1461,7 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 		AgesSceneFlags pendingScenes = scenes;
 		AgesCall call;
 		if (!script.executeViewEvent(document, index, pending, pendingScenes, result, &call) ||
-		    result.view || !result.script.empty() || (call.kind && call.kind != AgesCall::kDetail))
+		    result.view || !result.script.empty())
 			return false;
 		const uint noteCount = notes.size();
 		bool ok = apply(result, closed);
@@ -1466,6 +1484,16 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 			ok = ok && script.resumeCall(document, call, pending, pendingScenes, result) &&
 			     !result.view && result.script.empty() && apply(result, closed);
 		}
+		if (ok && call.kind == AgesCall::kMenu) {
+			Common::Array<AgesMenuChoice> choices;
+			ok = script.getMenuChoices(document, call.target, pending, pendingScenes, choices);
+			if (ok) {
+				const uint16 selected = verifyOnly ? (choices.empty() ? 0 : choices.front().offset) : chooseDialogue(choices);
+				if (selected)
+					ok = script.executeMenuChoice(document, call.target, selected, pending, pendingScenes, result) && apply(result, closed);
+			}
+			ok = ok && script.resumeCall(document, call, pending, pendingScenes, result) && apply(result, closed);
+		}
 		if (!ok) {
 			notes.resize(noteCount);
 			drawPage();
@@ -1487,8 +1515,20 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 			right = i;
 		}
 	}
+	if (page.empty() && !closed)
+		return false;
 	if (verifyOnly && document.name.equalsIgnoreCase("casefile")) {
-		if (!execute(left) || closed || !flags.getValOrDefault(318) || !execute(right) || !closed)
+		if (!execute(left) || closed || !flags.getValOrDefault(318) ||
+		    !execute(1) || closed || !flags.getValOrDefault(22) || !flags.getValOrDefault(23) ||
+		    !execute(right) || !closed)
+			return false;
+	} else if (verifyOnly && document.name.equalsIgnoreCase("police_report")) {
+		if (!execute(1) || execute(1) || !scenes.getValOrDefault("bs101c1a") ||
+		    !execute(2) || execute(2) || !scenes.getValOrDefault("bs101ic2") ||
+		    !execute(right) || !closed)
+			return false;
+	} else if (verifyOnly && document.name.equalsIgnoreCase("finster")) {
+		if (!closed || !scenes.getValOrDefault("bs101ic1"))
 			return false;
 	} else if (verifyOnly && document.name.equalsIgnoreCase("invitation")) {
 		if (!execute(right) || !closed)
@@ -1574,17 +1614,7 @@ bool BlackDahliaEngine::runViewDialogue(Common::FSDirectory &data, const Common:
 	Common::Array<AgesMenuChoice> choices;
 	if (!script.getMenuChoices(view, menu.target, flags, scenes, choices))
 		return false;
-	uint16 selected = testChoice;
-	if (!selected && !choices.empty()) {
-		Common::U32StringArray labels;
-		for (const auto &choice : choices)
-			labels.push_back(Common::U32String(choice.label.c_str(), Common::kWindows1252));
-		GUI::ChooserDialog dialogue(Common::U32String("Dialogo"));
-		dialogue.setList(labels);
-		const int row = dialogue.runModal();
-		if (row >= 0 && uint(row) < choices.size())
-			selected = choices[row].offset;
-	}
+	const uint16 selected = testChoice ? testChoice : chooseDialogue(choices);
 
 	auto enabled = state.enabled;
 	const auto apply = [&](const AgesEntryResult &step) {
@@ -2059,7 +2089,7 @@ bool BlackDahliaEngine::verifyNotebook(Common::FSDirectory &data) {
 	    !showPagedDocument(data, Common::Path("P1A"), script, *invitation, true) ||
 	    _notebook.size() != initialCount + 1)
 		return false;
-	debug(1, "Black Dahlia: verified the panorama dialogue handler, casefile, invitation and notebook repeat guard");
+	debug(1, "Black Dahlia: verified the panorama dialogue handler, nested report dialogue, map unlocks and notebook repeat guard");
 	return true;
 }
 
