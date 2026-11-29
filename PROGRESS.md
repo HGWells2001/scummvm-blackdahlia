@@ -134,3 +134,9 @@ Il motore è un'anteprima tecnica. La progressione completa, il finale e i salva
 - I cassetti dell'ufficio sospendono il gestore quando apre un documento annidato. Alla chiusura riprendono dall'istruzione AGES successiva, con i flag correnti, e ridisegnano lo sfondo indicato dallo script. In caso di errore il chiamante ripristina stato e immagine.
 - Rilevamento e regressioni 7, 12 e 13 passati con la build Windows Release x64. La prova 12 percorre articolo, note naziste e note Pensky dal cassetto o archivio fino al ritorno. Log in `%TEMP%/blackdahlia-tests-d1ea2d70053a4fedb59c46681020638f`.
 - Riprendere dal fascicolo di Sullivan. La continuazione può ora rappresentare una chiamata a un dettaglio anche da un corpo CHOICE. Occorre eseguire ACTIVE e NOTEBOOK e gestire le ulteriori azioni al ritorno, poi usare il menu dall'area interattiva. Il percorso del fascicolo e la verifica integrale rimangono aperti.
+
+## Taccuino e invito
+
+- L'INIT dell'invito registra la nota 321, leggendo il testo da GAMETEXT.TF nell'installazione locale. Il flag 318 impedisce una seconda registrazione e viene conservato nella sessione insieme alla nota. Dal panorama si apre il taccuino con J tramite una finestra ScummVM.
+- Compilazione Windows Release x64, rilevamento e regressioni 7, 12 e 13 riusciti. La prova 12 apre e chiude l'invito due volte attraverso il gestore dei documenti e verifica che venga registrata una sola nota. Controlla anche il rifiuto degli indici fuori tabella. Log in `%TEMP%/blackdahlia-tests-a7947813ec70442b85fe4d6831289c9c`.
+- L'invito è raggiunto nel test diagnostico. Per raggiungerlo dalla partita restano la scelta di Sullivan, l'apertura del fascicolo e il ritorno dopo il dettaglio. Riprendere da ACTIVE a `0xa71` e `0xa9e`, dall'INIT del fascicolo a `0xb7d` e dalla chiamata all'invito a `0xbff` in C01A. Taccuino nei salvataggi e verifica integrale della giocabilità restano aperti.

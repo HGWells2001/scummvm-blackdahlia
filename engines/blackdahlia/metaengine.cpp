@@ -155,6 +155,8 @@ private:
 	bool verifyOfficeLight(Common::FSDirectory &data);
 	bool verifyOfficeWalk(Common::FSDirectory &data);
 	bool verifyOfficeDetails(Common::FSDirectory &data);
+	bool verifyNotebook(Common::FSDirectory &data);
+	void showNotebook() const;
 	bool showPagedDocument(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
 	                       const AgesBlock &document, bool verifyOnly);
 	bool showScriptDetail(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
@@ -168,6 +170,7 @@ private:
 	                    const Common::Point *testClick = nullptr);
 	AgesFlags _flags;
 	AgesSceneFlags _sceneFlags;
+	Common::Array<Common::String> _notebook;
 	Video::SmackerDecoder _sceneMusic;
 	Common::Path _sceneMusicPath;
 	PanoramaProjection _projection;
@@ -1203,6 +1206,7 @@ bool BlackDahliaEngine::showScriptDetail(Common::FSDirectory &data, const Common
 		const auto *child = script.findDetail(call.target);
 		if (!child)
 			return false;
+		const uint originalNoteCount = _notebook.size();
 		AgesFlags originalFlags = Common::move(_flags);
 		AgesSceneFlags originalScenes = Common::move(_sceneFlags);
 		_flags = Common::move(flags);
@@ -1217,6 +1221,7 @@ bool BlackDahliaEngine::showScriptDetail(Common::FSDirectory &data, const Common
 		    background.getSurface()->w != image->w || background.getSurface()->h != image->h) {
 			_flags = Common::move(originalFlags);
 			_sceneFlags = Common::move(originalScenes);
+			_notebook.resize(originalNoteCount);
 			_system->getPaletteManager()->setPalette(palette, 0, 256);
 			_system->fillScreen(0);
 			_system->copyRectToScreen(image->getPixels(), image->pitch, origin.x, origin.y, image->w, image->h);
@@ -1277,10 +1282,35 @@ bool BlackDahliaEngine::showScriptDetail(Common::FSDirectory &data, const Common
 	return false;
 }
 
+static bool readGameText(Common::FSDirectory &data, uint16 id, Common::String &text) {
+	Common::File file;
+	if (!id || !file.open("BDAHLIA/SCRIPT/GAMETEXT.TF", data) || file.size() < 4 || file.size() > 16 * 1024 * 1024)
+		return false;
+	const uint32 count = file.readUint32LE();
+	if (id > count || count > (file.size() - 4) / 4 || !file.seek(id * 4))
+		return false;
+	const uint32 offset = file.readUint32LE();
+	if (offset < (count + 1) * 4 || offset >= file.size() || !file.seek(offset))
+		return false;
+	Common::String entry;
+	while (file.pos() < file.size()) {
+		const byte character = file.readByte();
+		if (file.err())
+			return false;
+		if (!character) {
+			text = Common::move(entry);
+			return true;
+		}
+		entry += static_cast<char>(character);
+	}
+	return false;
+}
+
 bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
                                          const AgesBlock &document, bool verifyOnly) {
 	AgesFlags flags = _flags;
 	AgesSceneFlags scenes = _sceneFlags;
+	Common::Array<Common::String> notes;
 	AgesEntryResult init;
 	if (!script.executeViewInit(document, {}, flags, scenes, init) || init.view || !init.script.empty())
 		return false;
@@ -1312,6 +1342,13 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 		Common::String filename;
 		for (const auto &action : result.actions) {
 			switch (action.kind) {
+			case AgesEntryAction::kAppendNotebook: {
+				Common::String text;
+				if (!readGameText(data, action.first, text))
+					return false;
+				notes.push_back(Common::move(text));
+				break;
+			}
 			case AgesEntryAction::kRestoreDetail:
 				filename = action.media;
 				break;
@@ -1386,8 +1423,13 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 		AgesFlags pending = flags;
 		AgesSceneFlags pendingScenes = scenes;
 		if (!script.executeViewEvent(document, index, pending, pendingScenes, result) ||
-		    result.view || !result.script.empty() || !apply(result, closed))
+		    result.view || !result.script.empty())
 			return false;
+		const uint noteCount = notes.size();
+		if (!apply(result, closed)) {
+			notes.resize(noteCount);
+			return false;
+		}
 		flags = Common::move(pending);
 		scenes = Common::move(pendingScenes);
 		return true;
@@ -1404,7 +1446,10 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 			right = i;
 		}
 	}
-	if (verifyOnly) {
+	if (verifyOnly && document.name.equalsIgnoreCase("invitation")) {
+		if (!execute(right) || !closed)
+			return false;
+	} else if (verifyOnly) {
 		if (document.name.equalsIgnoreCase("pensky_notes") &&
 		    (_system->getMillis() - activeStart < 2000 || !_mixer->isSoundHandleActive(speech.handle)))
 			return false;
@@ -1466,6 +1511,8 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 		return false;
 	_flags = Common::move(flags);
 	_sceneFlags = Common::move(scenes);
+	for (auto &note : notes)
+		_notebook.push_back(Common::move(note));
 	return true;
 }
 
@@ -1846,9 +1893,50 @@ bool BlackDahliaEngine::verifyOfficeDetails(Common::FSDirectory &data) {
 		if (!cabinet || !showScriptDetail(data, section, script, *cabinet, &inside, 0, 1))
 			return false;
 		debug(1, "Black Dahlia: verified eight office detail interactions and their exit hotspots");
-		return true;
+		return verifyNotebook(data);
 	}
 	return false;
+}
+
+bool BlackDahliaEngine::verifyNotebook(Common::FSDirectory &data) {
+	AgesScript script;
+	Common::File source;
+	Common::String expected;
+	if (!source.open("BDAHLIA/SCRIPT/C01A.AEX", data) || !script.load(source) ||
+	    readGameText(data, 0, expected) || readGameText(data, 0xffff, expected) ||
+	    !readGameText(data, 321, expected) || expected.size() != 58)
+		return false;
+	const auto *invitation = script.findDetail(0xd50);
+	if (!invitation)
+		return false;
+	const uint initialCount = _notebook.size();
+	if (!showPagedDocument(data, Common::Path("P1A"), script, *invitation, true) ||
+	    _notebook.size() != initialCount + 1 || _notebook.back() != expected || !_flags.getValOrDefault(318) ||
+	    !showPagedDocument(data, Common::Path("P1A"), script, *invitation, true) ||
+	    _notebook.size() != initialCount + 1)
+		return false;
+	debug(1, "Black Dahlia: verified notebook text lookup, recording, and the original repeat guard");
+	return true;
+}
+
+void BlackDahliaEngine::showNotebook() const {
+	if (_notebook.empty()) {
+		GUI::MessageDialog empty("Il taccuino è vuoto.");
+		empty.runModal();
+		return;
+	}
+	Common::U32StringArray labels;
+	for (const auto &note : _notebook) {
+		const char *end = strpbrk(note.c_str(), "\r\n");
+		labels.push_back(Common::U32String(note.c_str(), end ? end : note.c_str() + note.size(), Common::kWindows1252));
+	}
+	GUI::ChooserDialog chooser(Common::U32String("Taccuino"));
+	chooser.setList(labels);
+	const int selected = chooser.runModal();
+	if (selected >= 0 && uint(selected) < _notebook.size()) {
+		GUI::MessageDialog entry(Common::U32String(_notebook[selected].c_str(), Common::kWindows1252));
+		entry.runModal();
+	}
 }
 
 bool BlackDahliaEngine::showWorldMap(Common::FSDirectory &data, const Common::String &current,
@@ -2249,6 +2337,7 @@ bool BlackDahliaEngine::startGame(Common::FSDirectory &data, bool verifyOnly) {
 	                                       _sceneFlags.getValOrDefault("cin100a2", false) &&
 	                                       _flags.getValOrDefault(101, false) && _flags.getValOrDefault(107, false));
 	const bool ok = opened && expected && previewScene(data, verifyOnly ? 9 : 0, &panorama);
+	_notebook.clear();
 	_flags.clear();
 	_sceneFlags.clear();
 	_sceneMusic.close();
@@ -2423,6 +2512,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 		bool openDetails = false;
 		bool openMovies = false;
 		bool openLinks = false;
+		bool openNotebook = false;
 		int clickedLink = -1;
 		bool goBack = false;
 		bool redrawRegions = false;
@@ -2440,6 +2530,8 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 					openMovies = true;
 				else if (!event.kbdRepeat && event.kbd.keycode == Common::KEYCODE_n)
 					openLinks = true;
+				else if (!event.kbdRepeat && event.kbd.keycode == Common::KEYCODE_j)
+					openNotebook = true;
 				else if (!event.kbdRepeat && event.kbd.keycode == Common::KEYCODE_b)
 					goBack = true;
 				else if (!singlePass && !event.kbdRepeat && event.kbd.keycode == Common::KEYCODE_h) {
@@ -2510,10 +2602,12 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 			history.pop_back();
 			return true;
 		}
-		if (!singlePass && frame && (openLinks || (openDetails && !details.empty()) || (openMovies && !movies.empty()))) {
+		if (!singlePass && frame && (openNotebook || openLinks || (openDetails && !details.empty()) || (openMovies && !movies.empty()))) {
 			if (!stillImage)
 				decoder.pauseVideo(true);
-			if (openLinks) {
+			if (openNotebook) {
+				showNotebook();
+			} else if (openLinks) {
 				if (links.empty()) {
 					GUI::MessageDialog notice("Nessuna vista collegata disponibile.");
 					notice.runModal();
