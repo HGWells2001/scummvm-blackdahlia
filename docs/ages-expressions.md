@@ -131,6 +131,12 @@ Per JP102PH, il comando 90 richiamato dal telefono a `0x1ed8` collega il gestore
 
 Il dispatch di `0x1f` da `0x41a0ae` accumula le alternative e quello di `0x20` da `0x41a0d3` ne sceglie una. Il ramo errato usa JP102PHA o JP102PHB e ripristina il tono dopo la risposta. Il ramo corretto usa JP102PH alla prima chiamata e JP102PHB alle successive. La routine `0x419eee` aggiorna lo stato del simbolo associato a `0x1b`; questa semantica permette a JP102PH di soddisfare il controllo di `desk_note`. Nelle animazioni dei tasti `0x1b` fornisce le coordinate nel dettaglio. Gli opcode `0x27` e `0x26` si risolvono rispettivamente in `0x4142a6` e `0x413ed3`. Nel telefono interrompono il tono durante la composizione e all'uscita.
 
+### Seconda sezione e seconda mappa
+
+Il blocco fisso di C02A usa TRN102A.TSH, conserva il fotogramma finale e continua a CD1B attraverso il rettangolo definito a `0x14ca`. La routine nativa `0x403fe9` recupera la geografia a `0x404008`, conserva il resto della divisione per 100 come numero di mappa a `0x404021` e conserva il quoziente come sezione a `0x404034`. Il valore 202 si risolve in P1B con `path2` nella sezione DRIVES di BD.INI. ScummVM verifica il marcatore `_DISKID.ID` e cerca i media nella sezione prima dei ripieghi già supportati. Il comando 108 è riconosciuto e il salvataggio d'emergenza resta da collegare alla futura serializzazione.
+
+La seconda mappa del PE comincia a `0x49688c`. Usa WMAP1B.PCX con la stessa animazione WMAP1.SMK e tabella WMAP1.LTB della prima. Le sei foto selezionabili sono C02B (x356, y218, flag 25), C03B (0,195,26), C06B (179,66,27), C07B (381,93,28), C08B (0,52,29) e C09B (181,210,30). Le sovrimpressioni a +0x114 sono C07B1 (378,91,28) e C08B1 (0,51,29). L'INIT di CD1B attiva 25, 26, 27 e 30 e disattiva 20–24. In C09B, INIT a `0x306d` conduce a C09N1 a `0x30e1`; il comando mappa nella vista è a `0x3484`.
+
 ### Album fotografico di C03A
 
 In C03A, il gestore `mug_book` a `0x1aec` seleziona C03Z1A2 se 102 è attivo e C03Z1A altrimenti. La chiamata a `0x1b2b` apre il blocco a `0x1b43`. INIT prepara i flag di pagina 301–308. Il dettaglio usa come prima pagina l'ultimo fotogramma 600×452 della rispettiva clip. ACTIVE attende due secondi a `0x1c19` e richiede JP103VO1.WAV con il comando una tantum `0x1c` a `0x1c1e`. Il primo clic verso destra imposta il flag 102 a `0x1f4e`; le altre pagine utilizzano le risorse C03Z1C–I. Il puntatore e gli indici di pagina seguono i flag e i comandi dello script.

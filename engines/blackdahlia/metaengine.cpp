@@ -16,6 +16,7 @@
 #include "common/endian.h"
 #include "common/events.h"
 #include "common/file.h"
+#include "common/formats/ini-file.h"
 #include "common/fs.h"
 #include "common/hashmap.h"
 #include "common/ptr.h"
@@ -23,6 +24,7 @@
 #include "common/substream.h"
 #include "common/system.h"
 #include "common/textconsole.h"
+#include "common/tokenizer.h"
 #include "engines/advancedDetector.h"
 #include "engines/engine.h"
 #include "engines/util.h"
@@ -134,10 +136,10 @@ private:
 	void drawMenuBackground(Common::FSDirectory &data);
 	int runMainMenu(Common::FSDirectory &data);
 	void showSceneDetails(Common::FSDirectory &data, const Common::Array<Common::Path> &details);
-	bool playSceneMovie(Common::FSDirectory &data, const Common::Path &path);
+	bool playSceneMovie(Common::FSDirectory &data, const Common::Path &path, Common::Point *lastOrigin = nullptr);
 	bool playTransitionMovies(Common::FSDirectory &data, const Common::Array<Common::Path> &movies);
 	bool browsePanoramas(Common::FSDirectory &data, bool verifyOnly);
-	bool playIavf(Common::FSDirectory &data, const Common::Path &path);
+	bool playIavf(Common::FSDirectory &data, const Common::Path &path, Common::Point *lastOrigin = nullptr);
 	bool verifyIavfFiles(Common::FSDirectory &data);
 	bool verifyAgesFiles(Common::FSDirectory &data);
 	bool startGame(Common::FSDirectory &data, bool verifyOnly);
@@ -145,7 +147,8 @@ private:
 	                 Common::Array<Audio::SoundHandle> &samples);
 	bool runScriptChain(Common::FSDirectory &data, Common::String scriptName, Common::String entry,
 	                    Common::String previousScript, const Common::Path &section, AgesFlags flags,
-	                    AgesSceneFlags sceneFlags, AgesPanorama &panorama, Common::Array<Audio::SoundHandle> &samples);
+	                    AgesSceneFlags sceneFlags, AgesPanorama &panorama, Common::Array<Audio::SoundHandle> &samples,
+	                    const Common::Point *testTransferClick = nullptr);
 	bool showWorldMap(Common::FSDirectory &data, const Common::String &current, Common::String &selected,
 	                  const Common::Point *testClick = nullptr);
 	bool verifyWorldMap(Common::FSDirectory &data);
@@ -154,6 +157,7 @@ private:
 	bool verifyTaskList(Common::FSDirectory &data);
 	bool verifyMugBook(Common::FSDirectory &data);
 	bool verifyTelephone(Common::FSDirectory &data);
+	bool verifySecondChapterEntry(Common::FSDirectory &data);
 	void updateSceneMusic();
 	bool previewScene(Common::FSDirectory &data, int bootMode, const AgesPanorama *panorama = nullptr);
 	bool previewView(Common::FSDirectory &data, int bootMode, const AgesPanorama *panorama,
@@ -171,6 +175,9 @@ private:
 	bool showTaskList(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags, uint16 flag);
 	bool showTelephone(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
 	                   const AgesBlock &phone, const char *testDial = nullptr);
+	bool showTransferView(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
+	                      const AgesBlock &view, AgesFlags &flags, AgesSceneFlags &scenes, AgesEntryResult &result,
+	                      const Common::Point *testClick);
 	bool enterOfficeView(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
 	                     const AgesBlock &view, ViewInteractionState &state, bool &initDisplay);
 	bool walkScriptView(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
@@ -327,6 +334,41 @@ static Common::Array<Common::Path> listDiscSections(Common::FSDirectory &data) {
 	return sections;
 }
 
+static int readScriptGeography(Common::FSDirectory &data, const Common::String &name) {
+	Common::File definitions;
+	if (!definitions.open(Common::Path("BDAHLIA/SCRIPT/DISKGEOG.DEF"), data))
+		return 0;
+	while (!definitions.eos() && !definitions.err()) {
+		Common::StringTokenizer tokens(definitions.readLine());
+		const Common::String code = tokens.nextToken();
+		if (code.empty() || code[0] == '#' || !tokens.nextToken().equalsIgnoreCase(name))
+			continue;
+		int geography = 0;
+		for (char digit : code) {
+			if (digit < '0' || digit > '9' || geography > 999)
+				return 0;
+			geography = geography * 10 + digit - '0';
+		}
+		return geography;
+	}
+	return 0;
+}
+
+static Common::Path readDiscSection(Common::FSDirectory &data, int index) {
+	Common::File config;
+	Common::INIFile layout;
+	Common::String folder;
+	if (index <= 0 || !config.open(Common::Path("BDAHLIA/BD.INI"), data) || !layout.loadFromStream(config) ||
+	    !layout.getKey(Common::String::format("path%d", index), "DRIVES", folder))
+		return {};
+	while (folder.hasSuffix("\\") || folder.hasSuffix("/"))
+		folder.deleteLastChar();
+	if (folder == "." || folder == ".." || !isLocalName(folder, ""))
+		return {};
+	const Common::Path section(folder);
+	return data.hasFile(section.appendComponent("_DISKID.ID")) ? section : Common::Path();
+}
+
 static Common::Path findSceneFile(Common::FSDirectory &data, const Common::Path &section,
                                  const Common::String &name, bool movie) {
 	const Common::Path original = section.appendComponent(name);
@@ -475,9 +517,9 @@ static int chooseSceneFile(const char *title, const Common::Array<Common::Path> 
 	return chooseSceneResource(title, names);
 }
 
-bool BlackDahliaEngine::playSceneMovie(Common::FSDirectory &data, const Common::Path &path) {
+bool BlackDahliaEngine::playSceneMovie(Common::FSDirectory &data, const Common::Path &path, Common::Point *lastOrigin) {
 	if (path.baseName().hasSuffixIgnoreCase(".tsh"))
-		return playIavf(data, path);
+		return playIavf(data, path, lastOrigin);
 
 	Video::SmackerDecoder decoder;
 	decoder.setSoundType(Audio::Mixer::kSpeechSoundType);
@@ -493,6 +535,8 @@ bool BlackDahliaEngine::playSceneMovie(Common::FSDirectory &data, const Common::
 		if (decoder.needsUpdate()) {
 			if (const Graphics::Surface *frame = decoder.decodeNextFrame()) {
 				present(decoder, *frame);
+				if (lastOrigin)
+					*lastOrigin = Common::Point(MAX(0, (kWidth - frame->w) / 2), MAX(0, (kHeight - frame->h) / 2));
 				++displayed;
 			}
 		} else {
@@ -2580,16 +2624,32 @@ void BlackDahliaEngine::showNotebook() const {
 
 bool BlackDahliaEngine::showWorldMap(Common::FSDirectory &data, const Common::String &current,
                                     Common::String &selected, const Common::Point *testClick) {
-	// The first map's native table starts at 0x496718 in the detected Windows edition.
+	// The detected Windows edition stores map records at 0x496718, 372 bytes each.
 	struct Location { const char *name; int x, y; uint16 flag; };
-	static const Location locations[] = {
+	static const Location firstMap[] = {
 		{"c01a", 180, 204, 20}, {"c02a", 356, 216, 21}, {"c03a", 0, 195, 22},
 		{"c05a", 380, 92, 23}, {"c06a", 178, 66, 24}
 	};
+	static const Location firstPhotos[] = {
+		{"c03a1", 0, 193, 22}, {"c05a1", 378, 91, 23}, {"c06a1", 178, 65, 24}
+	};
+	static const Location secondMap[] = {
+		{"c02b", 356, 218, 25}, {"c03b", 0, 195, 26}, {"c06b", 179, 66, 27},
+		{"c07b", 381, 93, 28}, {"c08b", 0, 52, 29}, {"c09b", 181, 210, 30}
+	};
+	static const Location secondPhotos[] = {{"c07b1", 378, 91, 28}, {"c08b1", 0, 51, 29}};
+	const int mapNumber = readScriptGeography(data, current) % 100;
+	if (mapNumber != 1 && mapNumber != 2)
+		return false;
+	const bool second = mapNumber == 2;
+	const Location *locations = second ? secondMap : firstMap;
+	const Location *photos = second ? secondPhotos : firstPhotos;
+	const uint locationCount = second ? ARRAYSIZE(secondMap) : ARRAYSIZE(firstMap);
+	const uint photoCount = second ? ARRAYSIZE(secondPhotos) : ARRAYSIZE(firstPhotos);
 	const Common::Path folder("BDAHLIA/INTERFAC/WMAP");
 	Image::PCXDecoder image;
 	if (_flags.getValOrDefault(256) || _flags.getValOrDefault(257) ||
-	    !loadSceneImage(data, folder.appendComponent("WMAP1A.PCX"), image) ||
+	    !loadSceneImage(data, folder.appendComponent(second ? "WMAP1B.PCX" : "WMAP1A.PCX"), image) ||
 	    image.getSurface()->w != 600 || image.getSurface()->h != 450)
 		return false;
 	Graphics::ManagedSurface background;
@@ -2604,7 +2664,8 @@ bool BlackDahliaEngine::showWorldMap(Common::FSDirectory &data, const Common::St
 	    lighting.getWidth() != 300 || lighting.getHeight() != 224)
 		return false;
 	const Graphics::Surface *illumination = nullptr;
-	Graphics::ManagedSurface highlights[ARRAYSIZE(locations)];
+	Common::Array<Graphics::ManagedSurface> highlights;
+	highlights.resize(locationCount);
 	const auto compose = [](Graphics::ManagedSurface &target, const Graphics::Surface &source, int x, int y) {
 		for (int row = 0; row < source.h && y + row < target.h; ++row) {
 			const auto *pixels = static_cast<const byte *>(source.getBasePtr(0, row));
@@ -2615,7 +2676,7 @@ bool BlackDahliaEngine::showWorldMap(Common::FSDirectory &data, const Common::St
 			}
 		}
 	};
-	for (uint i = 0; i < ARRAYSIZE(locations); ++i) {
+	for (uint i = 0; i < locationCount; ++i) {
 		Common::File file;
 		Image::IFFDecoder icon;
 		if (!file.open(folder.appendComponent(Common::String(locations[i].name) + ".bbm"), data) ||
@@ -2623,20 +2684,20 @@ bool BlackDahliaEngine::showWorldMap(Common::FSDirectory &data, const Common::St
 		    icon.getHeader()->masking != 2 || icon.getHeader()->transparentColor != 255)
 			return false;
 		highlights[i].copyFrom(*icon.getSurface());
-		if (i >= 2 && _flags.getValOrDefault(locations[i].flag)) {
-			Common::File alternate;
-			Image::IFFDecoder photo;
-			if (!alternate.open(folder.appendComponent(Common::String(locations[i].name) + "1.bbm"), data) ||
-			    !photo.loadStream(alternate) || !photo.getSurface() || photo.getSurface()->format.bytesPerPixel != 1)
-				return false;
-			const int x = i == 3 ? 378 : locations[i].x;
-			const int y = i == 2 ? 193 : i == 3 ? 91 : 65;
-			compose(background, *photo.getSurface(), x, y);
-		}
+	}
+	for (uint i = 0; i < photoCount; ++i) {
+		if (!_flags.getValOrDefault(photos[i].flag))
+			continue;
+		Common::File alternate;
+		Image::IFFDecoder photo;
+		if (!alternate.open(folder.appendComponent(Common::String(photos[i].name) + ".bbm"), data) ||
+		    !photo.loadStream(alternate) || !photo.getSurface() || photo.getSurface()->format.bytesPerPixel != 1)
+			return false;
+		compose(background, *photo.getSurface(), photos[i].x, photos[i].y);
 	}
 	const Common::Point origin((kWidth - background.w) / 2, (kHeight - background.h) / 2);
 	const auto hit = [&](const Common::Point &position) {
-		for (int i = ARRAYSIZE(locations) - 1; i >= 0; --i) {
+		for (int i = int(locationCount) - 1; i >= 0; --i) {
 			const Common::Rect bounds(locations[i].x, locations[i].y,
 			                          locations[i].x + highlights[i].w, locations[i].y + highlights[i].h);
 			if (_flags.getValOrDefault(locations[i].flag) && bounds.contains(position.x - origin.x, position.y - origin.y))
@@ -3127,6 +3188,133 @@ bool BlackDahliaEngine::verifyTelephone(Common::FSDirectory &data) {
 	return true;
 }
 
+bool BlackDahliaEngine::verifySecondChapterEntry(Common::FSDirectory &data) {
+	const Common::Path firstDisc("P1A");
+	const Common::Path secondDisc = readDiscSection(data, 2);
+	if (readScriptGeography(data, "cd1b") != 202 || !secondDisc.equalsIgnoreCase(Common::Path("P1B"))) {
+		warning("Black Dahlia: could not resolve section 2 from the original configuration");
+		return false;
+	}
+	_flags[20] = _flags[21] = _flags[22] = _flags[23] = _flags[24] = true;
+	_flags[100] = _flags[101] = _flags[102] = _flags[105] = _flags[107] = true;
+	_sceneFlags["cin100a2"] = _sceneFlags["jp102ph"] = true;
+	AgesScript office;
+	if (!loadAgesScript(data, Common::Path("BDAHLIA/SCRIPT/C02A.AEX"), office))
+		return false;
+	{
+		AgesFlags flags = _flags;
+		AgesSceneFlags scenes = _sceneFlags;
+		AgesEntryResult entry;
+		if (!office.executeEntry({}, "c01a", flags, scenes, entry) || !entry.view || entry.view->offset != 0x14a1) {
+			warning("Black Dahlia: C02A did not select desk_note with the required flags");
+			return false;
+		}
+	}
+	for (const uint16 required : {100, 102, 105}) {
+		AgesFlags flags = _flags;
+		AgesSceneFlags scenes = _sceneFlags;
+		AgesEntryResult entry;
+		flags[required] = false;
+		if (!office.executeEntry({}, "c01a", flags, scenes, entry) || !entry.view || entry.view->kind != 3)
+			return false;
+	}
+
+	const Common::Point click(25, 240);
+	AgesPanorama arrival;
+	Common::Array<Audio::SoundHandle> samples;
+	const bool transferred = runScriptChain(data, "c02a.aex", {}, "c01a", firstDisc, _flags, _sceneFlags, arrival, samples, &click);
+	for (auto &sample : samples)
+		_mixer->stopHandle(sample);
+	if (!transferred || !arrival.script.baseName().equalsIgnoreCase("c09b.aex") ||
+	    !arrival.media.equalsIgnoreCase(secondDisc.appendComponent("c09s1.smk")) || arrival.blockOffset != 0x30e1 ||
+	    arrival.horizontalOffset != 787 - kWidth / 2 ||
+	    !_sceneMusicPath.equalsIgnoreCase(secondDisc.join("MUSIC/BDMUS01.SMK")) ||
+	    !_flags.getValOrDefault(1) || _flags.getValOrDefault(24) || !_flags.getValOrDefault(25) ||
+	    !_flags.getValOrDefault(26) || !_flags.getValOrDefault(27) || !_flags.getValOrDefault(30) ||
+	    !previewScene(data, 19, &arrival)) {
+		warning("Black Dahlia: could not verify the transfer from desk_note to C09B");
+		return false;
+	}
+	Common::String selected;
+	const Common::Point officePhoto(490, 350), libraryPhoto(260, 325), lockedPhoto(490, 140);
+	if (!showWorldMap(data, "c09b", selected, &officePhoto) || !selected.equalsIgnoreCase("c02b.aex") ||
+	    !showWorldMap(data, "c09b", selected, &libraryPhoto) || !selected.empty() ||
+	    !showWorldMap(data, "c09b", selected, &lockedPhoto) || !selected.empty())
+		return false;
+	_flags[28] = _flags[29] = true;
+	if (!showWorldMap(data, "c09b", selected, &lockedPhoto) || !selected.equalsIgnoreCase("c07b.aex"))
+		return false;
+	debug(1, "Black Dahlia: verified desk_note, CD1B transfer, C09B arrival and second map");
+	return true;
+}
+
+bool BlackDahliaEngine::showTransferView(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
+                                        const AgesBlock &view, AgesFlags &flags, AgesSceneFlags &scenes, AgesEntryResult &result,
+                                        const Common::Point *testClick) {
+	AgesEntryResult init;
+	if (!script.executeViewInit(view, {}, flags, scenes, init) || init.view || !init.script.empty() ||
+	    init.actions.size() != 1 || init.actions[0].kind != AgesEntryAction::kEmergencySave) {
+		warning("Black Dahlia: could not run the fixed-view INIT for %s", view.name.c_str());
+		return false;
+	}
+
+	Common::Point origin(-1, -1);
+	if (isLocalName(view.media, ".pcx")) {
+		Image::PCXDecoder image;
+		if (!loadSceneImage(data, section.appendComponent(view.media), image))
+			return false;
+		const auto *surface = image.getSurface();
+		origin = Common::Point((kWidth - surface->w) / 2, (kHeight - surface->h) / 2);
+		_system->getPaletteManager()->setPalette(image.getPalette());
+		_system->fillScreen(0);
+		_system->copyRectToScreen(surface->getPixels(), surface->pitch, origin.x, origin.y, surface->w, surface->h);
+		_system->updateScreen();
+	} else {
+		const auto movie = resolveDiscFile(data, section, listDiscSections(data), view.media, true);
+		if (movie.empty() || !playSceneMovie(data, movie, &origin) || origin.x < 0)
+			return false;
+	}
+	ScriptMouse mouse(data);
+	if (!mouse.showDefault())
+		return false;
+	debug(1, "Black Dahlia: entered fixed view %s", view.name.c_str());
+	if (testClick) {
+		Common::Event click;
+		click.type = Common::EVENT_LBUTTONUP;
+		click.mouse = *testClick;
+		_eventMan->pushEvent(click);
+	}
+
+	while (!shouldQuit()) {
+		updateSceneMusic();
+		Common::Event event;
+		while (_eventMan->pollEvent(event)) {
+			if (event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE)
+				return false;
+			if (event.type != Common::EVENT_MOUSEMOVE && event.type != Common::EVENT_LBUTTONUP)
+				continue;
+			const Common::Point local(event.mouse.x - origin.x, event.mouse.y - origin.y);
+			bool hover = false;
+			for (uint i = 0; i < view.events.size(); ++i) {
+				if (!script.getHotspotBounds(view.events[i], true).contains(local))
+					continue;
+				hover = true;
+				if (event.type == Common::EVENT_MOUSEMOVE)
+					mouse.select(script.getHotspotCursor(view.events[i]));
+				else
+					return script.executeViewEvent(view, i, flags, scenes, result) && !result.view &&
+					       !result.script.empty() && result.actions.empty();
+				break;
+			}
+			if (!hover && event.type == Common::EVENT_MOUSEMOVE)
+				mouse.showDefault();
+		}
+		mouse.advance(_system->getMillis());
+		_system->delayMillis(10);
+	}
+	return false;
+}
+
 bool BlackDahliaEngine::playOpening(Common::FSDirectory &data, AgesPanorama &panorama,
                                     Common::Array<Audio::SoundHandle> &samples) {
 	const Common::Path scripts("BDAHLIA/SCRIPT");
@@ -3143,10 +3331,12 @@ bool BlackDahliaEngine::playOpening(Common::FSDirectory &data, AgesPanorama &pan
 }
 
 bool BlackDahliaEngine::runScriptChain(Common::FSDirectory &data, Common::String scriptName, Common::String entry,
-                                      Common::String previousScript, const Common::Path &section, AgesFlags flags,
-                                      AgesSceneFlags sceneFlags, AgesPanorama &panorama, Common::Array<Audio::SoundHandle> &samples) {
+                                      Common::String previousScript, const Common::Path &initialSection, AgesFlags flags,
+                                      AgesSceneFlags sceneFlags, AgesPanorama &panorama, Common::Array<Audio::SoundHandle> &samples,
+                                      const Common::Point *testTransferClick) {
 	const Common::Path scripts("BDAHLIA/SCRIPT");
 	const auto discs = listDiscSections(data);
+	Common::Path section = initialSection;
 	struct PendingAmbient {
 		Audio::Mixer *mixer;
 		Audio::SoundHandle handle;
@@ -3161,6 +3351,11 @@ bool BlackDahliaEngine::runScriptChain(Common::FSDirectory &data, Common::String
 	for (uint transfers = 0; transfers < 32 && !shouldQuit(); ++transfers) {
 		if (!isLocalName(scriptName, ".aex"))
 			return false;
+		const auto sceneName = scriptName.substr(0, scriptName.size() - 4);
+		const int geography = readScriptGeography(data, sceneName);
+		const auto disc = readDiscSection(data, geography / 100);
+		if (!disc.empty())
+			section = disc;
 		const auto scriptPath = scripts.appendComponent(scriptName);
 		AgesScript script;
 		AgesEntryResult result;
@@ -3168,7 +3363,7 @@ bool BlackDahliaEngine::runScriptChain(Common::FSDirectory &data, Common::String
 			warning("Black Dahlia: could not execute entry of %s", scriptName.c_str());
 			return false;
 		}
-		if (result.view && !scriptName.equalsIgnoreCase("C02A.AEX")) {
+		if (result.view && result.view->kind == 3 && !scriptName.equalsIgnoreCase("C02A.AEX")) {
 			AgesEntryResult init;
 			if (!script.executeViewInit(*result.view, previousScript, flags, sceneFlags, init) ||
 			    init.view || !init.script.empty())
@@ -3217,8 +3412,10 @@ bool BlackDahliaEngine::runScriptChain(Common::FSDirectory &data, Common::String
 				break;
 			case AgesEntryAction::kSetMusic: {
 				const auto music = findSceneFile(data, section.appendComponent("MUSIC"), action.media, false);
-				if (music.empty())
+				if (music.empty()) {
+					warning("Black Dahlia: music %s is missing in %s", action.media.c_str(), section.toString().c_str());
 					return false;
+				}
 				if (_sceneMusicPath != music) {
 					_sceneMusic.setSoundType(Audio::Mixer::kMusicSoundType);
 					if (!openSmacker(data, music, _sceneMusic) || !_sceneMusic.getAudioTrackCount())
@@ -3257,9 +3454,18 @@ bool BlackDahliaEngine::runScriptChain(Common::FSDirectory &data, Common::String
 			case AgesEntryAction::kSetInteraction:
 				// The destination view applies its INIT again when it opens.
 				break;
+			case AgesEntryAction::kEmergencySave:
+				// This transition can continue before save serialization is available.
+				break;
 			default:
+				warning("Black Dahlia: unsupported entry action %u in %s", uint(action.kind), scriptName.c_str());
 				return false;
 			}
+		}
+		if (result.view && result.view->kind == 0) {
+			const auto *view = result.view;
+			if (!showTransferView(data, section, script, *view, flags, sceneFlags, result, testTransferClick))
+				return false;
 		}
 		if (result.view) {
 			const auto viewPath = resolveDiscFile(data, section, discs, result.view->media, false);
@@ -3277,7 +3483,7 @@ bool BlackDahliaEngine::runScriptChain(Common::FSDirectory &data, Common::String
 			debug(1, "Black Dahlia: script chain entered %s/%s", scriptName.c_str(), result.view->name.c_str());
 			return true;
 		}
-		previousScript = scriptName.substr(0, scriptName.size() - 4);
+		previousScript = sceneName;
 		scriptName = Common::move(result.script);
 		entry = Common::move(result.entry);
 	}
@@ -3403,14 +3609,16 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	Common::Array<PanoramaHotspot> clickRegions;
 	bool initDisplay = !panorama || panorama->initDisplay;
 	const auto scriptName = scriptPath.baseName();
-	const bool ownOffice = scriptName.equalsIgnoreCase("C02A.AEX");
+	const bool ownOffice = scriptName.equalsIgnoreCase("C02A.AEX") || scriptName.equalsIgnoreCase("C02B.AEX");
 	const bool firstLocation = scriptName.equalsIgnoreCase("C01A.AEX") || scriptName.equalsIgnoreCase("C03A.AEX") ||
 	                           scriptName.equalsIgnoreCase("C05A.AEX");
 	const bool depot = scriptName.equalsIgnoreCase("C06A.AEX");
-	if (!singlePass && (ownOffice || firstLocation || depot)) {
+	const bool library = scriptName.equalsIgnoreCase("C09B.AEX");
+	if (!singlePass && (ownOffice || firstLocation || depot || library)) {
 		const auto *view = findView(sceneScript, panorama, media);
 		if (view && ((ownOffice && (view->name.equalsIgnoreCase("C02N1") || view->name.equalsIgnoreCase("N2"))) ||
 		             (firstLocation && view->name.equalsIgnoreCase("N1")) ||
+		             (library && view->name.equalsIgnoreCase("C09N1")) ||
 		             (depot && (view->name.equalsIgnoreCase("N1") || view->name.equalsIgnoreCase("N2") ||
 		                        view->name.equalsIgnoreCase("N3"))))) {
 			if (stillImage)
@@ -3429,6 +3637,8 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 		}
 	}
 	if (bootMode == 9 && (!interactiveView || interaction.brightness != 75 || initDisplay))
+		return false;
+	if (bootMode == 19 && !interactiveView)
 		return false;
 	if (stillImage) {
 		frame = interactiveView ? interaction.panorama.surfacePtr() : image.getSurface();
@@ -3451,7 +3661,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 			presentPanorama(*frame, offset);
 			frameCount = 1;
 		}
-		if (bootMode == 9 && frameCount)
+		if ((bootMode == 9 || bootMode == 19) && frameCount)
 			break;
 		Common::Event event;
 		const uint32 now = _system->getMillis();
@@ -3689,7 +3899,7 @@ bool BlackDahliaEngine::verifyIavfFiles(Common::FSDirectory &data) {
 	return !shortest.empty() && playSceneMovie(data, shortest);
 }
 
-bool BlackDahliaEngine::playIavf(Common::FSDirectory &data, const Common::Path &path) {
+bool BlackDahliaEngine::playIavf(Common::FSDirectory &data, const Common::Path &path, Common::Point *lastOrigin) {
 	Common::File file;
 	if (!file.open(path, data))
 		return false;
@@ -3745,6 +3955,8 @@ bool BlackDahliaEngine::playIavf(Common::FSDirectory &data, const Common::Path &
 				return false;
 			}
 			present(decoder, *frame);
+			if (lastOrigin)
+				*lastOrigin = Common::Point(MAX(0, (kWidth - frame->w) / 2), MAX(0, (kHeight - frame->h) / 2));
 		}
 	}
 
@@ -3843,6 +4055,9 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 18) {
 		if (!verifyTelephone(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il telefono.");
+	} else if (bootMode == 19) {
+		if (!verifySecondChapterEntry(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare il passaggio a CD1B.");
 	} else {
 		while (!shouldQuit()) {
 			const int choice = runMainMenu(data);

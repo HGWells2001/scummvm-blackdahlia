@@ -60,7 +60,7 @@ struct AgesEntryAction {
 	            kSetBrightness, kSetInitDisplay, kSetInteraction, kDrawOverlay, kSetPage, kRefreshView, kSetCentering,
 	            kOpenDetail, kCloseDetail, kRestoreDetail, kSetEventCursor, kWait, kPlaySpeech, kOpenWorldMap,
 	            kRestorePalette, kAppendNotebook, kSetCurrentActive, kPlayLoop, kSetLoopVolume, kShowTaskList,
-	            kDialTelephone, kStopSample, kPlayOverlayMovie };
+	            kDialTelephone, kStopSample, kPlayOverlayMovie, kEmergencySave };
 	Kind kind;
 	Common::String media;
 	uint16 first = 0;
@@ -71,7 +71,7 @@ struct AgesEntryResult {
 	Common::Array<AgesEntryAction> actions;
 	Common::String script;
 	Common::String entry;
-	const AgesBlock *view = nullptr;
+	const AgesBlock *view = nullptr; // Panorama or a script transfer through a fixed view.
 };
 
 struct AgesMenuChoice {

@@ -822,6 +822,8 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 				pending.actions.push_back({AgesEntryAction::kOpenWorldMap, {}});
 			else if (command == 90 && !argument)
 				pending.actions.push_back({AgesEntryAction::kDialTelephone, {}});
+			else if (command == 108 && !argument)
+				pending.actions.push_back({AgesEntryAction::kEmergencySave, {}});
 			else if (command == 0 && argument > 0 && argument <= 0x7fff)
 				pending.actions.push_back({AgesEntryAction::kShowTaskList, {}, argument});
 			else
@@ -848,7 +850,7 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 				return false;
 			const uint16 target = READ_LE_UINT16(record + 3);
 			const auto *view = Common::find_if(blocks.begin(), blocks.end(), [target](const AgesBlock &candidate) {
-				return candidate.offset == target && candidate.kind == kViewBlock;
+				return candidate.offset == target && (candidate.kind == kViewBlock || candidate.kind == kDetailBlock);
 			});
 			if (view == blocks.end())
 				return false;
