@@ -13,7 +13,7 @@
 - [ ] Estendere la mappa dalla terza variante in poi e implementare i percorsi speciali dei flag 256 e 257. Le prime due varianti usano la geografia DISKGEOG.DEF. Confrontare con l'originale la composizione delle foto aggiuntive e l'illuminazione delle aree selezionate.
 - [ ] Implementare e collaudare tutti gli enigmi, incluse soluzioni, errori, reset e stato persistente.
 - [ ] Integrare filmati, musica, audio di scena, effetti e le relative transizioni nella progressione.
-- [ ] Sostituire il menu di anteprima con il flusso di gioco normale e implementare e collaudare salvataggi e caricamenti.
+- [ ] Completare il menu e il flusso di gioco normale. I salvataggi ScummVM ripristinano stato AGES, panorama, taccuino, musica e ambiente. Verificare i comandi da interfaccia, il salvataggio d'emergenza e la persistenza delle future interazioni e dell'inventario.
 - [ ] Implementare e verificare vittoria, sconfitta e game over, inclusa la possibilità di riprendere.
 - [ ] Verificare il rilevamento e l'avvio sui layout originali disponibili senza preparazione manuale, incluse varianti e immagini disco ove presenti.
 - [ ] Ripetere un collaudo completo dall'apertura ai titoli di coda e documentare la copertura dei rami, delle soluzioni degli enigmi e dei salvataggi. Correggere ogni bug bloccante emerso.

@@ -37,7 +37,7 @@ Write-Output 'Game detection passed.'
 foreach ($mode in $Modes) {
     $log = Join-Path $testDirectory "mode-$mode.log"
     $null = Invoke-Engine @("--path=`"$GameData`"", '--gfx-mode=opengl', '--debuglevel=1', '--no-console',
-        "--config=`"$config`"", "--logfile=`"$log`"", "--boot-param=$mode", 'blackdahlia') "mode-$mode.txt"
+        "--config=`"$config`"", "--savepath=`"$testDirectory`"", "--logfile=`"$log`"", "--boot-param=$mode", 'blackdahlia') "mode-$mode.txt"
     if (!(Select-String -LiteralPath $log -SimpleMatch '--- Log closed successfully.')) {
         throw "Incomplete log for mode $mode. Logs: $testDirectory"
     }

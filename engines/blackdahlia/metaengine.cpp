@@ -19,6 +19,7 @@
 #include "common/formats/ini-file.h"
 #include "common/fs.h"
 #include "common/hashmap.h"
+#include "common/memstream.h"
 #include "common/ptr.h"
 #include "common/random.h"
 #include "common/substream.h"
@@ -52,6 +53,16 @@ struct AgesPanorama {
 	int horizontalOffset = 0;
 	uint16 brightness = 100;
 	bool initDisplay = true;
+};
+
+struct SavedGame {
+	AgesPanorama panorama;
+	AgesFlags flags;
+	AgesSceneFlags scenes;
+	Common::Array<Common::String> notebook;
+	Common::Path music;
+	Common::Path ambient;
+	byte ambientVolume = 100;
 };
 
 struct PanoramaHotspot {
@@ -124,10 +135,15 @@ public:
 	explicit BlackDahliaEngine(OSystem *system) : Engine(system) {}
 
 	bool hasFeature(EngineFeature feature) const override {
-		return feature == kSupportsReturnToLauncher;
+		return feature == kSupportsReturnToLauncher || feature == kSupportsLoadingDuringRuntime ||
+		       feature == kSupportsSavingDuringRuntime;
 	}
 
 	Common::Error run() override;
+	Common::Error loadGameStream(Common::SeekableReadStream *stream) override;
+	Common::Error saveGameStream(Common::WriteStream *stream, bool isAutosave) override;
+	bool canLoadGameStateCurrently(Common::U32String *msg) override { return _saveAvailable || _loadingFromMenu; }
+	bool canSaveGameStateCurrently(Common::U32String *msg) override { return _saveAvailable; }
 
 private:
 	bool interrupted();
@@ -158,6 +174,10 @@ private:
 	bool verifyMugBook(Common::FSDirectory &data);
 	bool verifyTelephone(Common::FSDirectory &data);
 	bool verifySecondChapterEntry(Common::FSDirectory &data);
+	bool verifySaves(Common::FSDirectory &data);
+	bool consumeLoadedGame(Common::FSDirectory &data, AgesPanorama &panorama);
+	bool playStory(Common::FSDirectory &data, const AgesPanorama &panorama, int bootMode);
+	void resetStory();
 	void updateSceneMusic();
 	bool previewScene(Common::FSDirectory &data, int bootMode, const AgesPanorama *panorama = nullptr);
 	bool previewView(Common::FSDirectory &data, int bootMode, const AgesPanorama *panorama,
@@ -193,9 +213,16 @@ private:
 	AgesFlags _flags;
 	AgesSceneFlags _sceneFlags;
 	Common::Array<Common::String> _notebook;
+	AgesPanorama _savePanorama;
+	Common::ScopedPtr<SavedGame> _loadedGame;
+	bool _playingStory = false;
+	bool _saveAvailable = false;
+	bool _loadingFromMenu = false;
 	Video::SmackerDecoder _sceneMusic;
 	Common::Path _sceneMusicPath;
 	Audio::SoundHandle _sceneAmbient;
+	Common::Path _sceneAmbientPath;
+	byte _sceneAmbientVolume = 100;
 	PanoramaProjection _projection;
 	Common::Array<byte> _panoramaPixels;
 };
@@ -936,6 +963,200 @@ static const AgesBlock *findView(const AgesScript &script, const AgesPanorama *p
 		}
 	}
 	return match;
+}
+
+static constexpr uint32 kSaveMagic = MKTAG('B', 'D', 'S', 'V');
+static constexpr uint16 kSaveVersion = 1;
+
+static bool writeSaveString(Common::WriteStream &stream, const Common::String &value) {
+	if (value.size() > 0xffff)
+		return false;
+	stream.writeUint16LE(value.size());
+	return stream.write(value.c_str(), value.size()) == value.size();
+}
+
+static bool readSaveString(Common::SeekableReadStream &stream, Common::String &value) {
+	const uint16 size = stream.readUint16LE();
+	if (stream.err() || stream.eos() || size > stream.size() - stream.pos())
+		return false;
+	Common::Array<char> buffer;
+	buffer.resize(size + 1);
+	if (stream.read(buffer.data(), size) != size || memchr(buffer.data(), 0, size))
+		return false;
+	value = Common::String(buffer.data(), size);
+	return true;
+}
+
+Common::Error BlackDahliaEngine::saveGameStream(Common::WriteStream *stream, bool isAutosave) {
+	if (!stream || !_saveAvailable || _flags.size() > 0xffff || _sceneFlags.size() > 0xffff || _notebook.size() > 0xffff)
+		return Common::kWritingFailed;
+	stream->writeUint32BE(kSaveMagic);
+	stream->writeUint16LE(kSaveVersion);
+	if (!writeSaveString(*stream, _savePanorama.script.toString()) ||
+	    !writeSaveString(*stream, _savePanorama.media.toString()) || !writeSaveString(*stream, _sceneMusicPath.toString()) ||
+	    !writeSaveString(*stream, _sceneAmbientPath.toString()))
+		return Common::kWritingFailed;
+	stream->writeByte(_sceneAmbientVolume);
+	stream->writeUint16LE(_savePanorama.blockOffset);
+	stream->writeSint32LE(_savePanorama.horizontalOffset);
+	stream->writeUint16LE(_savePanorama.brightness);
+	stream->writeByte(_savePanorama.initDisplay);
+	stream->writeUint16LE(_flags.size());
+	for (const auto &flag : _flags) {
+		stream->writeUint16LE(flag._key);
+		stream->writeByte(flag._value);
+	}
+	stream->writeUint16LE(_sceneFlags.size());
+	for (const auto &scene : _sceneFlags) {
+		if (!writeSaveString(*stream, scene._key))
+			return Common::kWritingFailed;
+		stream->writeByte(scene._value);
+	}
+	stream->writeUint16LE(_notebook.size());
+	for (const auto &note : _notebook) {
+		if (!writeSaveString(*stream, note))
+			return Common::kWritingFailed;
+	}
+	return stream->err() ? Common::kWritingFailed : Common::kNoError;
+}
+
+Common::Error BlackDahliaEngine::loadGameStream(Common::SeekableReadStream *stream) {
+	if (!stream || stream->readUint32BE() != kSaveMagic || stream->readUint16LE() != kSaveVersion)
+		return Common::kReadingFailed;
+	Common::ScopedPtr<SavedGame> saved(new SavedGame());
+	Common::String script, media, music, ambient;
+	if (!readSaveString(*stream, script) || !readSaveString(*stream, media) ||
+	    !readSaveString(*stream, music) || !readSaveString(*stream, ambient))
+		return Common::kReadingFailed;
+	saved->panorama.script = Common::Path(script);
+	saved->panorama.media = Common::Path(media);
+	saved->music = Common::Path(music);
+	saved->ambient = Common::Path(ambient);
+	saved->ambientVolume = stream->readByte();
+	saved->panorama.blockOffset = stream->readUint16LE();
+	saved->panorama.horizontalOffset = stream->readSint32LE();
+	saved->panorama.brightness = stream->readUint16LE();
+	const byte display = stream->readByte();
+	if (!saved->panorama.blockOffset || saved->panorama.horizontalOffset < -16384 || saved->panorama.horizontalOffset > 16384 ||
+	    saved->panorama.brightness > 100 || saved->ambientVolume > 100 || display > 1 || stream->err() || stream->eos())
+		return Common::kReadingFailed;
+	saved->panorama.initDisplay = display != 0;
+
+	const uint16 flags = stream->readUint16LE();
+	for (uint i = 0; i < flags; ++i) {
+		const uint16 id = stream->readUint16LE();
+		const byte value = stream->readByte();
+		if (id > 0x7fff || value > 1 || saved->flags.contains(id) || stream->err() || stream->eos())
+			return Common::kReadingFailed;
+		saved->flags[id] = value != 0;
+	}
+	const uint16 scenes = stream->readUint16LE();
+	for (uint i = 0; i < scenes; ++i) {
+		Common::String name;
+		if (!readSaveString(*stream, name) || name.empty())
+			return Common::kReadingFailed;
+		const byte value = stream->readByte();
+		if (value > 1 || saved->scenes.contains(name) || stream->err() || stream->eos())
+			return Common::kReadingFailed;
+		saved->scenes[name] = value != 0;
+	}
+	const uint16 notes = stream->readUint16LE();
+	for (uint i = 0; i < notes; ++i) {
+		Common::String note;
+		if (!readSaveString(*stream, note))
+			return Common::kReadingFailed;
+		saved->notebook.push_back(Common::move(note));
+	}
+	if (stream->err() || stream->eos())
+		return Common::kReadingFailed;
+
+	Common::FSDirectory data(Common::FSNode(ConfMan.getPath("path")), 4);
+	AgesScript ages;
+	const auto &view = saved->panorama;
+	const Common::Path scriptPath = Common::Path("BDAHLIA/SCRIPT").appendComponent(view.script.baseName());
+	if (!isLocalName(view.script.baseName(), ".aex") || !view.script.equalsIgnoreCase(scriptPath) ||
+	    !data.hasFile(view.media) || (!saved->music.empty() && !data.hasFile(saved->music)) ||
+	    (!saved->ambient.empty() && (!isLocalName(saved->ambient.baseName(), ".wav") || !data.hasFile(saved->ambient))) ||
+	    !loadAgesScript(data, view.script, ages) || !findView(ages, &view, view.media))
+		return Common::kReadingFailed;
+	_loadedGame.reset(saved.release());
+	return Common::kNoError;
+}
+
+bool BlackDahliaEngine::consumeLoadedGame(Common::FSDirectory &data, AgesPanorama &panorama) {
+	if (!_loadedGame)
+		return false;
+	Common::ScopedPtr<SavedGame> saved(_loadedGame.release());
+	Common::ScopedPtr<Audio::SeekableAudioStream> ambient;
+	if (!saved->ambient.empty()) {
+		auto *stream = data.createReadStreamForMember(saved->ambient);
+		ambient.reset(stream ? Audio::makeWAVStream(stream, DisposeAfterUse::YES) : nullptr);
+		if (!ambient)
+			return false;
+	}
+	if (saved->music != _sceneMusicPath) {
+		_sceneMusic.close();
+		_sceneMusicPath = Common::Path();
+		if (!saved->music.empty()) {
+			_sceneMusic.setSoundType(Audio::Mixer::kMusicSoundType);
+			if (!openSmacker(data, saved->music, _sceneMusic) || !_sceneMusic.getAudioTrackCount())
+				return false;
+			_sceneMusicPath = saved->music;
+			_sceneMusic.start();
+		}
+	}
+	_mixer->stopHandle(_sceneAmbient);
+	_sceneAmbientPath = Common::move(saved->ambient);
+	_sceneAmbientVolume = saved->ambientVolume;
+	if (ambient)
+		_mixer->playStream(Audio::Mixer::kSFXSoundType, &_sceneAmbient, Audio::makeLoopingAudioStream(ambient.release(), 0),
+		                   -1, _sceneAmbientVolume * Audio::Mixer::kMaxChannelVolume / 100);
+	_flags = Common::move(saved->flags);
+	_sceneFlags = Common::move(saved->scenes);
+	_notebook = Common::move(saved->notebook);
+	panorama = Common::move(saved->panorama);
+	return true;
+}
+
+bool BlackDahliaEngine::verifySaves(Common::FSDirectory &data) {
+	_savePanorama = {Common::Path("BDAHLIA/SCRIPT/C02A.AEX"), Common::Path("P1A/C02S1.PCX"), 0x14f9,
+	                 2230, 75, false};
+	_flags[100] = true;
+	_flags[102] = false;
+	_sceneFlags["JP102PH"] = true;
+	_notebook.push_back("Voce di collaudo");
+	_sceneMusicPath = Common::Path("P1A/MUSIC/BDMUS01.SMK");
+	_sceneAmbientPath = Common::Path("P1A/C04AMB.WAV");
+	_sceneAmbientVolume = 50;
+	_saveAvailable = true;
+	Common::MemoryWriteStreamDynamic bytes(DisposeAfterUse::YES);
+	const auto encoded = saveGameStream(&bytes, false);
+	const auto persisted = saveGameState(77, "Prova Black Dahlia");
+	_saveAvailable = false;
+	if (encoded.getCode() != Common::kNoError || persisted.getCode() != Common::kNoError ||
+	    !getMetaEngine()->querySaveMetaInfos(ConfMan.getActiveDomainName().c_str(), 77).isValid())
+		return false;
+
+	_flags.clear();
+	_sceneFlags.clear();
+	_notebook.clear();
+	_sceneMusicPath = Common::Path();
+	_sceneAmbientPath = Common::Path();
+	_sceneAmbientVolume = 100;
+	Common::MemoryReadStream truncated(bytes.getData(), bytes.size() - 1);
+	if (loadGameStream(&truncated).getCode() == Common::kNoError || _loadedGame ||
+	    loadGameState(77).getCode() != Common::kNoError)
+		return false;
+	AgesPanorama saved;
+	if (!consumeLoadedGame(data, saved) || saved.script != _savePanorama.script || saved.media != _savePanorama.media ||
+	    saved.blockOffset != 0x14f9 || saved.horizontalOffset != 2230 || saved.brightness != 75 || saved.initDisplay ||
+	    !_flags.getValOrDefault(100) || _flags.getValOrDefault(102, true) || !_sceneFlags.getValOrDefault("jp102ph") ||
+	    _notebook.size() != 1 || _notebook[0] != "Voce di collaudo" || _sceneMusicPath.empty() ||
+	    !_mixer->isSoundHandleActive(_sceneAmbient) || _mixer->getChannelVolume(_sceneAmbient) != Audio::Mixer::kMaxChannelVolume / 2 ||
+	    !previewScene(data, 9, &saved))
+		return false;
+	debug(1, "Black Dahlia: verified save listing, AGES state, notebook and resumed office panorama");
+	return true;
 }
 
 static bool sameTransitionMovies(const Common::Array<Common::Path> &left, const Common::Array<Common::Path> &right) {
@@ -3347,6 +3568,9 @@ bool BlackDahliaEngine::runScriptChain(Common::FSDirectory &data, Common::String
 		}
 	} ambient{_mixer, {}};
 	Common::String ambientName;
+	Common::Path ambientPath;
+	byte ambientVolume = 100;
+	bool emergencySave = false;
 	int horizontalOffset = 0;
 	for (uint transfers = 0; transfers < 32 && !shouldQuit(); ++transfers) {
 		if (!isLocalName(scriptName, ".aex"))
@@ -3403,11 +3627,14 @@ bool BlackDahliaEngine::runScriptChain(Common::FSDirectory &data, Common::String
 				_mixer->playStream(Audio::Mixer::kSFXSoundType, &ambient.handle, Audio::makeLoopingAudioStream(wave, 0),
 				                   -1, volume * Audio::Mixer::kMaxChannelVolume / 100);
 				ambientName = action.media;
+				ambientPath = path;
+				ambientVolume = volume;
 				break;
 			}
 			case AgesEntryAction::kSetLoopVolume:
 				if (!ambientName.equalsIgnoreCase(action.media))
 					return false;
+				ambientVolume = action.first;
 				_mixer->setChannelVolume(ambient.handle, action.first * Audio::Mixer::kMaxChannelVolume / 100);
 				break;
 			case AgesEntryAction::kSetMusic: {
@@ -3455,7 +3682,7 @@ bool BlackDahliaEngine::runScriptChain(Common::FSDirectory &data, Common::String
 				// The destination view applies its INIT again when it opens.
 				break;
 			case AgesEntryAction::kEmergencySave:
-				// This transition can continue before save serialization is available.
+				emergencySave = true;
 				break;
 			default:
 				warning("Black Dahlia: unsupported entry action %u in %s", uint(action.kind), scriptName.c_str());
@@ -3466,6 +3693,7 @@ bool BlackDahliaEngine::runScriptChain(Common::FSDirectory &data, Common::String
 			const auto *view = result.view;
 			if (!showTransferView(data, section, script, *view, flags, sceneFlags, result, testTransferClick))
 				return false;
+			emergencySave = true;
 		}
 		if (result.view) {
 			const auto viewPath = resolveDiscFile(data, section, discs, result.view->media, false);
@@ -3477,9 +3705,17 @@ bool BlackDahliaEngine::runScriptChain(Common::FSDirectory &data, Common::String
 			panorama.horizontalOffset = horizontalOffset;
 			_mixer->stopHandle(_sceneAmbient);
 			_sceneAmbient = ambient.handle;
+			_sceneAmbientPath = Common::move(ambientPath);
+			_sceneAmbientVolume = ambientVolume;
 			ambient.transferred = true;
 			_flags = Common::move(flags);
 			_sceneFlags = Common::move(sceneFlags);
+			if (emergencySave && _playingStory) {
+				_savePanorama = panorama;
+				_saveAvailable = true;
+				saveAutosaveIfEnabled();
+				_saveAvailable = false;
+			}
 			debug(1, "Black Dahlia: script chain entered %s/%s", scriptName.c_str(), result.view->name.c_str());
 			return true;
 		}
@@ -3499,16 +3735,33 @@ bool BlackDahliaEngine::startGame(Common::FSDirectory &data, bool verifyOnly) {
 	                                       panorama.horizontalOffset == 2550 - kWidth / 2 &&
 	                                       _sceneFlags.getValOrDefault("cin100a2", false) &&
 	                                       _flags.getValOrDefault(101, false) && _flags.getValOrDefault(107, false));
-	const bool ok = opened && expected && previewScene(data, verifyOnly ? 9 : 0, &panorama);
+	const bool ok = opened && expected && playStory(data, panorama, verifyOnly ? 9 : 0);
+	if (!opened || !expected)
+		resetStory();
+	for (auto &sample : samples)
+		_mixer->stopHandle(sample);
+	return ok || shouldQuit();
+}
+
+bool BlackDahliaEngine::playStory(Common::FSDirectory &data, const AgesPanorama &panorama, int bootMode) {
+	_playingStory = bootMode == 0;
+	const bool ok = previewScene(data, bootMode, &panorama);
+	resetStory();
+	return ok || shouldQuit();
+}
+
+void BlackDahliaEngine::resetStory() {
+	_playingStory = false;
+	_saveAvailable = false;
+	_loadedGame.reset();
 	_notebook.clear();
 	_flags.clear();
 	_sceneFlags.clear();
 	_mixer->stopHandle(_sceneAmbient);
+	_sceneAmbientPath = Common::Path();
+	_sceneAmbientVolume = 100;
 	_sceneMusic.close();
 	_sceneMusicPath = Common::Path();
-	for (auto &sample : samples)
-		_mixer->stopHandle(sample);
-	return ok || shouldQuit();
 }
 
 bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, const AgesPanorama *panorama,
@@ -3675,7 +3928,19 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 		int clickedLink = -1;
 		bool goBack = false;
 		bool redrawRegions = false;
-		while (_eventMan->pollEvent(event)) {
+		const auto pollPanoramaEvent = [&] {
+			_saveAvailable = _playingStory && panorama && panorama->blockOffset && frame;
+			if (_saveAvailable) {
+				_savePanorama = *panorama;
+				_savePanorama.horizontalOffset = offset;
+				_savePanorama.brightness = interaction.brightness;
+				_savePanorama.initDisplay = initDisplay;
+			}
+			const bool ready = _eventMan->pollEvent(event);
+			_saveAvailable = false;
+			return ready && !_loadedGame;
+		};
+		while (pollPanoramaEvent()) {
 			if (event.type == Common::EVENT_KEYDOWN) {
 				if (event.kbd.keycode == Common::KEYCODE_ESCAPE || event.kbd.keycode == Common::KEYCODE_BACKSPACE)
 					done = true;
@@ -3776,6 +4041,17 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 					openLinks |= clickedLink >= 0;
 				}
 			}
+		}
+		if (_loadedGame) {
+			if (consumeLoadedGame(data, next)) {
+				history.clear();
+				_mixer->stopHandle(interaction.sound);
+				return true;
+			}
+			GUI::MessageDialog error("Impossibile ripristinare il salvataggio.");
+			error.runModal();
+			restorePalette();
+			redrawRegions = true;
 		}
 		if (done || (singlePass && (stillImage || decoder.endOfVideo())))
 			break;
@@ -3998,6 +4274,7 @@ int BlackDahliaEngine::runMainMenu(Common::FSDirectory &data) {
 	Common::U32StringArray alternatives;
 	alternatives.push_back(Common::U32String("Esci"));
 	alternatives.push_back(Common::U32String("Panorami"));
+	alternatives.push_back(Common::U32String("Carica partita"));
 	GUI::MessageDialog dialog(Common::U32String("D: dettagli. V: filmati. N: viste collegate. H: aree di passaggio. B: vista precedente. Backspace: menu."),
 	                          Common::U32String("Nuova partita"), alternatives);
 	return dialog.runModal();
@@ -4058,12 +4335,36 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 19) {
 		if (!verifySecondChapterEntry(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il passaggio a CD1B.");
+	} else if (bootMode == 20) {
+		if (!verifySaves(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare i salvataggi.");
 	} else {
-		while (!shouldQuit()) {
+		if (!bootMode && ConfMan.hasKey("save_slot")) {
+			AgesPanorama saved;
+			const int slot = ConfMan.getInt("save_slot");
+			if (loadGameState(slot).getCode() != Common::kNoError || !consumeLoadedGame(data, saved) ||
+			    !playStory(data, saved, 0))
+				result = Common::Error(Common::kReadingFailed, "Impossibile caricare la partita.");
+		}
+		while (!shouldQuit() && result.getCode() == Common::kNoError) {
 			const int choice = runMainMenu(data);
-			if (shouldQuit() || (choice != GUI::kMessageOK && choice != GUI::kMessageAlt + 1))
+			if (shouldQuit() || (choice != GUI::kMessageOK && choice != GUI::kMessageAlt + 1 && choice != GUI::kMessageAlt + 2))
 				break;
-			if (!(choice == GUI::kMessageOK ? startGame(data, false) : browsePanoramas(data, false))) {
+			bool ok = true;
+			if (choice == GUI::kMessageOK) {
+				ok = startGame(data, false);
+			} else if (choice == GUI::kMessageAlt + 1) {
+				ok = browsePanoramas(data, false);
+			} else {
+				_loadingFromMenu = true;
+				const bool loaded = loadGameDialog();
+				_loadingFromMenu = false;
+				if (loaded) {
+					AgesPanorama saved;
+					ok = consumeLoadedGame(data, saved) && playStory(data, saved, 0);
+				}
+			}
+			if (!ok) {
 				GUI::MessageDialog error("Impossibile aprire il panorama selezionato.");
 				error.runModal();
 			}
@@ -4076,6 +4377,13 @@ Common::Error BlackDahliaEngine::run() {
 class MetaEngine final : public AdvancedMetaEngine<ADGameDescription> {
 public:
 	const char *getName() const override { return "blackdahlia"; }
+
+	bool hasFeature(MetaEngineFeature feature) const override {
+		return feature == kSupportsListSaves || feature == kSupportsLoadingDuringStartup ||
+		       feature == kSupportsDeleteSave || feature == kSavesSupportMetaInfo ||
+		       feature == kSavesSupportThumbnail || feature == kSavesSupportCreationDate ||
+		       feature == kSavesSupportPlayTime || feature == kSimpleSavesNames || feature == kSavesUseExtendedFormat;
+	}
 
 	Common::Error createInstance(OSystem *system, Engine **engine,
 	                             const ADGameDescription *) const override {
