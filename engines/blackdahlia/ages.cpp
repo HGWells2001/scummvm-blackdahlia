@@ -443,7 +443,7 @@ Common::Rect AgesScript::getHotspotBounds(const AgesEvent &event, bool detail) c
 
 const AgesBlock *AgesScript::findDetail(uint16 offset) const {
 	for (const auto &block : blocks) {
-		if (block.offset == offset && block.kind == kDetailBlock)
+		if (block.offset == offset && (block.kind == kDetailBlock || block.kind == kNamedBlock))
 			return &block;
 	}
 	return nullptr;
@@ -535,7 +535,7 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 			const uint16 y = READ_LE_UINT16(record + 12);
 			const uint16 x = READ_LE_UINT16(record + 14);
 			if (record[9]) {
-				if (block.kind != kDetailBlock || !media.hasSuffixIgnoreCase(".pcx") || x || y)
+				if ((block.kind != kDetailBlock && block.kind != kNamedBlock) || !media.hasSuffixIgnoreCase(".pcx") || x || y)
 					return false;
 				pending.actions.push_back({AgesEntryAction::kRestoreDetail, Common::move(media)});
 			} else if (media.hasSuffixIgnoreCase(".bbm") || media.hasSuffixIgnoreCase(".pcx"))
@@ -553,6 +553,11 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 			pending.actions.push_back({AgesEntryAction::kSetInteraction, {}, READ_LE_UINT16(record + 3), uint16(pc->opcode == 0x12)});
 			break;
 		}
+		case 0x13:
+			if (size != 7 || READ_LE_UINT16(record + 3) >= block.events.size())
+				return false;
+			pending.actions.push_back({AgesEntryAction::kSetEventCursor, {}, READ_LE_UINT16(record + 3), READ_LE_UINT16(record + 5)});
+			break;
 		case 0x25: {
 			Common::String media;
 			if (size != 14 || !readLiteral(READ_LE_UINT16(record + 3), media) || media.empty() ||
@@ -572,7 +577,7 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 			pending.actions.push_back({AgesEntryAction::kOpenDetail, {}, READ_LE_UINT16(record + 3)});
 			break;
 		case 0x2f:
-			if (size != 3 || block.kind != kDetailBlock)
+			if (size != 3 || (block.kind != kDetailBlock && block.kind != kNamedBlock))
 				return false;
 			pending.actions.push_back({AgesEntryAction::kCloseDetail, {}});
 			break;

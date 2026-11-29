@@ -75,3 +75,9 @@ Il motore è un'anteprima tecnica. La progressione completa, il finale e i salva
 - Il cassetto centrale apre l'articolo `coi_article` tramite la chiamata AGES a `0x2394`. Alla chiusura viene eseguito il ripristino `C02Z4A.PCX` indicato dall'istruzione successiva. Il clic di uscita dal dettaglio annidato viene consumato prima di riprendere la vista chiamante.
 - Build Windows Release x64, rilevamento e regressioni `7` e `12` riusciti. Il test comprende l'animazione di apertura, la chiamata al PCX dell'articolo e il ripristino del cassetto.
 - Riprendere dai blocchi nominati `nazi_notes` a `0x23cc` e `pensky_notes` a `0x2958` in `C02A.AEX`. Sono blocchi di tipo 2 con INIT, pulsanti di uscita e navigazione fra pagine. `pensky_notes` contiene anche un evento ACTIVE. La raccolta e la consultazione dei documenti richiedono ancora sviluppo.
+
+## Note con quattro pagine
+
+- Il cassetto centrale apre `nazi_notes`, esegue l'INIT e permette di sfogliare le quattro pagine con i rettangoli dello script. I flag 301–304 guidano i rami originali e il pulsante avanti viene disabilitato all'ultima pagina. La chiusura ripristina il cassetto e conserva i flag modificati dal documento.
+- Build Windows Release x64, rilevamento e test `7` e `12` superati. Il test passa dalla prima alla quarta pagina e ritorna alla prima, verifica il rifiuto di avanzare oltre l'ultima e chiude con l'evento sinistro previsto dallo script. Sono stati ripetuti anche l'apertura dei cassetti e dei dettagli semplici.
+- I cambi di puntatore richiesti dall'opcode `0x13` sono letti e registrati nel log. L'immagine del puntatore resta da collegare. Le note Pensky richiedono l'evento ACTIVE e il comando di inventario `0x30`, ancora da implementare.

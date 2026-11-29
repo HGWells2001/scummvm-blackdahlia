@@ -149,6 +149,8 @@ private:
 	bool verifyOfficeLight(Common::FSDirectory &data);
 	bool verifyOfficeWalk(Common::FSDirectory &data);
 	bool verifyOfficeDetails(Common::FSDirectory &data);
+	bool showPagedDocument(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
+	                       const AgesBlock &document, bool verifyOnly);
 	bool showScriptDetail(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
 	                      const AgesBlock &detail, const Common::Point *testClick, uint depth = 0, int testEvent = -1);
 	bool enterOfficeView(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
@@ -1073,6 +1075,8 @@ bool BlackDahliaEngine::showScriptDetail(Common::FSDirectory &data, const Common
                                         const AgesBlock &detail, const Common::Point *testClick, uint depth, int testEvent) {
 	if (depth >= 16)
 		return false;
+	if (detail.kind == 2)
+		return showPagedDocument(data, section, script, detail, testClick != nullptr);
 	const bool still = isLocalName(detail.media, ".pcx");
 	if (!still && !isLocalName(detail.media, ".ssk") && !isLocalName(detail.media, ".smk"))
 		return false;
@@ -1181,6 +1185,124 @@ bool BlackDahliaEngine::showScriptDetail(Common::FSDirectory &data, const Common
 		_system->delayMillis(10);
 	}
 	return false;
+}
+
+bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
+                                         const AgesBlock &document, bool verifyOnly) {
+	AgesFlags flags = _flags;
+	AgesSceneFlags scenes = _sceneFlags;
+	AgesEntryResult init;
+	if (!script.executeViewInit(document, {}, flags, scenes, init) || init.view || !init.script.empty())
+		return false;
+	for (const auto &event : document.events) {
+		if (event.kind == 8)
+			return false;
+	}
+	Graphics::ManagedSurface page;
+	Common::HashMap<uint, bool> enabled;
+	Common::Point origin;
+	const auto apply = [&](const AgesEntryResult &result, bool &closed) {
+		Common::String filename;
+		for (const auto &action : result.actions) {
+			switch (action.kind) {
+			case AgesEntryAction::kRestoreDetail:
+				filename = action.media;
+				break;
+			case AgesEntryAction::kSetInteraction:
+				enabled[action.first] = action.second != 0;
+				break;
+			case AgesEntryAction::kSetEventCursor:
+				debug(2, "Black Dahlia: document cursor %u for event %u", action.second, action.first);
+				break;
+			case AgesEntryAction::kPlaySample: {
+				if (!isLocalName(action.media, ".wav"))
+					return false;
+				auto *stream = data.createReadStreamForMember(section.appendComponent(action.media));
+				auto *sound = stream ? Audio::makeWAVStream(stream, DisposeAfterUse::YES) : nullptr;
+				if (!sound)
+					return false;
+				Audio::SoundHandle handle;
+				_mixer->playStream(Audio::Mixer::kSFXSoundType, &handle, sound);
+				break;
+			}
+			case AgesEntryAction::kCloseDetail:
+				closed = true;
+				break;
+			default:
+				return false;
+			}
+		}
+		if (!filename.empty()) {
+			Image::PCXDecoder image;
+			if (!isLocalName(filename, ".pcx") || !loadSceneImage(data, section.appendComponent(filename), image) ||
+			    image.getSurface()->w > kWidth || image.getSurface()->h > kHeight)
+				return false;
+			page.copyFrom(*image.getSurface());
+			origin = Common::Point((kWidth - page.w) / 2, (kHeight - page.h) / 2);
+			_system->getPaletteManager()->setPalette(image.getPalette());
+			_system->fillScreen(0);
+			_system->copyRectToScreen(page.getPixels(), page.pitch, origin.x, origin.y, page.w, page.h);
+			_system->updateScreen();
+		}
+		return true;
+	};
+	bool closed = false;
+	if (!apply(init, closed) || page.empty())
+		return false;
+	const auto execute = [&](uint index) {
+		if (!enabled.getValOrDefault(index, true))
+			return false;
+		AgesEntryResult result;
+		AgesFlags pending = flags;
+		AgesSceneFlags pendingScenes = scenes;
+		if (!script.executeViewEvent(document, index, pending, pendingScenes, result) ||
+		    result.view || !result.script.empty() || !apply(result, closed))
+			return false;
+		flags = Common::move(pending);
+		scenes = Common::move(pendingScenes);
+		return true;
+	};
+	if (verifyOnly) {
+		// The four-page Nazi notes exercise each transition in both directions.
+		if (!document.name.equalsIgnoreCase("nazi_notes") || !flags.getValOrDefault(301))
+			return false;
+		for (uint16 pageFlag = 302; pageFlag <= 304; ++pageFlag) {
+			if (!execute(4) || !flags.getValOrDefault(pageFlag))
+				return false;
+		}
+		if (execute(4))
+			return false;
+		for (uint16 pageFlag = 304; pageFlag >= 302; --pageFlag) {
+			if (!execute(3) || flags.getValOrDefault(pageFlag))
+				return false;
+		}
+		if (!execute(3) || !closed)
+			return false;
+	} else {
+		Common::Event event;
+		while (!closed && !shouldQuit()) {
+			updateSceneMusic();
+			while (_eventMan->pollEvent(event)) {
+				if (event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE)
+					closed = true;
+				if (event.type != Common::EVENT_LBUTTONUP)
+					continue;
+				for (uint i = 0; i < document.events.size(); ++i) {
+					if (enabled.getValOrDefault(i, true) &&
+					    script.getHotspotBounds(document.events[i], true).contains(event.mouse.x - origin.x, event.mouse.y - origin.y)) {
+						execute(i);
+						break;
+					}
+				}
+			}
+			_system->delayMillis(10);
+		}
+	}
+	if (shouldQuit())
+		return false;
+	_flags = Common::move(flags);
+	_sceneFlags = Common::move(scenes);
+	return true;
 }
 
 bool BlackDahliaEngine::applyViewEvent(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
@@ -1295,9 +1417,16 @@ bool BlackDahliaEngine::applyViewEvent(Common::FSDirectory &data, const Common::
 		_system->fillScreen(0);
 		_system->updateScreen();
 	}
+	const AgesFlags beforeDetail = _flags;
 	if (shouldQuit() || (!movie.empty() && !playSceneMovie(data, movie)) ||
 	    (detail && !showScriptDetail(data, section, script, *detail, testClick)))
 		return false;
+	if (detail) {
+		for (const auto &flag : _flags) {
+			if (flag._value != beforeDetail.getValOrDefault(flag._key))
+				flags[flag._key] = flag._value;
+		}
+	}
 	if (!updated.empty())
 		state.panorama = Common::move(updated);
 	state.enabled = Common::move(enabled);
@@ -1530,6 +1659,8 @@ bool BlackDahliaEngine::verifyOfficeDetails(Common::FSDirectory &data) {
 		}
 		const auto *drawer = script.findDetail(0x22f0);
 		if (!drawer || !showScriptDetail(data, section, script, *drawer, &inside, 0, 1))
+			return false;
+		if (!showScriptDetail(data, section, script, *drawer, &inside, 0, 2))
 			return false;
 		debug(1, "Black Dahlia: verified eight office detail interactions and their exit hotspots");
 		return true;
