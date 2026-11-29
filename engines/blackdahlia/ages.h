@@ -72,6 +72,16 @@ struct AgesEntryResult {
 	const AgesBlock *view = nullptr;
 };
 
+struct AgesMenuChoice {
+	uint16 offset;
+	Common::String label;
+};
+
+struct AgesMenuCall {
+	uint16 instruction = 0;
+	uint16 menuIndex = 0;
+};
+
 struct AgesScript {
 	Common::Array<Common::String> symbols;
 	Common::Array<Common::String> resources;
@@ -88,7 +98,13 @@ struct AgesScript {
 	bool executeViewInit(const AgesBlock &view, const Common::String &previousScript, AgesFlags &flags,
 	                     AgesSceneFlags &sceneFlags, AgesEntryResult &result) const;
 	bool executeViewEvent(const AgesBlock &view, uint index, AgesFlags &flags, AgesSceneFlags &sceneFlags,
-	                      AgesEntryResult &result) const;
+	                      AgesEntryResult &result, AgesMenuCall *menuCall = nullptr) const;
+	bool resumeViewMenu(const AgesBlock &view, uint index, const AgesMenuCall &call, AgesFlags &flags,
+	                    AgesSceneFlags &sceneFlags, AgesEntryResult &result) const;
+	bool getMenuChoices(const AgesBlock &block, uint index, const AgesFlags &flags, const AgesSceneFlags &sceneFlags,
+	                    Common::Array<AgesMenuChoice> &choices) const;
+	bool executeMenuChoice(const AgesBlock &block, uint index, uint16 choiceOffset, AgesFlags &flags,
+	                       AgesSceneFlags &sceneFlags, AgesEntryResult &result) const;
 	Common::Rect getHotspotBounds(const AgesEvent &event, bool detail = false) const;
 	uint16 getHotspotCursor(const AgesEvent &event) const;
 	const AgesBlock *findDetail(uint16 offset) const;
@@ -99,7 +115,11 @@ struct AgesScript {
 private:
 	const AgesEvent *findInit(const AgesBlock &block) const;
 	bool executeEvent(const AgesBlock &block, const AgesEvent &event, const Common::String &previousScript,
-	                  bool allowReturn, AgesFlags &flags, AgesSceneFlags &sceneFlags, AgesEntryResult &result) const;
+	                  bool allowReturn, AgesFlags &flags, AgesSceneFlags &sceneFlags, AgesEntryResult &result,
+	                  uint16 start = 0, uint16 choiceEnd = 0, AgesMenuCall *menuCall = nullptr) const;
+	bool scanMenu(const AgesEvent &menu, const AgesFlags &flags, const AgesSceneFlags *sceneFlags,
+	              const Common::String *previousScript, uint depth, uint &remainingNodes, bool &available,
+	              Common::Array<AgesMenuChoice> *choices = nullptr) const;
 	bool evaluateOperand(const AgesEvent &event, const byte *operand, const AgesFlags &flags,
 	                     const AgesSceneFlags *sceneFlags, const Common::String *previousScript,
 	                     uint depth, uint &remainingNodes, bool &value) const;

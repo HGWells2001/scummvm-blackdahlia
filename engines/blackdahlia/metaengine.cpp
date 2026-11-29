@@ -602,6 +602,40 @@ static bool verifyAgesConditions(const AgesScript &scene, const AgesFlags &flags
 	return checked == 3;
 }
 
+static bool verifyAgesMenu(const AgesScript &scene, AgesFlags flags) {
+	const auto *view = scene.getInitialView("start");
+	if (!view || view->events.size() <= 2)
+		return false;
+	AgesSceneFlags scenes;
+	AgesEntryResult result;
+	AgesMenuCall call;
+	if (!scene.executeViewEvent(*view, 2, flags, scenes, result, &call) ||
+	    call.instruction != 0xb09 || call.menuIndex != 1 || !result.actions.empty())
+		return false;
+	Common::Array<AgesMenuChoice> choices;
+	if (!scene.getMenuChoices(*view, call.menuIndex, flags, scenes, choices) ||
+	    choices.size() != 2 || choices[0].offset != 0xa19 || choices[1].offset != 0xa45)
+		return false;
+	if (!scene.executeMenuChoice(*view, call.menuIndex, choices[0].offset, flags, scenes, result) ||
+	    result.actions.size() != 2 || result.actions[0].kind != AgesEntryAction::kSetSubtitle ||
+	    result.actions[1].kind != AgesEntryAction::kPlayMovie || !scenes.getValOrDefault("bs101ia"))
+		return false;
+	if (scene.executeMenuChoice(*view, call.menuIndex, choices[0].offset, flags, scenes, result) ||
+	    !scene.resumeViewMenu(*view, 2, call, flags, scenes, result) || !result.actions.empty())
+		return false;
+	scenes["bs101c1a"] = scenes["bs101ic2"] = scenes["dw106ib"] = true;
+	if (!scene.getMenuChoices(*view, call.menuIndex, flags, scenes, choices) ||
+	    choices.size() != 1 || choices[0].offset != 0xab3 ||
+	    !scene.executeMenuChoice(*view, call.menuIndex, choices[0].offset, flags, scenes, result) ||
+	    result.actions.size() != 1 || result.actions[0].kind != AgesEntryAction::kPlayMovie ||
+	    !scenes.getValOrDefault("bs101id") || !flags.getValOrDefault(105))
+		return false;
+	return scene.getMenuChoices(*view, call.menuIndex, flags, scenes, choices) && choices.empty() &&
+	       scene.resumeViewMenu(*view, 2, call, flags, scenes, result) && result.actions.size() == 1 &&
+	       result.actions[0].kind == AgesEntryAction::kSetInteraction && result.actions[0].first == 2 &&
+	       result.actions[0].second == 0;
+}
+
 static bool verifyAgesEntry(Common::FSDirectory &data, const AgesScript &scene, const AgesFlags &startupFlags) {
 	AgesFlags flags = startupFlags;
 	AgesSceneFlags sceneFlags;
@@ -710,6 +744,11 @@ bool BlackDahliaEngine::verifyAgesFiles(Common::FSDirectory &data) {
 		warning("Black Dahlia: AGES opening condition regression failed");
 		return false;
 	}
+	if (!verifyAgesMenu(scene, flags)) {
+		warning("Black Dahlia: AGES menu selection regression failed");
+		return false;
+	}
+	debug(1, "Black Dahlia: verified AGES menu enumeration, selection and caller resumption");
 	debug(1, "Black Dahlia: verified AGES scene flags and nested dialogue conditions");
 	if (!verifyAgesEntry(data, scene, flags)) {
 		warning("Black Dahlia: AGES entry regression failed");
