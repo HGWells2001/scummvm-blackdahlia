@@ -165,6 +165,8 @@ private:
 	                     const AgesBlock &view, ViewInteractionState &state, bool &initDisplay);
 	bool walkOffice(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
 	                const AgesBlock &view, const PanoramaLink &link, ViewInteractionState &state, AgesPanorama &next);
+	bool runViewDialogue(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
+	                     const AgesBlock &view, uint index, ViewInteractionState &state, uint16 testChoice = 0);
 	bool applyViewEvent(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
 	                    const AgesBlock &view, uint index, ViewInteractionState &state,
 	                    const Common::Point *testClick = nullptr);
@@ -1558,6 +1560,102 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 	return true;
 }
 
+bool BlackDahliaEngine::runViewDialogue(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
+                                       const AgesBlock &view, uint index, ViewInteractionState &state, uint16 testChoice) {
+	AgesFlags flags = _flags;
+	AgesSceneFlags scenes = _sceneFlags;
+	AgesEntryResult result;
+	AgesCall menu;
+	if (!state.enabled.getValOrDefault(index, false) ||
+	    !script.executeViewEvent(view, index, flags, scenes, result, &menu) || menu.kind != AgesCall::kMenu ||
+	    !result.actions.empty() || result.view || !result.script.empty())
+		return false;
+
+	Common::Array<AgesMenuChoice> choices;
+	if (!script.getMenuChoices(view, menu.target, flags, scenes, choices))
+		return false;
+	uint16 selected = testChoice;
+	if (!selected && !choices.empty()) {
+		Common::U32StringArray labels;
+		for (const auto &choice : choices)
+			labels.push_back(Common::U32String(choice.label.c_str(), Common::kWindows1252));
+		GUI::ChooserDialog dialogue(Common::U32String("Dialogo"));
+		dialogue.setList(labels);
+		const int row = dialogue.runModal();
+		if (row >= 0 && uint(row) < choices.size())
+			selected = choices[row].offset;
+	}
+
+	auto enabled = state.enabled;
+	const auto apply = [&](const AgesEntryResult &step) {
+		if (step.view || !step.script.empty() || shouldQuit())
+			return false;
+		for (const auto &action : step.actions) {
+			switch (action.kind) {
+			case AgesEntryAction::kSetCurrentActive:
+				enabled[index] = action.first != 0;
+				break;
+			case AgesEntryAction::kSetInteraction:
+				enabled[action.first] = action.second != 0;
+				break;
+			case AgesEntryAction::kPlayMovie: {
+				const auto path = resolveDiscFile(data, section, listDiscSections(data), action.media, true);
+				if (path.empty() || !playSceneMovie(data, path))
+					return false;
+				break;
+			}
+			case AgesEntryAction::kBlackPalette: {
+				if (action.first)
+					return false;
+				const byte black[256 * 3] = {};
+				_system->getPaletteManager()->setPalette(black, 0, 256);
+				break;
+			}
+			case AgesEntryAction::kClearScreen:
+				_system->fillScreen(0);
+				break;
+			case AgesEntryAction::kSetSubtitle:
+			case AgesEntryAction::kRefreshView:
+				// The panorama host redraws on return. Subtitles are still pending.
+				break;
+			default:
+				return false;
+			}
+		}
+		return !shouldQuit();
+	};
+	const uint originalNotes = _notebook.size();
+	bool ok = true;
+	if (selected) {
+		AgesCall detail;
+		ok = script.executeMenuChoice(view, menu.target, selected, flags, scenes, result, &detail) && apply(result);
+		if (ok && detail.kind == AgesCall::kDetail) {
+			const auto *child = script.findDetail(detail.target);
+			AgesFlags originalFlags = Common::move(_flags);
+			AgesSceneFlags originalScenes = Common::move(_sceneFlags);
+			_flags = Common::move(flags);
+			_sceneFlags = Common::move(scenes);
+			const Common::Point testPoint(kWidth / 2, kHeight / 2);
+			ok = child && showScriptDetail(data, section, script, *child, testChoice ? &testPoint : nullptr);
+			flags = Common::move(_flags);
+			scenes = Common::move(_sceneFlags);
+			_flags = Common::move(originalFlags);
+			_sceneFlags = Common::move(originalScenes);
+			ok = ok && script.resumeCall(view, detail, flags, scenes, result) && apply(result);
+		} else if (detail.kind != AgesCall::kNone) {
+			ok = false;
+		}
+	}
+	if (!ok || !script.resumeCall(view, menu, flags, scenes, result) || !apply(result)) {
+		_notebook.resize(originalNotes);
+		return false;
+	}
+	_flags = Common::move(flags);
+	_sceneFlags = Common::move(scenes);
+	state.enabled = Common::move(enabled);
+	return true;
+}
+
 bool BlackDahliaEngine::applyViewEvent(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
                                       const AgesBlock &view, uint index, ViewInteractionState &state,
                                       const Common::Point *testClick) {
@@ -1949,16 +2047,19 @@ bool BlackDahliaEngine::verifyNotebook(Common::FSDirectory &data) {
 	    !readGameText(data, 321, expected) || expected.size() != 58)
 		return false;
 	const auto *invitation = script.findDetail(0xd50);
-	const auto *casefile = script.findDetail(0xb72);
-	if (!invitation || !casefile)
+	const auto *view = script.getInitialView("start");
+	if (!invitation || !view)
 		return false;
 	const uint initialCount = _notebook.size();
-	if (!showPagedDocument(data, Common::Path("P1A"), script, *casefile, true) ||
+	ViewInteractionState state;
+	state.enabled[2] = true;
+	if (!runViewDialogue(data, Common::Path("P1A"), script, *view, 2, state, 0xa45) ||
+	    !state.enabled.getValOrDefault(2) ||
 	    _notebook.size() != initialCount + 1 || _notebook.back() != expected || !_flags.getValOrDefault(318) ||
 	    !showPagedDocument(data, Common::Path("P1A"), script, *invitation, true) ||
 	    _notebook.size() != initialCount + 1)
 		return false;
-	debug(1, "Black Dahlia: verified the casefile, nested invitation, notebook recording, and the original repeat guard");
+	debug(1, "Black Dahlia: verified the panorama dialogue handler, casefile, invitation and notebook repeat guard");
 	return true;
 }
 
@@ -2506,6 +2607,10 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 				AgesFlags flags = _flags;
 				AgesSceneFlags sceneFlags = _sceneFlags;
 				AgesEntryResult plan;
+				AgesCall call;
+				if (sceneScript.executeViewEvent(*view, index, flags, sceneFlags, plan, &call) &&
+				    call.kind == AgesCall::kMenu && plan.actions.empty())
+					interaction.enabled[index] = true;
 				if (sceneScript.executeViewEvent(*view, index, flags, sceneFlags, plan) &&
 				    !plan.view && plan.script.empty() && plan.actions.size() == 2 &&
 				    plan.actions[0].kind == AgesEntryAction::kOpenDetail &&
@@ -2611,6 +2716,23 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 								decoder.pauseVideo(false);
 							restorePalette();
 							redrawRegions = true;
+							priorTick = _system->getMillis();
+							mouse.resetPress(_eventMan->getMousePos());
+							continue;
+						}
+						AgesCall call;
+						if (index >= 0 && sceneScript.executeViewEvent(*interactiveView, index, mapFlags, mapScenes, mapPlan, &call) &&
+						    call.kind == AgesCall::kMenu && mapPlan.actions.empty()) {
+							if (!stillImage)
+								decoder.pauseVideo(true);
+							if (!runViewDialogue(data, section, sceneScript, *interactiveView, index, interaction) && !shouldQuit()) {
+								GUI::MessageDialog error("Impossibile completare il dialogo.");
+								error.runModal();
+							}
+							if (!stillImage)
+								decoder.pauseVideo(false);
+							restorePalette();
+							presentPanorama(*frame, offset, showRegions ? &linkRegions : nullptr);
 							priorTick = _system->getMillis();
 							mouse.resetPress(_eventMan->getMousePos());
 							continue;

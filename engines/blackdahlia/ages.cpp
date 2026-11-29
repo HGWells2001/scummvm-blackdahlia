@@ -616,6 +616,8 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 				pending.actions.push_back({AgesEntryAction::kSetSubtitle, {}, first});
 			} else if (name.equalsIgnoreCase("notebook") && record[5] == 1 && first != 0) {
 				pending.actions.push_back({AgesEntryAction::kAppendNotebook, {}, first});
+			} else if (name.equalsIgnoreCase("active") && record[5] == 1 && first <= 1) {
+				pending.actions.push_back({AgesEntryAction::kSetCurrentActive, {}, first});
 			} else if (name.equalsIgnoreCase("NEXTNODE") && record[5] == 1 && record[8] == 1) {
 				pending.actions.push_back({AgesEntryAction::kSetNextNode, {}, first, READ_LE_UINT16(record + 9)});
 			} else if (name.equalsIgnoreCase("CENTERING") && record[5] == 1 && record[8] == 1) {
