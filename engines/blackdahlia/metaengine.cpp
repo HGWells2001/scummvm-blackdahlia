@@ -166,7 +166,7 @@ private:
 	bool walkOffice(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
 	                const AgesBlock &view, const PanoramaLink &link, ViewInteractionState &state, AgesPanorama &next);
 	bool runViewDialogue(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
-	                     const AgesBlock &view, uint index, ViewInteractionState &state, uint16 testChoice = 0);
+	                     const AgesBlock &view, uint index, ViewInteractionState &state, const Common::Array<uint16> &testChoices = {});
 	bool applyViewEvent(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
 	                    const AgesBlock &view, uint index, ViewInteractionState &state,
 	                    const Common::Point *testClick = nullptr);
@@ -1602,7 +1602,8 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 }
 
 bool BlackDahliaEngine::runViewDialogue(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
-                                       const AgesBlock &view, uint index, ViewInteractionState &state, uint16 testChoice) {
+                                       const AgesBlock &view, uint index, ViewInteractionState &state,
+                                       const Common::Array<uint16> &testChoices) {
 	AgesFlags flags = _flags;
 	AgesSceneFlags scenes = _sceneFlags;
 	AgesEntryResult result;
@@ -1611,11 +1612,6 @@ bool BlackDahliaEngine::runViewDialogue(Common::FSDirectory &data, const Common:
 	    !script.executeViewEvent(view, index, flags, scenes, result, &menu) || menu.kind != AgesCall::kMenu ||
 	    !result.actions.empty() || result.view || !result.script.empty())
 		return false;
-
-	Common::Array<AgesMenuChoice> choices;
-	if (!script.getMenuChoices(view, menu.target, flags, scenes, choices))
-		return false;
-	const uint16 selected = testChoice ? testChoice : chooseDialogue(choices);
 
 	auto enabled = state.enabled;
 	const auto apply = [&](const AgesEntryResult &step) {
@@ -1655,29 +1651,63 @@ bool BlackDahliaEngine::runViewDialogue(Common::FSDirectory &data, const Common:
 		}
 		return !shouldQuit();
 	};
+	const auto openDetail = [&](const AgesCall &call) {
+		const auto *child = script.findDetail(call.target);
+		if (!child)
+			return false;
+		AgesFlags originalFlags = Common::move(_flags);
+		AgesSceneFlags originalScenes = Common::move(_sceneFlags);
+		_flags = Common::move(flags);
+		_sceneFlags = Common::move(scenes);
+		const Common::Point testPoint(kWidth / 2, kHeight / 2);
+		const bool opened = showScriptDetail(data, section, script, *child, testChoices.empty() ? nullptr : &testPoint);
+		flags = Common::move(_flags);
+		scenes = Common::move(_sceneFlags);
+		_flags = Common::move(originalFlags);
+		_sceneFlags = Common::move(originalScenes);
+		return opened;
+	};
+
+	struct DialogueFrame {
+		AgesCall call;
+		bool resume;
+	};
+	Common::Array<DialogueFrame> stack;
+	stack.push_back({menu, false});
+	uint testIndex = 0;
 	const uint originalNotes = _notebook.size();
 	bool ok = true;
-	if (selected) {
-		AgesCall detail;
-		ok = script.executeMenuChoice(view, menu.target, selected, flags, scenes, result, &detail) && apply(result);
-		if (ok && detail.kind == AgesCall::kDetail) {
-			const auto *child = script.findDetail(detail.target);
-			AgesFlags originalFlags = Common::move(_flags);
-			AgesSceneFlags originalScenes = Common::move(_sceneFlags);
-			_flags = Common::move(flags);
-			_sceneFlags = Common::move(scenes);
-			const Common::Point testPoint(kWidth / 2, kHeight / 2);
-			ok = child && showScriptDetail(data, section, script, *child, testChoice ? &testPoint : nullptr);
-			flags = Common::move(_flags);
-			scenes = Common::move(_sceneFlags);
-			_flags = Common::move(originalFlags);
-			_sceneFlags = Common::move(originalScenes);
-			ok = ok && script.resumeCall(view, detail, flags, scenes, result) && apply(result);
-		} else if (detail.kind != AgesCall::kNone) {
-			ok = false;
+	for (uint steps = 0; ok && !stack.empty() && steps < 128 && !shouldQuit(); ++steps) {
+		AgesCall next;
+		const auto frame = stack.back();
+		if (frame.resume) {
+			stack.pop_back();
+			ok = script.resumeCall(view, frame.call, flags, scenes, result, &next) && apply(result);
+		} else {
+			stack.back().resume = true;
+			if (frame.call.kind == AgesCall::kMenu) {
+				Common::Array<AgesMenuChoice> choices;
+				ok = script.getMenuChoices(view, frame.call.target, flags, scenes, choices);
+				if (ok) {
+					uint16 selected = 0;
+					if (testChoices.empty()) {
+						selected = chooseDialogue(choices);
+					} else if (testIndex < testChoices.size()) {
+						selected = testChoices[testIndex++];
+					} else {
+						ok = false;
+					}
+					if (ok && selected)
+						ok = script.executeMenuChoice(view, frame.call.target, selected, flags, scenes, result, &next) && apply(result);
+				}
+			} else {
+				ok = frame.call.kind == AgesCall::kDetail && openDetail(frame.call);
+			}
 		}
+		if (ok && next.kind)
+			stack.push_back({next, false});
 	}
-	if (!ok || !script.resumeCall(view, menu, flags, scenes, result) || !apply(result)) {
+	if (!ok || !stack.empty() || testIndex != testChoices.size() || shouldQuit()) {
 		_notebook.resize(originalNotes);
 		return false;
 	}
@@ -2084,7 +2114,7 @@ bool BlackDahliaEngine::verifyNotebook(Common::FSDirectory &data) {
 	const uint initialCount = _notebook.size();
 	ViewInteractionState state;
 	state.enabled[2] = true;
-	if (!runViewDialogue(data, Common::Path("P1A"), script, *view, 2, state, 0xa45) ||
+	if (!runViewDialogue(data, Common::Path("P1A"), script, *view, 2, state, {0xa45}) ||
 	    !state.enabled.getValOrDefault(2) ||
 	    _notebook.size() != initialCount + 1 || _notebook.back() != expected || !_flags.getValOrDefault(318) ||
 	    !showPagedDocument(data, Common::Path("P1A"), script, *invitation, true) ||
@@ -2420,6 +2450,17 @@ bool BlackDahliaEngine::verifyWorldMap(Common::FSDirectory &data) {
 			    return action.kind == AgesEntryAction::kPlayMovie && action.media.equalsIgnoreCase("cin104a.tsh");
 		    }) != revisit.actions.end())
 			return false;
+		const auto *fifthView = findView(fifth, &target, target.media);
+		ViewInteractionState fifthState;
+		fifthState.enabled[3] = true;
+		if (!fifthView || !enterOfficeView(data, Common::Path("P1A"), fifth, *fifthView, fifthState, display) ||
+		    !runViewDialogue(data, Common::Path("P1A"), fifth, *fifthView, 3, fifthState, {0x195e, 0x19b2}) ||
+		    !_flags.getValOrDefault(24) || !_sceneFlags.getValOrDefault("hf105ib2"))
+			return false;
+		const Common::Point unlocked(260, 140);
+		if (!showWorldMap(data, "c05a", selected, &unlocked) || !selected.equalsIgnoreCase("c06a.aex"))
+			return false;
+		debug(1, "Black Dahlia: verified C05A nested dialogue and the unlocked C06A map selection");
 		debug(1, "Black Dahlia: verified C05A map arrival, looping ambient volume and once-only scene");
 		debug(1, "Black Dahlia: verified first world map, disabled destinations and C02A/C01A round trip");
 		return true;
