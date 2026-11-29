@@ -17,8 +17,8 @@ static constexpr int kEdgeWidth = 32;
 static constexpr int kEdgePixelsPerSecond = 320;
 static constexpr Graphics::PixelFormat kCursorFormat = Graphics::PixelFormat::createFormatRGBA32();
 
-bool PanoramaMouse::CursorImage::load(Common::SeekableReadStream &input) {
-	// These cursors are uncompressed chunky PBM bitmaps with word-padded rows.
+bool PanoramaMouse::CursorImage::load(Common::SeekableReadStream &input, uint frameCount) {
+	// Chunky PBM bitmaps use word-padded rows, optionally with ByteRun1.
 	if (input.size() < 12 || input.readUint32BE() != MKTAG('F', 'O', 'R', 'M'))
 		return false;
 	const uint32 formSize = input.readUint32BE();
@@ -29,6 +29,7 @@ bool PanoramaMouse::CursorImage::load(Common::SeekableReadStream &input) {
 	Common::Point dimensions;
 	Common::Point anchor(-1, -1);
 	uint16 transparent = 0;
+	byte compression = 0;
 	byte palette[768];
 	bool hasPalette = false;
 	int64 body = -1;
@@ -45,12 +46,14 @@ bool PanoramaMouse::CursorImage::load(Common::SeekableReadStream &input) {
 		case MKTAG('B', 'M', 'H', 'D'): {
 			byte header[20];
 			if (length != sizeof(header) || input.read(header, sizeof(header)) != sizeof(header) ||
-			    header[8] != 8 || header[9] != 2 || header[10] != 0)
+			    header[8] != 8 || header[9] != 2 || header[10] > 1)
 				return false;
 			const uint16 width = READ_BE_UINT16(header);
 			const uint16 height = READ_BE_UINT16(header + 2);
 			transparent = READ_BE_UINT16(header + 12);
-			if (!width || width > 64 || !height || height > 64 || transparent > 255)
+			compression = header[10];
+			if (!frameCount || frameCount > 15 || !width || width > 64 * frameCount || width % frameCount ||
+			    !height || height > 64 || transparent > 255)
 				return false;
 			dimensions = Common::Point(width, height);
 			break;
@@ -78,25 +81,50 @@ bool PanoramaMouse::CursorImage::load(Common::SeekableReadStream &input) {
 	}
 
 	const uint pitch = (dimensions.x + 1) & ~1;
-	if (!dimensions.x || !hasPalette || body < 0 || bodySize != pitch * dimensions.y ||
+	if (!dimensions.x || !hasPalette || body < 0 || (!compression && bodySize != pitch * dimensions.y) ||
 	    anchor.x < 0 || anchor.x >= dimensions.x || anchor.y < 0 || anchor.y >= dimensions.y ||
 	    !input.seek(body))
 		return false;
 
 	Common::Array<uint32> decoded;
 	decoded.resize(dimensions.x * dimensions.y);
+	Common::Array<byte> row;
+	row.resize(pitch);
+	const uint frameWidth = dimensions.x / frameCount;
 	for (int y = 0; y < dimensions.y; ++y) {
-		byte row[64];
-		if (input.read(row, pitch) != pitch)
-			return false;
+		if (!compression) {
+			if (input.read(row.data(), pitch) != pitch)
+				return false;
+		} else {
+			uint x = 0;
+			while (x < pitch) {
+				if (input.pos() >= body + bodySize)
+					return false;
+				const int count = input.readSByte();
+				if (count == -128)
+					continue;
+				const uint length = count < 0 ? 1 - count : count + 1;
+				if (length > pitch - x || input.pos() + (count < 0 ? 1 : length) > body + bodySize)
+					return false;
+				if (count < 0) {
+					const byte value = input.readByte();
+					memset(row.data() + x, value, length);
+				} else if (input.read(row.data() + x, length) != length)
+					return false;
+				x += length;
+			}
+		}
 		for (int x = 0; x < dimensions.x; ++x) {
 			const byte color = row[x];
 			const byte *rgb = palette + 3 * color;
-			decoded[y * dimensions.x + x] = color == transparent ? 0 : kCursorFormat.RGBToColor(rgb[0], rgb[1], rgb[2]);
+			const uint destination = (x / frameWidth * dimensions.y + y) * frameWidth + x % frameWidth;
+			decoded[destination] = color == transparent ? 0 : kCursorFormat.RGBToColor(rgb[0], rgb[1], rgb[2]);
 		}
 	}
 	pixels = Common::move(decoded);
 	size = dimensions;
+	size.x = frameWidth;
+	frames = frameCount;
 	hotspot = anchor;
 	return true;
 }
@@ -125,6 +153,70 @@ void PanoramaMouse::CursorImage::makeFallback(CursorKind kind) {
 }
 
 PanoramaMouse::PanoramaMouse(const Common::Rect &viewport) : _viewport(viewport) {}
+
+ScriptMouse::ScriptMouse(Common::FSDirectory &data) : _data(data), _wasVisible(CursorMan.isVisible()) {}
+
+ScriptMouse::~ScriptMouse() {
+	if (_pushed) {
+		CursorMan.popCursor();
+		CursorMan.showMouse(_wasVisible);
+	}
+}
+
+bool ScriptMouse::select(uint id) {
+	// Native cursor slots 0 and 9 exchange the numbered bitmap names.
+	return id <= 22 && showResource(id == 0 ? 9 : id == 9 ? 0 : id);
+}
+
+bool ScriptMouse::showDefault() {
+	return showResource(23);
+}
+
+bool ScriptMouse::showResource(uint resource) {
+	if (_resource == resource)
+		return true;
+	auto &image = _images[resource];
+	if (image.pixels.empty()) {
+		Common::File file;
+		if (!file.open(Common::Path(Common::String::format("BDAHLIA/INTERFAC/MOUSE/MOUSE%u.BBM", resource)), _data) ||
+		    !image.load(file, resource == 0 || resource == 9 ? 15 : 1))
+			return false;
+		// The native setup overrides the BBM GRAB coordinates for script cursors.
+		image.hotspot = Common::Point(image.size.x / 2, image.size.y / 2);
+		if (resource == 0)
+			image.hotspot = Common::Point(0, 0);
+		else if (resource == 9 || resource == 10)
+			image.hotspot.y = 0;
+	}
+	_frame = 0;
+	_animationStart = 0;
+	_resource = resource;
+	if (!_pushed)
+		CursorMan.pushCursor(image.pixels.data(), image.size.x, image.size.y, image.hotspot.x, image.hotspot.y, 0, &kCursorFormat);
+	else
+		present();
+	_pushed = true;
+	CursorMan.showMouse(true);
+	return true;
+}
+
+void ScriptMouse::present() {
+	const auto &image = _images[_resource];
+	const uint32 *pixels = image.pixels.data() + _frame * image.size.x * image.size.y;
+	CursorMan.replaceCursor(pixels, image.size.x, image.size.y, image.hotspot.x, image.hotspot.y, 0, &kCursorFormat);
+}
+
+void ScriptMouse::advance(uint32 now) {
+	if (!_pushed || _images[_resource].frames == 1)
+		return;
+	if (!_animationStart)
+		_animationStart = now;
+	const uint frame = ((now - _animationStart) / 50) % _images[_resource].frames;
+	if (frame != _frame) {
+		_frame = frame;
+		present();
+	}
+}
 
 PanoramaMouse::~PanoramaMouse() {
 	if (_visible) {

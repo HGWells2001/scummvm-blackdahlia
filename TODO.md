@@ -6,7 +6,7 @@
 - [ ] Confrontare orientamento di ingresso, proiezione, camera, input, puntatori, aree interattive e transizioni con l'originale.
 - [ ] Implementare inventario, ispezione, raccolta, uso degli oggetti e tutte le interazioni.
 - [ ] Completare le interazioni all'interno dei cassetti animati oltre l'articolo e le note naziste. Supportare la raccolta dei documenti, la ripresa generale dei gestori chiamanti e il telefono.
-- [ ] Collegare i puntatori degli eventi dei documenti. Le note naziste e Pensky sono sfogliabili; la raccolta dei documenti resta da implementare.
+- [ ] Estendere i puntatori AGES dai documenti agli altri dettagli e ai panorami. Le note naziste e Pensky hanno puntatori di uscita e navigazione, inclusa l'animazione; la raccolta resta da implementare.
 - [ ] Implementare dialoghi, scelta delle risposte, sottotitoli e sequenze narrative.
 - [ ] Implementare e collaudare tutti gli enigmi, incluse soluzioni, errori, reset e stato persistente.
 - [ ] Integrare filmati, musica, audio di scena, effetti e le relative transizioni nella progressione.

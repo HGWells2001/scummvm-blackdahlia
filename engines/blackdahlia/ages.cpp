@@ -441,6 +441,11 @@ Common::Rect AgesScript::getHotspotBounds(const AgesEvent &event, bool detail) c
 	return w && h && x + w <= 0x7fff && y + h <= 0x7fff ? Common::Rect(x, y, x + w, y + h) : Common::Rect();
 }
 
+uint16 AgesScript::getHotspotCursor(const AgesEvent &event) const {
+	return event.kind == 9 && uint(event.offset) + 25 <= _bytes.size() ?
+	       READ_LE_UINT16(_bytes.data() + event.offset + 15) : 0xffff;
+}
+
 const AgesBlock *AgesScript::findDetail(uint16 offset) const {
 	for (const auto &block : blocks) {
 		if (block.offset == offset && (block.kind == kDetailBlock || block.kind == kNamedBlock))

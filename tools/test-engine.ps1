@@ -1,0 +1,46 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][string]$Engine,
+    [Parameter(Mandatory)][string]$GameData,
+    [string]$DllDirectory,
+    [int[]]$Modes = @(7, 12),
+    [int]$TimeoutSeconds = 600
+)
+$ErrorActionPreference = 'Stop'
+$Engine = (Resolve-Path -LiteralPath $Engine).Path
+$GameData = (Resolve-Path -LiteralPath $GameData).Path
+if ($DllDirectory) { $env:PATH = "$DllDirectory;$env:PATH" }
+$env:SDL_AUDIODRIVER = 'dummy'
+$testDirectory = Join-Path ([IO.Path]::GetTempPath()) ('blackdahlia-tests-' + [guid]::NewGuid().ToString('N'))
+$null = New-Item -ItemType Directory -Path $testDirectory
+$config = Join-Path $testDirectory 'scummvm.ini'
+"[scummvm]`nenable_unsupported_game_warning=false" | Set-Content -LiteralPath $config -Encoding ascii
+function Invoke-Engine([string[]]$EngineArguments, [string]$OutputName) {
+    $output = Join-Path $testDirectory $OutputName
+    $process = Start-Process -FilePath $Engine -ArgumentList $EngineArguments -WindowStyle Hidden -PassThru -RedirectStandardOutput $output
+    # Retain the process handle so ExitCode stays available after the process exits.
+    $null = $process.Handle
+    if (!$process.WaitForExit($TimeoutSeconds * 1000)) {
+        $process.Kill()
+        $process.WaitForExit()
+        throw "Engine test timed out. Logs: $testDirectory"
+    }
+    if ($process.ExitCode -ne 0) { throw "Engine exit $($process.ExitCode). Logs: $testDirectory" }
+    return $output
+}
+$detection = Invoke-Engine @("--path=`"$GameData`"", '--detect') 'detection.txt'
+if (!(Select-String -LiteralPath $detection -Pattern '^blackdahlia:blackdahlia')) {
+    throw "Game detection failed. Logs: $testDirectory"
+}
+Write-Output 'Game detection passed.'
+foreach ($mode in $Modes) {
+    $log = Join-Path $testDirectory "mode-$mode.log"
+    $null = Invoke-Engine @("--path=`"$GameData`"", '--gfx-mode=opengl', '--debuglevel=1', '--no-console',
+        "--config=`"$config`"", "--logfile=`"$log`"", "--boot-param=$mode", 'blackdahlia') "mode-$mode.txt"
+    if (!(Select-String -LiteralPath $log -SimpleMatch '--- Log closed successfully.')) {
+        throw "Incomplete log for mode $mode. Logs: $testDirectory"
+    }
+    Write-Output "Mode $mode passed."
+}
+Write-Output "Logs: $testDirectory"

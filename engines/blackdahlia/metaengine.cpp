@@ -1201,7 +1201,23 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 	} speech{_mixer, {}};
 	Graphics::ManagedSurface page;
 	Common::HashMap<uint, bool> enabled;
+	Common::HashMap<uint, uint16> cursors;
+	for (uint i = 0; i < document.events.size(); ++i) {
+		if (document.events[i].kind == 9)
+			cursors[i] = script.getHotspotCursor(document.events[i]);
+	}
+	ScriptMouse mouse(data);
+	if (!mouse.showDefault())
+		return false;
 	Common::Point origin;
+	const auto updateCursor = [&](const Common::Point &position) {
+		for (uint i = 0; i < document.events.size(); ++i) {
+			if (enabled.getValOrDefault(i, true) &&
+			    script.getHotspotBounds(document.events[i], true).contains(position.x - origin.x, position.y - origin.y))
+				return mouse.select(cursors.getValOrDefault(i, 0xffff));
+		}
+		return mouse.showDefault();
+	};
 	const auto apply = [&](const AgesEntryResult &result, bool &closed) {
 		Common::String filename;
 		for (const auto &action : result.actions) {
@@ -1213,7 +1229,7 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 				enabled[action.first] = action.second != 0;
 				break;
 			case AgesEntryAction::kSetEventCursor:
-				debug(2, "Black Dahlia: document cursor %u for event %u", action.second, action.first);
+				cursors[action.first] = action.second;
 				break;
 			case AgesEntryAction::kPlaySample: {
 				if (!isLocalName(action.media, ".wav"))
@@ -1309,6 +1325,18 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 		for (uint16 pageFlag = 302; pageFlag <= 304; ++pageFlag) {
 			if (!execute(right) || !flags.getValOrDefault(pageFlag))
 				return false;
+			const auto bounds = script.getHotspotBounds(document.events[left], true);
+			if (!updateCursor(Common::Point(origin.x + bounds.left + bounds.width() / 2,
+			                               origin.y + bounds.top + bounds.height() / 2)) || mouse.resource() != 0)
+				return false;
+			mouse.advance(1000);
+			mouse.advance(1050);
+			if (mouse.frame() != 1)
+				return false;
+			mouse.advance(1750);
+			if (mouse.frame() != 0)
+				return false;
+			mouse.showDefault();
 		}
 		if (execute(right))
 			return false;
@@ -1316,6 +1344,9 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 			if (!execute(left) || flags.getValOrDefault(pageFlag))
 				return false;
 		}
+		if (cursors.getValOrDefault(left) != 11 || !mouse.select(cursors[left]) || mouse.resource() != 11 ||
+		    !mouse.select(10) || mouse.resource() != 10 || !mouse.showDefault() || mouse.resource() != 23)
+			return false;
 		if (!execute(left) || !closed)
 			return false;
 		debug(1, "Black Dahlia: verified four pages and ACTIVE for %s", document.name.c_str());
@@ -1323,6 +1354,8 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 		Common::Event event;
 		while (!closed && !shouldQuit()) {
 			updateSceneMusic();
+			updateCursor(_eventMan->getMousePos());
+			mouse.advance(_system->getMillis());
 			while (_eventMan->pollEvent(event)) {
 				if (event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE)
 					closed = true;

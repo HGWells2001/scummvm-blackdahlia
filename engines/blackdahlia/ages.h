@@ -90,6 +90,7 @@ struct AgesScript {
 	bool executeViewEvent(const AgesBlock &view, uint index, AgesFlags &flags, AgesSceneFlags &sceneFlags,
 	                      AgesEntryResult &result) const;
 	Common::Rect getHotspotBounds(const AgesEvent &event, bool detail = false) const;
+	uint16 getHotspotCursor(const AgesEvent &event) const;
 	const AgesBlock *findDetail(uint16 offset) const;
 	const AgesBlock *getInitialView(const Common::String &entry) const;
 	Common::Array<AgesViewLink> getLinkedViews(const AgesBlock &view, const AgesFlags *flags = nullptr,

@@ -88,3 +88,11 @@ Il motore è un'anteprima tecnica. La progressione completa, il finale e i salva
 - Correzione del reverse engineering: `0x30` attende in unità di 100 ms, senza modificare l'inventario. Indirizzi e provenienza del timer sono registrati in `docs/ages-expressions.md`.
 - Build Windows Release x64, rilevamento automatico e test `7` e `12` riusciti. Il test controlla l'attesa di almeno 2000 ms e la voce attiva nel mixer, percorre avanti e indietro entrambi i documenti e ripristina i cassetti. Audio SDL simulato; confronto uditivo con l'originale ancora da effettuare.
 - Riprendere dai puntatori dei documenti e dal telefono a `0x1e9b`. Inventario, raccolta, salvataggi, altri capitoli e verifica completa restano incompleti. ACTIVE viene eseguito una volta all'ingresso dei documenti supportati; il dispatch generale richiede ulteriore sviluppo.
+
+## Puntatori dei documenti
+
+- Le note naziste e Pensky applicano gli identificatori dei rettangoli e i cambi richiesti da `0x13`. Il pulsante sinistro mostra il puntatore di uscita sulla prima pagina e quello animato di navigazione sulle successive. Le aree disabilitate non selezionano il cursore. La chiusura ripristina il cursore del chiamante.
+- Il lettore dei BBM supporta ByteRun1 e separa le strisce da 15 fotogrammi. L'animazione avanza a 20 fps, frequenza ricavata dal timer nativo. Restano da confrontare visivamente i puntatori con l'esecuzione originale e da estendere questa gestione agli altri dettagli.
+- Build Windows Release x64, rilevamento e regressioni `7`, `8`, `12` riusciti. Il test dei documenti controlla la selezione tramite rettangolo, il cambio uscita/navigazione e l'avanzamento e avvolgimento dei fotogrammi. Il primo collaudo ha segnalato la compressione aggiuntiva, implementata prima della nuova esecuzione riuscita.
+- `tools/test-engine.ps1` conserva la procedura di rilevamento e regressione, con log temporanei e limite di durata. `tools/inspect-pe-range.py` permette di ripetere l'ispezione limitata delle istruzioni native usando pefile e capstone. Nessun file originale è incluso.
+- Riprendere dal telefono e dai comandi nativi della mappa, dal dispatch degli eventi e dalla raccolta. La giocabilità completa e i salvataggi restano da implementare e verificare.

@@ -17,7 +17,9 @@ Dal menu scegli **Panorami** per sfogliare i panorami video Smacker e panorami s
 `--boot-param=11` riproduce i trasferimenti di andata e ritorno nell'ufficio con la luce accesa e spenta.
 `--boot-param=12` verifica gli otto punti di ispezione semplici nei due panorami dell'ufficio e le aree di uscita dai dettagli PCX. Durante la partita questi dettagli si aprono cliccando gli oggetti.
 Il test apre anche le animazioni del cassetto centrale e dell'archivio e verifica il ritorno attraverso i rispettivi eventi di uscita, l'articolo e i due documenti con quattro pagine.
-Nel cassetto centrale sono disponibili l'articolo e le quattro pagine delle note naziste, con ritorno al cassetto tramite gli eventi AGES. Nell'archivio si possono sfogliare le note Pensky, con attesa e voce introduttiva. La raccolta e i puntatori specifici dei documenti richiedono ancora sviluppo.
+Nel cassetto centrale sono disponibili l'articolo e le quattro pagine delle note naziste, con ritorno al cassetto tramite gli eventi AGES. Nell'archivio si possono sfogliare le note Pensky, con attesa e voce introduttiva. Entrambi i documenti mostrano i puntatori originali di uscita e cambio pagina. La raccolta richiede ancora sviluppo.
+
+Su Windows, `tools/test-engine.ps1 -Engine <scummvm.exe> -GameData <cartella-gioco>` verifica il rilevamento ed esegue i test `7` e `12`. `-Modes` seleziona altre prove; `-DllDirectory` indica eventualmente la cartella delle librerie della build. I log vengono conservati nella cartella temporanea, fuori dai dati originali e dal repository.
 
 1. Copia `engines/blackdahlia` in `engines` nei sorgenti di ScummVM.
 2. Aggiungi `--enable-engine=blackdahlia` al comando `configure` o `create_project` e ricompila.

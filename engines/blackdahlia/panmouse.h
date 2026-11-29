@@ -28,6 +28,7 @@ public:
 	int advance(uint32 elapsedMillis);
 
 private:
+	friend class ScriptMouse;
 	enum CursorKind { kNormal, kLeft, kRight, kDrag, kCursorCount };
 	enum PressMode { kReleased, kEdgePressed, kDragged };
 
@@ -35,8 +36,9 @@ private:
 		Common::Array<uint32> pixels;
 		Common::Point size;
 		Common::Point hotspot;
+		uint frames = 1;
 
-		bool load(Common::SeekableReadStream &input);
+		bool load(Common::SeekableReadStream &input, uint frameCount = 1);
 		void makeFallback(CursorKind kind);
 	};
 
@@ -52,6 +54,29 @@ private:
 	CursorKind _cursor = kCursorCount;
 	int _fraction = 0;
 	bool _visible = false;
+};
+
+// A modal cursor layer restores the caller's cursor when the detail closes.
+class ScriptMouse {
+public:
+	explicit ScriptMouse(Common::FSDirectory &data);
+	~ScriptMouse();
+	bool select(uint id);
+	bool showDefault();
+	void advance(uint32 now);
+	uint resource() const { return _resource; }
+	uint frame() const { return _frame; }
+
+private:
+	bool showResource(uint resource);
+	void present();
+	Common::FSDirectory &_data;
+	PanoramaMouse::CursorImage _images[24];
+	uint _resource = 24;
+	bool _pushed = false;
+	bool _wasVisible;
+	uint _frame = 0;
+	uint32 _animationStart = 0;
 };
 
 } // namespace BlackDahlia
