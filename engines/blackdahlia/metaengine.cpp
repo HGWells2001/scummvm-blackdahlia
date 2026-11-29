@@ -608,30 +608,30 @@ static bool verifyAgesMenu(const AgesScript &scene, AgesFlags flags) {
 		return false;
 	AgesSceneFlags scenes;
 	AgesEntryResult result;
-	AgesMenuCall call;
+	AgesCall call;
 	if (!scene.executeViewEvent(*view, 2, flags, scenes, result, &call) ||
-	    call.instruction != 0xb09 || call.menuIndex != 1 || !result.actions.empty())
+	    call.kind != AgesCall::kMenu || call.instruction != 0xb09 || call.target != 1 || !result.actions.empty())
 		return false;
 	Common::Array<AgesMenuChoice> choices;
-	if (!scene.getMenuChoices(*view, call.menuIndex, flags, scenes, choices) ||
+	if (!scene.getMenuChoices(*view, call.target, flags, scenes, choices) ||
 	    choices.size() != 2 || choices[0].offset != 0xa19 || choices[1].offset != 0xa45)
 		return false;
-	if (!scene.executeMenuChoice(*view, call.menuIndex, choices[0].offset, flags, scenes, result) ||
+	if (!scene.executeMenuChoice(*view, call.target, choices[0].offset, flags, scenes, result) ||
 	    result.actions.size() != 2 || result.actions[0].kind != AgesEntryAction::kSetSubtitle ||
 	    result.actions[1].kind != AgesEntryAction::kPlayMovie || !scenes.getValOrDefault("bs101ia"))
 		return false;
-	if (scene.executeMenuChoice(*view, call.menuIndex, choices[0].offset, flags, scenes, result) ||
-	    !scene.resumeViewMenu(*view, 2, call, flags, scenes, result) || !result.actions.empty())
+	if (scene.executeMenuChoice(*view, call.target, choices[0].offset, flags, scenes, result) ||
+	    !scene.resumeCall(*view, call, flags, scenes, result) || !result.actions.empty())
 		return false;
 	scenes["bs101c1a"] = scenes["bs101ic2"] = scenes["dw106ib"] = true;
-	if (!scene.getMenuChoices(*view, call.menuIndex, flags, scenes, choices) ||
+	if (!scene.getMenuChoices(*view, call.target, flags, scenes, choices) ||
 	    choices.size() != 1 || choices[0].offset != 0xab3 ||
-	    !scene.executeMenuChoice(*view, call.menuIndex, choices[0].offset, flags, scenes, result) ||
+	    !scene.executeMenuChoice(*view, call.target, choices[0].offset, flags, scenes, result) ||
 	    result.actions.size() != 1 || result.actions[0].kind != AgesEntryAction::kPlayMovie ||
 	    !scenes.getValOrDefault("bs101id") || !flags.getValOrDefault(105))
 		return false;
-	return scene.getMenuChoices(*view, call.menuIndex, flags, scenes, choices) && choices.empty() &&
-	       scene.resumeViewMenu(*view, 2, call, flags, scenes, result) && result.actions.size() == 1 &&
+	return scene.getMenuChoices(*view, call.target, flags, scenes, choices) && choices.empty() &&
+	       scene.resumeCall(*view, call, flags, scenes, result) && result.actions.size() == 1 &&
 	       result.actions[0].kind == AgesEntryAction::kSetInteraction && result.actions[0].first == 2 &&
 	       result.actions[0].second == 0;
 }
@@ -1196,17 +1196,33 @@ bool BlackDahliaEngine::showScriptDetail(Common::FSDirectory &data, const Common
 		AgesFlags flags = _flags;
 		AgesSceneFlags scenes = _sceneFlags;
 		AgesEntryResult result;
-		if (!script.executeViewEvent(detail, index, flags, scenes, result) || result.view || !result.script.empty() ||
-		    result.actions.size() != 2 || result.actions[0].kind != AgesEntryAction::kOpenDetail ||
-		    result.actions[1].kind != AgesEntryAction::kRestoreDetail)
+		AgesCall call;
+		if (!script.executeViewEvent(detail, index, flags, scenes, result, &call) || result.view || !result.script.empty() ||
+		    !result.actions.empty() || call.kind != AgesCall::kDetail)
 			return false;
-		const auto *child = script.findDetail(result.actions[0].first);
+		const auto *child = script.findDetail(call.target);
+		if (!child)
+			return false;
+		AgesFlags originalFlags = Common::move(_flags);
+		AgesSceneFlags originalScenes = Common::move(_sceneFlags);
+		_flags = Common::move(flags);
+		_sceneFlags = Common::move(scenes);
+		byte palette[256 * 3];
+		_system->getPaletteManager()->grabPalette(palette, 0, 256);
 		Image::PCXDecoder background;
-		if (!child || !loadSceneImage(data, section.appendComponent(result.actions[1].media), background) ||
-		    background.getSurface()->w != image->w || background.getSurface()->h != image->h)
+		if (!showScriptDetail(data, section, script, *child, testClick, depth + 1) ||
+		    !script.resumeCall(detail, call, _flags, _sceneFlags, result) || result.view || !result.script.empty() ||
+		    result.actions.size() != 1 || result.actions[0].kind != AgesEntryAction::kRestoreDetail ||
+		    !loadSceneImage(data, section.appendComponent(result.actions[0].media), background) ||
+		    background.getSurface()->w != image->w || background.getSurface()->h != image->h) {
+			_flags = Common::move(originalFlags);
+			_sceneFlags = Common::move(originalScenes);
+			_system->getPaletteManager()->setPalette(palette, 0, 256);
+			_system->fillScreen(0);
+			_system->copyRectToScreen(image->getPixels(), image->pitch, origin.x, origin.y, image->w, image->h);
+			_system->updateScreen();
 			return false;
-		if (!showScriptDetail(data, section, script, *child, testClick, depth + 1))
-			return false;
+		}
 		restored.copyFrom(*background.getSurface());
 		image = restored.surfacePtr();
 		_system->getPaletteManager()->setPalette(background.getPalette());
