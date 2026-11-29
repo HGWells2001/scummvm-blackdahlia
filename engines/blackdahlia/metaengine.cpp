@@ -1071,37 +1071,73 @@ void BlackDahliaEngine::updateSceneMusic() {
 
 bool BlackDahliaEngine::showScriptDetail(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
                                         const AgesBlock &detail, const Common::Point *testClick) {
-	if (!isLocalName(detail.media, ".pcx") || detail.events.size() != 1)
+	const bool still = isLocalName(detail.media, ".pcx");
+	if (!still && !isLocalName(detail.media, ".ssk") && !isLocalName(detail.media, ".smk"))
 		return false;
-	AgesFlags flags = _flags;
-	AgesSceneFlags sceneFlags = _sceneFlags;
-	AgesEntryResult leave;
-	const Common::Rect bounds = script.getHotspotBounds(detail.events[0], true);
-	if (bounds.isEmpty() || !script.executeViewEvent(detail, 0, flags, sceneFlags, leave) ||
-	    leave.view || !leave.script.empty() || leave.actions.size() != 1 ||
-	    leave.actions[0].kind != AgesEntryAction::kCloseDetail)
+	Common::Array<Common::Rect> exits;
+	for (uint i = 0; i < detail.events.size(); ++i) {
+		AgesFlags flags = _flags;
+		AgesSceneFlags sceneFlags = _sceneFlags;
+		AgesEntryResult leave;
+		const auto bounds = script.getHotspotBounds(detail.events[i], true);
+		if (!bounds.isEmpty() && script.executeViewEvent(detail, i, flags, sceneFlags, leave) &&
+		    !leave.view && leave.script.empty() && leave.actions.size() == 1 &&
+		    leave.actions[0].kind == AgesEntryAction::kCloseDetail)
+			exits.push_back(bounds);
+	}
+	if (exits.empty())
 		return false;
 	Image::PCXDecoder decoder;
-	if (!loadSceneImage(data, section.appendComponent(detail.media), decoder))
+	Video::SmackerDecoder animation;
+	const Graphics::Surface *image = nullptr;
+	if (still) {
+		if (!loadSceneImage(data, section.appendComponent(detail.media), decoder))
+			return false;
+		image = decoder.getSurface();
+		_system->getPaletteManager()->setPalette(decoder.getPalette());
+	} else {
+		if (!openSmacker(data, section.appendComponent(detail.media), animation) ||
+		    animation.getWidth() > kWidth || animation.getHeight() > kHeight)
+			return false;
+		animation.start();
+		uint frames = 0;
+		while (!animation.endOfVideo() && !shouldQuit()) {
+			updateSceneMusic();
+			if (animation.needsUpdate()) {
+				if (const auto *frame = animation.decodeNextFrame()) {
+					image = frame;
+					present(animation, *image);
+					++frames;
+				}
+			} else {
+				_system->delayMillis(5);
+			}
+			Common::Event ignored;
+			while (_eventMan->pollEvent(ignored)) {}
+		}
+		animation.stop();
+		debug(1, "Black Dahlia: detail %s displayed %u frames", detail.media.c_str(), frames);
+	}
+	if (!image || image->w > kWidth || image->h > kHeight || shouldQuit())
 		return false;
-	const auto &image = *decoder.getSurface();
-	if (image.w > kWidth || image.h > kHeight)
+	const Common::Point origin((kWidth - image->w) / 2, (kHeight - image->h) / 2);
+	const auto exitsAt = [&](const Common::Point &point) {
+		for (const auto &bounds : exits) {
+			if (bounds.contains(point.x - origin.x, point.y - origin.y))
+				return true;
+		}
 		return false;
-	const Common::Point origin((kWidth - image.w) / 2, (kHeight - image.h) / 2);
-	const auto exits = [&](const Common::Point &point) {
-		return bounds.contains(point.x - origin.x, point.y - origin.y);
 	};
-	_system->getPaletteManager()->setPalette(decoder.getPalette());
 	_system->fillScreen(0);
-	_system->copyRectToScreen(image.getPixels(), image.pitch, origin.x, origin.y, image.w, image.h);
+	_system->copyRectToScreen(image->getPixels(), image->pitch, origin.x, origin.y, image->w, image->h);
 	_system->updateScreen();
 	if (testClick)
-		return exits(*testClick);
+		return exitsAt(*testClick);
 	Common::Event event;
 	while (!shouldQuit()) {
 		updateSceneMusic();
 		while (_eventMan->pollEvent(event)) {
-			if ((event.type == Common::EVENT_LBUTTONUP && exits(event.mouse)) ||
+			if ((event.type == Common::EVENT_LBUTTONUP && exitsAt(event.mouse)) ||
 			    (event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE))
 				return true;
 		}
@@ -1451,6 +1487,10 @@ bool BlackDahliaEngine::verifyOfficeDetails(Common::FSDirectory &data) {
 			if (!applyViewEvent(data, section, script, block, index, state, &inside))
 				return false;
 		}
+		for (uint index = 4; index <= 5; ++index) {
+			if (!applyViewEvent(data, section, script, block, index, state, &inside))
+				return false;
+		}
 		debug(1, "Black Dahlia: verified eight office detail interactions and their exit hotspots");
 		return true;
 	}
@@ -1708,7 +1748,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 				    plan.actions[0].kind == AgesEntryAction::kOpenDetail &&
 				    plan.actions[1].kind == AgesEntryAction::kRefreshView) {
 					const auto *detail = sceneScript.findDetail(plan.actions[0].first);
-					if (detail && detail->events.size() == 1 && isLocalName(detail->media, ".pcx"))
+					if (detail && (isLocalName(detail->media, ".pcx") || isLocalName(detail->media, ".ssk")))
 						interaction.enabled[index] = true;
 				}
 			}

@@ -63,3 +63,9 @@ Il motore è un'anteprima tecnica. La progressione completa, il finale e i salva
 - Il test `--boot-param=12` copre gli otto punti di ispezione dei due panorami, le cinque risorse PCX e il rifiuto dei clic fuori dall'area di uscita.
 - Build Windows Release x64, rilevamento e regressioni AGES, navigazione, luce, rune, camminate e dettagli riusciti. Dopo le ultime modifiche al ritorno dal dettaglio sono stati ripetuti i test `7` e `12`. I collaudi usano OpenGL e audio SDL simulato. Il posizionamento dei dettagli è centrato nella finestra e richiede il confronto visivo con l'originale.
 - Riprendere dai dettagli con più gestori e risorse SSK, dal telefono a `0x1e9b` e dai cassetti a `0x22f0` e `0x2625` in `C02A.AEX`. Occorrono chiamate annidate, raccolta dei documenti e restituzione al blocco chiamante.
+
+## Apertura dei cassetti
+
+- I blocchi di dettaglio possono riprodurre risorse SSK o SMK e conservare l'ultimo fotogramma fino al clic nell'area di uscita. Nel secondo panorama dell'ufficio si aprono il cassetto centrale e l'archivio. La selezione dell'uscita deriva dagli eventi AGES dei blocchi.
+- Build Windows Release x64, rilevamento e regressioni `7` e `12` riusciti. I due filmati hanno riprodotto rispettivamente 55 e 50 fotogrammi prima del ritorno. Il test include nuovamente gli otto dettagli PCX. Il posizionamento delle viste animate è centrato e richiede confronto con l'originale.
+- Le interazioni con i documenti all'interno dei cassetti e il telefono restano da implementare. Il passaggio successivo è eseguire le chiamate annidate e l'azione che segue il ritorno al cassetto.
