@@ -2364,6 +2364,37 @@ bool BlackDahliaEngine::verifyWorldMap(Common::FSDirectory &data) {
 			return false;
 		for (auto &sample : samples)
 			_mixer->stopHandle(sample);
+		samples.clear();
+		// The report sets flag 22. Use the same map selection and entry path as gameplay.
+		_flags[22] = true;
+		if (!showWorldMap(data, "c02a", selected, &disabled) || !selected.equalsIgnoreCase("c03a.aex"))
+			return false;
+		const bool visited = runScriptChain(data, selected, {}, "c02a", Common::Path("P1A"), _flags, _sceneFlags, target, samples);
+		for (auto &sample : samples)
+			_mixer->stopHandle(sample);
+		if (!visited || !target.media.baseName().equalsIgnoreCase("c03s1.smk") || target.blockOffset != 0x194e ||
+		    target.horizontalOffset != 1255 - kWidth / 2 || !_sceneFlags.getValOrDefault("pm103a") ||
+		    !previewScene(data, 1, &target))
+			return false;
+
+		AgesScript third;
+		if (!loadAgesScript(data, target.script, third))
+			return false;
+		const auto *thirdView = findView(third, &target, target.media);
+		ViewInteractionState thirdState;
+		if (!thirdView || !enterOfficeView(data, Common::Path("P1A"), third, *thirdView, thirdState, display))
+			return false;
+		AgesFlags flags = _flags;
+		AgesSceneFlags scenes = _sceneFlags;
+		AgesEntryResult returning;
+		AgesCall menu;
+		if (!third.executeEntry({}, "c02a", flags, scenes, returning) ||
+		    Common::find_if(returning.actions.begin(), returning.actions.end(), [](const AgesEntryAction &action) {
+			    return action.kind == AgesEntryAction::kPlayMovie && action.media.equalsIgnoreCase("w103a.tsh");
+		    }) == returning.actions.end() ||
+		    !third.executeViewEvent(*thirdView, 2, flags, scenes, returning, &menu) || menu.kind != AgesCall::kMenu)
+			return false;
+		debug(1, "Black Dahlia: verified unlocked C03A map destination, its arrival and return branch");
 		debug(1, "Black Dahlia: verified first world map, disabled destinations and C02A/C01A round trip");
 		return true;
 	};
@@ -2618,10 +2649,13 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	const AgesBlock *interactiveView = nullptr;
 	Common::Array<PanoramaHotspot> clickRegions;
 	bool initDisplay = !panorama || panorama->initDisplay;
-	if (!singlePass && (scriptPath.baseName().equalsIgnoreCase("C02A.AEX") || scriptPath.baseName().equalsIgnoreCase("C01A.AEX"))) {
+	const auto scriptName = scriptPath.baseName();
+	const bool ownOffice = scriptName.equalsIgnoreCase("C02A.AEX");
+	const bool firstLocation = scriptName.equalsIgnoreCase("C01A.AEX") || scriptName.equalsIgnoreCase("C03A.AEX");
+	if (!singlePass && (ownOffice || firstLocation)) {
 		const auto *view = findView(sceneScript, panorama, media);
-		if (view && (view->name.equalsIgnoreCase("C02N1") || view->name.equalsIgnoreCase("N2") ||
-		             (scriptPath.baseName().equalsIgnoreCase("C01A.AEX") && view->name.equalsIgnoreCase("N1")))) {
+		if (view && ((ownOffice && (view->name.equalsIgnoreCase("C02N1") || view->name.equalsIgnoreCase("N2"))) ||
+		             (firstLocation && view->name.equalsIgnoreCase("N1")))) {
 			if (stillImage)
 				interaction.panorama.copyFrom(*image.getSurface());
 			if (!enterOfficeView(data, section, sceneScript, *view, interaction, initDisplay))
