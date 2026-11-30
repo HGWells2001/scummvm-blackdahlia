@@ -2444,6 +2444,20 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 	} else if (verifyOnly && document.name.equalsIgnoreCase("invitation")) {
 		if (!execute(right) || !closed)
 			return false;
+	} else if (verifyOnly && document.name.equalsIgnoreCase("read_book1")) {
+		if (!flags.getValOrDefault(301))
+			return false;
+		for (uint16 flag = 302; flag <= 306; ++flag) {
+			if (!execute(right) || !flags.getValOrDefault(flag) || closed)
+				return false;
+		}
+		for (uint16 flag = 306; flag >= 302; --flag) {
+			if (!execute(left) || flags.getValOrDefault(flag) || closed)
+				return false;
+		}
+		if (!execute(left) || !closed)
+			return false;
+		debug(1, "Black Dahlia: verified the six library book pages and scripted exit");
 	} else if (verifyOnly && isSinglePageDocument(document)) {
 		if (page.empty() || !execute(right) || !closed)
 			return false;
@@ -3163,7 +3177,8 @@ bool BlackDahliaEngine::showWorldMap(Common::FSDirectory &data, const Common::St
 		{"c07b", 381, 93, 28}, {"c08b", 0, 52, 29}, {"c09b", 181, 210, 30}
 	};
 	static const Location secondPhotos[] = {{"c07b1", 378, 91, 28}, {"c08b1", 0, 51, 29}};
-	const int mapNumber = readScriptGeography(data, current) % 100;
+	const int geography = readScriptGeography(data, current);
+	const int mapNumber = geography % 100;
 	if (mapNumber != 1 && mapNumber != 2)
 		return false;
 	const bool second = mapNumber == 2;
@@ -3273,6 +3288,27 @@ bool BlackDahliaEngine::showWorldMap(Common::FSDirectory &data, const Common::St
 			selected = Common::String(locations[index].name) + ".aex";
 		return true;
 	};
+	const auto finishTransfer = [&]() {
+		if (selected.empty())
+			return true;
+
+		// Command 100 runs the current disc's WMAP script after choosing a
+		// different location, before the destination script starts.
+		const Common::Path path(Common::String::format("BDAHLIA/SCRIPT/WMAP%d.AEX", geography / 100));
+		AgesScript script;
+		AgesFlags flags = _flags;
+		AgesSceneFlags scenes = _sceneFlags;
+		AgesEntryResult result;
+		if (!loadAgesScript(data, path, script) || !script.executeEntry({}, current, flags, scenes, result) ||
+		    result.view || !result.script.empty() || result.actions.size() != 1 ||
+		    result.actions[0].kind != AgesEntryAction::kReturnToCaller) {
+			warning("Black Dahlia: unsupported world map transfer script '%s'", path.toString().c_str());
+			return false;
+		}
+		_flags = Common::move(flags);
+		_sceneFlags = Common::move(scenes);
+		return true;
+	};
 	selected.clear();
 	if (testClick) {
 		uint frames = 0;
@@ -3293,7 +3329,7 @@ bool BlackDahliaEngine::showWorldMap(Common::FSDirectory &data, const Common::St
 			return false;
 		debug(1, "Black Dahlia: verified %u world map lighting frames through the original LTB", frames);
 		choose(*testClick);
-		return true;
+		return finishTransfer();
 	}
 	lighting.start();
 	while (!shouldQuit()) {
@@ -3317,8 +3353,9 @@ bool BlackDahliaEngine::showWorldMap(Common::FSDirectory &data, const Common::St
 		_system->updateScreen();
 		Common::Event event;
 		while (_eventMan->pollEvent(event)) {
-			if ((event.type == Common::EVENT_LBUTTONUP && choose(event.mouse)) ||
-			    (event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE))
+			if (event.type == Common::EVENT_LBUTTONUP && choose(event.mouse))
+				return finishTransfer();
+			if (event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE)
 				return true;
 		}
 		_system->delayMillis(10);
@@ -3812,8 +3849,50 @@ bool BlackDahliaEngine::verifyLibrary(Common::FSDirectory &data) {
 		warning("Black Dahlia: the light table is available before Helen has discussed it");
 		return false;
 	}
-	// HS109ID is the later story prerequisite to both ways of approaching the table.
+	_flags[25] = _flags[30] = true;
+	const Common::Point officePhoto(490, 350), libraryPhoto(260, 325);
+	Common::String selected;
+	const auto reopenDialogue = [&]() {
+		state.enabled.clear();
+		if (!enterOfficeView(data, section, script, *view, state, display))
+			return false;
+		if (!state.enabled.contains(helen) && supportsViewHotspot(script, *view, helen))
+			state.enabled[helen] = true;
+		return state.enabled.getValOrDefault(helen);
+	};
+	const auto choicesContain = [&](uint16 choice) {
+		Common::Array<AgesMenuChoice> choices;
+		if (!script.getMenuChoices(*view, 1, _flags, _sceneFlags, choices))
+			return false;
+		return Common::find_if(choices.begin(), choices.end(), [choice](const AgesMenuChoice &candidate) {
+			return candidate.offset == choice;
+		}) != choices.end();
+	};
+	if (choicesContain(0x3185) || !showWorldMap(data, "c09b", selected, &officePhoto) ||
+	    !selected.equalsIgnoreCase("c02b.aex") || _flags.getValOrDefault(323))
+		return false;
+	// Only actual transfers after HS109IC advance the three map flags.
+	_sceneFlags["hs109ic"] = true;
+	if (!showWorldMap(data, "c09b", selected, &libraryPhoto) || !selected.empty() || _flags.getValOrDefault(323))
+		return false;
+	for (uint16 flag = 323; flag <= 325; ++flag) {
+		if (!showWorldMap(data, "c09b", selected, &officePhoto) || !selected.equalsIgnoreCase("c02b.aex") ||
+		    !_flags.getValOrDefault(flag) || _flags.getValOrDefault(flag + 1))
+			return false;
+	}
+	if (!reopenDialogue() || !choicesContain(0x3185) ||
+	    !runViewCalls(data, section, script, *view, helen, state, {0x3185}) ||
+	    !_sceneFlags.getValOrDefault("hs109ic1") || choicesContain(0x3185) || choicesContain(0x31e1)) {
+		warning("Black Dahlia: could not verify the rune dialogue unlocked by the second map");
+		return false;
+	}
+	// An inventory interaction opens this branch and plays HS109ID in the original.
 	_sceneFlags["hs109id"] = true;
+	if (!reopenDialogue() || !choicesContain(0x31e1) ||
+	    !runViewCalls(data, section, script, *view, helen, state, {0x31e1})) {
+		warning("Black Dahlia: could not reread the library book from Helen's dialogue");
+		return false;
+	}
 
 	const auto walk = [&](const AgesPanorama &source, uint16 block, const char *clip, AgesPanorama &destination) {
 		const auto *from = findView(script, &source, source.media);

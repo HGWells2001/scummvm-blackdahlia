@@ -137,9 +137,21 @@ Il blocco fisso di C02A usa TRN102A.TSH, conserva il fotogramma finale e continu
 
 La seconda mappa del PE comincia a `0x49688c`. Usa WMAP1B.PCX con la stessa animazione WMAP1.SMK e tabella WMAP1.LTB della prima. Le sei foto selezionabili sono C02B (x356, y218, flag 25), C03B (0,195,26), C06B (179,66,27), C07B (381,93,28), C08B (0,52,29) e C09B (181,210,30). Le sovrimpressioni a +0x114 sono C07B1 (378,91,28) e C08B1 (0,51,29). L'INIT di CD1B attiva 25, 26, 27 e 30 e disattiva 20–24. In C09B, INIT a `0x306d` conduce a C09N1 a `0x30e1`; il comando mappa nella vista è a `0x3484`.
 
+La scelta di una foto diversa dal luogo corrente imposta il risultato −3 a `0x41b6b5`. Il comando 100 controlla quel risultato a `0x407a78`, costruisce `wmap%d.aex` con il numero della sezione disco a `0x4a0560` e chiama `0x41179e` prima del trasferimento. Il comando 999 restituisce −4 da `0x407c97`, terminando lo script ausiliario a `0x4117fb`. WMAP1 si limita al ritorno. In WMAP2, GF106IA e HS109IC controllano due gruppi indipendenti di flag. Ogni trasferimento imposta il primo flag mancante dei gruppi 320–322 e 323–325 per cui la scena richiesta è stata vista. Il ramo di HS109IC inizia a `0x04d2`, assegna 325 a `0x0536` e raggiunge il ritorno a `0x0552`. Restare nel luogo corrente o chiudere la mappa lascia i flag invariati.
+
 ### Biblioteca C09B
 
 Il gestore di Helen a `0x343e` apre il menu a `0x313c`. Le prime due scelte a `0x3149` e `0x3167` riproducono HS109IA e HS109IB e registrano le scene. Il prerequisito HS109ID è verificato a `0x30f8`; finché è falso, l'INIT disabilita il punto interattivo 5. Il cammino, quando disponibile, chiama HS109IE1 tramite il blocco esterno a `0x43d5`, poi trasferisce dal blocco `0x30e1` a N2, `0x3525`. Il ritorno riproduce C09W21 e usa la coordinata 10. La scelta a `0x3224` può trasferire a N2 direttamente dal dialogo. I dettagli `shelf`, `shelf2` e `chalkboard` usano C09Z5, C09Z6 e C09Z11 e ritornano con il comando `0x2f`.
+
+La scelta sulle rune a `0x3185` richiede il flag 325 e la scena HS109IC, e si esaurisce quando riproduce HS109IC1. La rilettura del libro a `0x31e1` richiede HS109ID. Tra i filmati HS109D2A e HS109D2B apre `read_book1` a `0x39b7`. Questo blocco usa sei pagine C09Z1A–F, flag 301–306, due aree laterali di uscita e lo stesso effetto PAPER.WAV in entrambe le direzioni.
+
+Il ramo originale `use_inventory3` a `0x3381` riproduce HS109IC. `use_inventory1` a `0x32e9` riproduce HS109ID e apre lo stesso libro, mentre `use_inventory2` a `0x332e` apre un altro dettaglio. L'inventario nativo elenca i flag 100–159 a partire da `0x4090e6`. L'indice oggetto è il flag meno 100, con il nome nella voce 200 + indice di GAMETEXT.TF. La voce 260 + indice definisce le destinazioni e il suffisso di `use_inventory%c` formattato a `0x408dfe`. In questa edizione le voci 261 e 262 associano gli oggetti 1 e 2 a C09N1, e la voce 264 associa l'oggetto 4 a C09N1 ed E13Z7. Gli usi dell'inventario sono il passo successivo.
+
+### Percorso da C06B a CD2A
+
+Il comando 4 del telefono di C06B condivide il gestore del comando 90 di C02A. Da `0x41c691` usa il gruppo di sei cifre a `0x497474`. Il ramo `good_call` di C06B apre l'immissione del nome con `0x19` a `0x135c`. Le tre espressioni `0x37` a `0x137c`, `0x13a0` e `0x13c4` confrontano la risposta e possono impostare 208. Il dispatch originale di `0x37` a `0x41aa8b` legge la risposta dal campo `+0x172` del contesto script. Il test di 208 a `0x13de` precede l'assegnazione 28 che rende selezionabile C07B.
+
+C07B assegna l'oggetto 3 a `0x1a5e` e può trasferire a C10B da `0x1cbe`. L'ispezione di quell'oggetto in INVENTOR.AEX imposta il flag 29 a `0x1521` e sblocca C08B. C10B trasferisce verso CD2A a `0x10fd`. Le condizioni e la sequenza effettiva di questi passaggi richiedono implementazione e collaudo.
 
 Gli eventi del tavolo a `0x3597` e `0x35f2` invocano il comando 8 con argomento 0 o 1. Nel PE, `0x40779c` chiama rispettivamente `0x41d481` e `0x41e26d`. Il pacchetto `P1B/PUZZLE/P8/PUZZLE.PL` contiene 97 risorse con indice a `0xf767c`, inclusi i due sfondi e la tabella P8.TBL. Le 61 posizioni iniziali sono memorizzate come coppie (y, x) a `0x497508`. Gli identificatori delle 30 maschere rosse sono a `0x4976f0`. Le due modalità condividono le posizioni. Nei BBM i dati delle righe sono allineati a due byte anche con larghezze dispari.
 

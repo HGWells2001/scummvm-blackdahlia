@@ -1,10 +1,10 @@
 # Sviluppo rimanente
 
-- [ ] Completare il runtime AGES per gli altri contesti di chiamata, gli eventi e i comandi ancora privi di semantica. Sono verificati l'apertura, gli ingressi della prima mappa, il trasferimento C02A → CD1B → C09B in presenza dei prerequisiti e i primi dialoghi e cammini della biblioteca. Ricostruire l'invocazione di WMAP2.AEX e i passaggi di Helen fino a HS109ID.
+- [ ] Completare il runtime AGES per gli altri contesti di chiamata, gli eventi e i comandi ancora privi di semantica. Sono verificati l'apertura, gli ingressi della prima mappa, il trasferimento C02A → CD1B → C09B in presenza dei prerequisiti e i primi dialoghi e cammini della biblioteca. Completare i segnali d'inventario che producono HS109IC e HS109ID.
 - [ ] Completare la presentazione dell'apertura. Applicare la componente verticale di `NEXTNODE` e i sottotitoli, confrontare palette, audio e orientamento con l'originale e implementare il ramo `desk_note`. Estendere gli ingressi e i trasferimenti AGES oltre i due panorami dell'ufficio, completare l'ispezione dei dettagli e gli eventi al ritorno in `C01A/N1`.
 - [ ] Ricostruire le condizioni e la progressione di tutti i capitoli, inclusi i percorsi alternativi, i blocchi e il finale.
 - [ ] Confrontare orientamento di ingresso, proiezione, camera, input, puntatori, aree interattive e transizioni con l'originale.
-- [ ] Implementare inventario, ispezione, raccolta, uso degli oggetti e tutte le interazioni.
+- [ ] Implementare inventario, ispezione, raccolta, uso degli oggetti e tutte le interazioni. Partire dai flag 100–159 e dalle voci 200 + indice e 260 + indice di GAMETEXT.TF. Collegare il sacco di rune all'evento `use_inventory3` di C09N1 e lo schedario a `use_inventory1`.
 - [ ] Completare le interazioni all'interno dei cassetti animati oltre l'articolo e le note naziste. Il cassetto della pistola usa il pacchetto P0 e il flag 100. Verificare l'intera sequenza dalla selezione alla chiusura del secondo dettaglio. Supportare l'inventario, la raccolta dei documenti e la ripresa generale dei gestori chiamanti.
 - [ ] Collaudare il passaggio tramite `desk_note` senza inizializzare i flag artificialmente. La prova 19 parte con il flag 100 del cassetto, il 102 dell'album, il 105 del dialogo di Sullivan e la scena telefonica JP102PH già soddisfatti.
 - [ ] Estendere i puntatori AGES dai documenti agli altri dettagli e ai panorami. Le note naziste e Pensky hanno puntatori di uscita e navigazione, inclusa l'animazione; la raccolta resta da implementare.

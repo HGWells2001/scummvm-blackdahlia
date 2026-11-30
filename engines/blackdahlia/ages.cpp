@@ -832,6 +832,8 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 				pending.actions.push_back({AgesEntryAction::kEmergencySave, {}});
 			else if (command == 8 && argument <= 1)
 				pending.actions.push_back({AgesEntryAction::kLightTable, {}, argument});
+			else if (command == 999 && !argument)
+				pending.actions.push_back({AgesEntryAction::kReturnToCaller, {}});
 			else if (command == 0 && argument > 0 && argument <= 0x7fff)
 				pending.actions.push_back({AgesEntryAction::kShowTaskList, {}, argument});
 			else
@@ -873,7 +875,8 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 		default:
 			return false;
 		}
-		if (suspend.kind || pending.view || !pending.script.empty() || pc->opcode == 0x2f || (pc->opcode == kEndBlock && !jump)) {
+		const bool returned = !pending.actions.empty() && pending.actions.back().kind == AgesEntryAction::kReturnToCaller;
+		if (suspend.kind || pending.view || !pending.script.empty() || returned || pc->opcode == 0x2f || (pc->opcode == kEndBlock && !jump)) {
 			if (call)
 				*call = suspend;
 			flags = Common::move(pendingFlags);

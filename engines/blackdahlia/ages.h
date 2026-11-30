@@ -60,7 +60,7 @@ struct AgesEntryAction {
 	            kSetBrightness, kSetInitDisplay, kSetInteraction, kDrawOverlay, kSetPage, kRefreshView, kSetCentering,
 	            kOpenDetail, kCloseDetail, kRestoreDetail, kSetEventCursor, kWait, kPlaySpeech, kOpenWorldMap,
 	            kRestorePalette, kAppendNotebook, kSetCurrentActive, kPlayLoop, kSetLoopVolume, kShowTaskList,
-	            kDialTelephone, kStopSample, kPlayOverlayMovie, kEmergencySave, kLightTable };
+	            kDialTelephone, kStopSample, kPlayOverlayMovie, kEmergencySave, kLightTable, kReturnToCaller };
 	Kind kind;
 	Common::String media;
 	uint16 first = 0;
