@@ -57,7 +57,7 @@ struct AgesPanorama {
 	int horizontalOffset = 0;
 	uint16 brightness = 100;
 	bool initDisplay = true;
-	int verticalOffset = 0;
+	int verticalOffset = -1;
 };
 
 struct SavedGame {
@@ -92,8 +92,8 @@ struct ViewInteractionState {
 
 class PanoramaProjection {
 public:
-	void prepare(int width, int height);
-	int sourceX(int x, int offset) const { return (_columns[x] + offset) % _width; }
+	void prepare(int width, int height, int verticalOffset = -1);
+	int sourceX(int x, int offset) const { return ((_columns[x] + offset) % _width + _width) % _width; }
 	int sourceY(int x, int y) const { return _rows[y * kWidth + x]; }
 	int width() const { return _width; }
 	const Common::Rect &viewport() const { return _viewport; }
@@ -101,37 +101,46 @@ public:
 private:
 	int _width = 0;
 	int _height = 0;
+	int _verticalOffset = 0;
 	Common::Rect _viewport;
 	Common::Array<uint16> _columns;
 	Common::Array<uint16> _rows;
 };
 
-void PanoramaProjection::prepare(int width, int height) {
-	if (width == _width && height == _height)
+void PanoramaProjection::prepare(int width, int height, int verticalOffset) {
+	const int viewWidth = 600;
+	const int viewHeight = MIN(300, height);
+	const int maxOffset = height - viewHeight;
+	const int sourceTop = verticalOffset < 0 ? maxOffset / 2 : CLIP(verticalOffset, 0, maxOffset);
+	if (width == _width && height == _height && sourceTop == _verticalOffset)
 		return;
 	_width = width;
 	_height = height;
-	const int viewHeight = MIN(kHeight, height);
+	_verticalOffset = sourceTop;
+	const int left = (kWidth - viewWidth) / 2;
 	const int top = (kHeight - viewHeight) / 2;
-	_viewport = Common::Rect(0, top, kWidth, top + viewHeight);
+	_viewport = Common::Rect(left, top, left + viewWidth, top + viewHeight);
 	_columns.resize(kWidth);
 	_rows.resize(kHeight * kWidth);
 
-	// Treat the source strip as a full turn around the camera. Fit the
-	// perspective window inside its vertical span, including at the edges.
+	// The Windows renderer selects the focal length at 0x418381 and
+	// builds the cylindrical sampling table at 0x40a460.
+	int focal = 300;
+	switch (width) {
+	case 3072: focal = 498; break;
+	case 2560: focal = 400; break;
+	case 2432: focal = 380; break;
+	case 2048: focal = 332; break;
+	default: break;
+	}
 	const double radius = width / (2.0 * M_PI);
-	const double halfWidth = kWidth / 2.0;
-	const double verticalFit = radius * viewHeight / height;
-	const double fitSquared = verticalFit * verticalFit;
-	const double focal = MAX(radius, sqrt((fitSquared +
-		sqrt(fitSquared * (fitSquared + 4.0 * halfWidth * halfWidth))) / 2.0));
-	for (int x = 0; x < kWidth; ++x) {
-		const double rayX = (x + 0.5 - halfWidth) / focal;
-		const double verticalScale = radius * sqrt(1.0 + rayX * rayX) / focal;
-		_columns[x] = static_cast<int>(halfWidth + radius * atan(rayX));
+	for (int x = _viewport.left; x < _viewport.right; ++x) {
+		const double rayX = (x - kWidth / 2.0) / focal;
+		const double verticalScale = 1.0 / sqrt(1.0 + rayX * rayX);
+		_columns[x] = kWidth / 2 + int(round(radius * atan(rayX)));
 		for (int y = top; y < _viewport.bottom; ++y) {
-			const double sourceY = height / 2.0 + (y - top + 0.5 - viewHeight / 2.0) * verticalScale;
-			_rows[y * kWidth + x] = CLIP(static_cast<int>(sourceY), 0, height - 1);
+			const int sourceY = height / 2 + int(round((y - top + sourceTop - height / 2) * verticalScale));
+			_rows[y * kWidth + x] = CLIP(sourceY, 0, height - 1);
 		}
 	}
 }
@@ -154,7 +163,8 @@ public:
 private:
 	bool interrupted();
 	void present(Video::SmackerDecoder &decoder, const Graphics::Surface &frame);
-	void presentPanorama(const Graphics::Surface &frame, int offset, const Common::Array<PanoramaHotspot> *regions = nullptr);
+	void presentPanorama(const Graphics::Surface &frame, int offset, const Common::Array<PanoramaHotspot> *regions = nullptr,
+	                     int verticalOffset = -1);
 	void drawMenuBackground(Common::FSDirectory &data);
 	int runMainMenu(Common::FSDirectory &data);
 	void showSceneDetails(Common::FSDirectory &data, const Common::Array<Common::Path> &details);
@@ -295,16 +305,18 @@ static int hotspotDestination(const Common::Array<PanoramaHotspot> &regions, con
 	return destination;
 }
 
-void BlackDahliaEngine::presentPanorama(const Graphics::Surface &frame, int offset, const Common::Array<PanoramaHotspot> *regions) {
-	_projection.prepare(frame.w, frame.h);
+void BlackDahliaEngine::presentPanorama(const Graphics::Surface &frame, int offset, const Common::Array<PanoramaHotspot> *regions,
+                                       int verticalOffset) {
+	_projection.prepare(frame.w, frame.h, verticalOffset);
 	const Common::Rect &viewport = _projection.viewport();
 	_panoramaPixels.resize(kWidth * kHeight);
+	memset(_panoramaPixels.data(), 0, _panoramaPixels.size());
 	int columns[kWidth];
-	for (int x = 0; x < kWidth; ++x)
+	for (int x = viewport.left; x < viewport.right; ++x)
 		columns[x] = _projection.sourceX(x, offset);
 	for (int y = viewport.top; y < viewport.bottom; ++y) {
 		byte *row = _panoramaPixels.data() + y * kWidth;
-		for (int x = 0; x < kWidth; ++x)
+		for (int x = viewport.left; x < viewport.right; ++x)
 			row[x] = *static_cast<const byte *>(frame.getBasePtr(columns[x], _projection.sourceY(x, y)));
 	}
 	if (regions && !regions->empty()) {
@@ -326,10 +338,10 @@ void BlackDahliaEngine::presentPanorama(const Graphics::Surface &frame, int offs
 				const int distance = (columns[x] - region.bounds.left + frame.w) % frame.w;
 				return distance < region.bounds.width();
 			};
-			for (int x = 0; x < kWidth; ++x) {
+			for (int x = viewport.left; x < viewport.right; ++x) {
 				if (!insideColumn(x))
 					continue;
-				const bool side = x == 0 || x == kWidth - 1 || !insideColumn(x - 1) || !insideColumn(x + 1);
+				const bool side = x == viewport.left || x == viewport.right - 1 || !insideColumn(x - 1) || !insideColumn(x + 1);
 				int first = viewport.top;
 				while (first < viewport.bottom && _projection.sourceY(x, first) < region.bounds.top)
 					++first;
@@ -343,8 +355,7 @@ void BlackDahliaEngine::presentPanorama(const Graphics::Surface &frame, int offs
 			}
 		}
 	}
-	_system->copyRectToScreen(_panoramaPixels.data() + viewport.top * kWidth,
-	                         kWidth, 0, viewport.top, kWidth, viewport.height());
+	_system->copyRectToScreen(_panoramaPixels.data(), kWidth, 0, 0, kWidth, kHeight);
 	_system->updateScreen();
 }
 
@@ -987,7 +998,7 @@ static const AgesBlock *findView(const AgesScript &script, const AgesPanorama *p
 }
 
 static constexpr uint32 kSaveMagic = MKTAG('B', 'D', 'S', 'V');
-static constexpr uint16 kSaveVersion = 2;
+static constexpr uint16 kSaveVersion = 3;
 
 static bool writeSaveString(Common::WriteStream &stream, const Common::String &value) {
 	if (value.size() > 0xffff)
@@ -1020,6 +1031,7 @@ Common::Error BlackDahliaEngine::saveGameStream(Common::WriteStream *stream, boo
 	stream->writeByte(_sceneAmbientVolume);
 	stream->writeUint16LE(_savePanorama.blockOffset);
 	stream->writeSint32LE(_savePanorama.horizontalOffset);
+	stream->writeSint32LE(_savePanorama.verticalOffset);
 	stream->writeUint16LE(_savePanorama.brightness);
 	stream->writeByte(_savePanorama.initDisplay);
 	stream->writeUint16LE(_flags.size());
@@ -1064,9 +1076,12 @@ Common::Error BlackDahliaEngine::loadGameStream(Common::SeekableReadStream *stre
 	saved->ambientVolume = stream->readByte();
 	saved->panorama.blockOffset = stream->readUint16LE();
 	saved->panorama.horizontalOffset = stream->readSint32LE();
+	if (version >= 3)
+		saved->panorama.verticalOffset = stream->readSint32LE();
 	saved->panorama.brightness = stream->readUint16LE();
 	const byte display = stream->readByte();
 	if (!saved->panorama.blockOffset || saved->panorama.horizontalOffset < -16384 || saved->panorama.horizontalOffset > 16384 ||
+	    saved->panorama.verticalOffset < -1 || saved->panorama.verticalOffset > 0xffff ||
 	    saved->panorama.brightness > 100 || saved->ambientVolume > 100 || display > 1 || stream->err() || stream->eos())
 		return Common::kReadingFailed;
 	saved->panorama.initDisplay = display != 0;
@@ -1162,7 +1177,7 @@ bool BlackDahliaEngine::consumeLoadedGame(Common::FSDirectory &data, AgesPanoram
 
 bool BlackDahliaEngine::verifySaves(Common::FSDirectory &data) {
 	_savePanorama = {Common::Path("BDAHLIA/SCRIPT/C02A.AEX"), Common::Path("P1A/C02S1.PCX"), 0x14f9,
-	                 2230, 75, false};
+	                 2230, 75, false, 137};
 	_flags[100] = true;
 	_flags[102] = false;
 	_sceneFlags["JP102PH"] = true;
@@ -1194,7 +1209,8 @@ bool BlackDahliaEngine::verifySaves(Common::FSDirectory &data) {
 		return false;
 	AgesPanorama saved;
 	if (!consumeLoadedGame(data, saved) || saved.script != _savePanorama.script || saved.media != _savePanorama.media ||
-	    saved.blockOffset != 0x14f9 || saved.horizontalOffset != 2230 || saved.brightness != 75 || saved.initDisplay ||
+	    saved.blockOffset != 0x14f9 || saved.horizontalOffset != 2230 || saved.verticalOffset != 137 || saved.brightness != 75 ||
+	    saved.initDisplay ||
 	    !_flags.getValOrDefault(100) || _flags.getValOrDefault(102, true) || !_sceneFlags.getValOrDefault("jp102ph") ||
 	    _notebook.size() != 1 || _notebook[0] != "Voce di collaudo" || _sceneMusicPath.empty() ||
 	    _lightTablePieces.size() != kLightTablePieces || _lightTablePieces[12] != Common::Point(397, 209) ||
@@ -1330,7 +1346,9 @@ bool BlackDahliaEngine::verifyNavigation(Common::FSDirectory &data) {
 		return false;
 	_projection.prepare(2560, 512);
 	const Common::Rect &viewport = _projection.viewport();
-	if (_projection.sourceY(0, 0) >= _projection.sourceY(kWidth / 2, 0) ||
+	if (viewport != Common::Rect(20, 90, 620, 390) || _projection.sourceX(20, 0) != 58 ||
+	    _projection.sourceY(20, 90) != 136 || _projection.sourceY(320, 90) != 106 ||
+	    _projection.sourceY(320, 389) != 405 ||
 	    hotspotDestination(regions, Common::Point(50, 200), _projection, 1200) != 0 ||
 	    hotspotDestination(regions, Common::Point(350, 200), _projection, 2500) != 1 ||
 	    hotspotDestination(regions, Common::Point(10, 200), _projection, 2500) != -1)
@@ -1344,6 +1362,10 @@ bool BlackDahliaEngine::verifyNavigation(Common::FSDirectory &data) {
 	    hotspotDestination(regions, Common::Point(320, 200), _projection, 2250, true) != 0)
 		return false;
 	regions.pop_back();
+	_projection.prepare(2560, 512, 156);
+	if (_projection.sourceY(320, 90) != 156 || _projection.sourceY(20, 90) != 176)
+		return false;
+	_projection.prepare(2560, 512);
 	PanoramaMouse mouse(viewport);
 	Common::Event event;
 	event.mouse = Common::Point(350, 200);
@@ -2115,6 +2137,7 @@ bool BlackDahliaEngine::visitDepotPhone(Common::FSDirectory &data, const Common:
 			if (target.empty())
 				return false;
 			next = {current.script, target, result.view->offset, int(result.actions[0].second) - kWidth / 2};
+			next.verticalOffset = result.actions[0].first;
 		} else if (result.actions.size() != 3 || result.actions[0].kind != Action::kBlackPalette ||
 		           result.actions[1].kind != Action::kClearScreen || result.actions[2].kind != Action::kRefreshView) {
 			return false;
@@ -2815,6 +2838,7 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 	Graphics::ManagedSurface updated;
 	AgesPanorama destination;
 	int horizontalOffset = 0;
+	int verticalOffset = -1;
 	const auto apply = [&](const AgesEntryResult &step) {
 		if ((step.view && (!nextView || scriptPath.empty() || step.view->kind != 3)) || !step.script.empty() || shouldQuit())
 			return false;
@@ -2835,6 +2859,7 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 				break;
 			case AgesEntryAction::kSetNextNode:
 				horizontalOffset = int(action.second) - kWidth / 2;
+				verticalOffset = action.first;
 				break;
 			case AgesEntryAction::kPlayMovie: {
 				const auto path = resolveDiscFile(data, section, listDiscSections(data), action.media, true);
@@ -2883,6 +2908,7 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 			if (media.empty())
 				return false;
 			destination = {scriptPath, media, step.view->offset, horizontalOffset, state.brightness};
+			destination.verticalOffset = verticalOffset;
 		}
 		return !shouldQuit();
 	};
@@ -3195,15 +3221,16 @@ bool BlackDahliaEngine::walkScriptView(Common::FSDirectory &data, const Common::
 	const auto discs = listDiscSections(data);
 	Common::Array<Common::Path> movies;
 	int centering = -1;
+	int centeringY = -1;
 	for (const auto &action : walk.actions) {
 		switch (action.kind) {
 		case AgesEntryAction::kSetCentering:
 			centering = action.second;
+			centeringY = action.first;
 			break;
 		case AgesEntryAction::kSetNextNode:
 			destination.horizontalOffset = int(action.second) - kWidth / 2;
-			if (walk.view->kind == 4)
-				destination.verticalOffset = action.first;
+			destination.verticalOffset = action.first;
 			break;
 		case AgesEntryAction::kPlayMovie: {
 			const bool iavf = isLocalName(action.media, ".tsh");
@@ -3235,7 +3262,7 @@ bool BlackDahliaEngine::walkScriptView(Common::FSDirectory &data, const Common::
 	if (centering >= 0 && source && source->w > 0) {
 		const int width = source->w;
 		const int shift = ((centering - kWidth / 2) % width + width) % width;
-		presentPanorama(*source, shift);
+		presentPanorama(*source, shift, nullptr, centeringY);
 	}
 	if (!playTransitionMovies(data, movies))
 		return false;
@@ -4465,6 +4492,7 @@ bool BlackDahliaEngine::runScriptChain(Common::FSDirectory &data, Common::String
 	byte ambientVolume = 100;
 	bool emergencySave = false;
 	int horizontalOffset = 0;
+	int verticalOffset = -1;
 	for (uint transfers = 0; transfers < 32 && !shouldQuit(); ++transfers) {
 		if (!isLocalName(scriptName, ".aex"))
 			return false;
@@ -4564,6 +4592,7 @@ bool BlackDahliaEngine::runScriptChain(Common::FSDirectory &data, Common::String
 				// The AGES horizontal position is the center of the projected
 				// view. The preview projection includes half a screen of bias.
 				horizontalOffset = action.second - kWidth / 2;
+				verticalOffset = action.first;
 				break;
 			case AgesEntryAction::kSetBrightness:
 				panorama.brightness = action.first;
@@ -4596,6 +4625,7 @@ bool BlackDahliaEngine::runScriptChain(Common::FSDirectory &data, Common::String
 			panorama.media = viewPath;
 			panorama.blockOffset = result.view->offset;
 			panorama.horizontalOffset = horizontalOffset;
+			panorama.verticalOffset = verticalOffset;
 			_mixer->stopHandle(_sceneAmbient);
 			_sceneAmbient = ambient.handle;
 			_sceneAmbientPath = Common::move(ambientPath);
@@ -4625,7 +4655,7 @@ bool BlackDahliaEngine::startGame(Common::FSDirectory &data, bool verifyOnly) {
 	const bool opened = playOpening(data, panorama, samples);
 	const bool expected = !verifyOnly || (panorama.script.baseName().equalsIgnoreCase("c02a.aex") &&
 	                                       panorama.media.baseName().equalsIgnoreCase("c02s1.pcx") &&
-	                                       panorama.horizontalOffset == 2550 - kWidth / 2 &&
+	                                       panorama.horizontalOffset == 2550 - kWidth / 2 && panorama.verticalOffset == 106 &&
 	                                       _sceneFlags.getValOrDefault("cin100a2", false) &&
 	                                       _flags.getValOrDefault(101, false) && _flags.getValOrDefault(107, false));
 	const bool ok = opened && expected && playStory(data, panorama, verifyOnly ? 9 : 0);
@@ -4733,10 +4763,9 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 		}
 	}
 	_system->fillScreen(0);
-	const int viewportHeight = MIN<int>(kHeight, height);
-	const int viewportY = (kHeight - viewportHeight) / 2;
-	const Common::Rect viewport(0, viewportY, kWidth, viewportY + viewportHeight);
-	PanoramaMouse mouse(viewport);
+	const int verticalOffset = panorama ? panorama->verticalOffset : -1;
+	_projection.prepare(width, height, verticalOffset);
+	PanoramaMouse mouse(_projection.viewport());
 	const uint originalCursors = mouse.load(data);
 	debug(1, "Black Dahlia: loaded %u original mouse cursors", originalCursors);
 	if (!singlePass)
@@ -4799,7 +4828,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 		frame = interactiveView ? interaction.panorama.surfacePtr() : image.getSurface();
 		if (initDisplay) {
 			restorePalette();
-			presentPanorama(*frame, offset);
+			presentPanorama(*frame, offset, nullptr, verticalOffset);
 			frameCount = 1;
 		}
 	} else {
@@ -4813,7 +4842,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 		updateSceneMusic();
 		if (stillImage && frameCount == 0) {
 			restorePalette();
-			presentPanorama(*frame, offset);
+			presentPanorama(*frame, offset, nullptr, verticalOffset);
 			frameCount = 1;
 		}
 		if ((bootMode == 9 || bootMode == 19) && frameCount)
@@ -4921,7 +4950,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 							else
 								frame = interaction.panorama.surfacePtr();
 							restorePalette();
-							presentPanorama(*frame, offset, showRegions ? &linkRegions : nullptr);
+							presentPanorama(*frame, offset, showRegions ? &linkRegions : nullptr, verticalOffset);
 							priorTick = _system->getMillis();
 							mouse.resetPress(_eventMan->getMousePos());
 							continue;
@@ -5006,7 +5035,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 							_mixer->stopHandle(interaction.sound);
 							const AgesBlock *view = findView(sceneScript, panorama, media);
 							const uint16 blockOffset = view ? view->offset : 0;
-							history.push_back({scriptPath, media, blockOffset, offset, interaction.brightness});
+							history.push_back({scriptPath, media, blockOffset, offset, interaction.brightness, initDisplay, verticalOffset});
 							if (!scriptedWalk)
 								next = link.view;
 							return true;
@@ -5037,7 +5066,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 			else
 				applyPalette(decoder.getPalette(), 256);
 			_system->fillScreen(0);
-			presentPanorama(*frame, offset, showRegions ? &linkRegions : nullptr);
+			presentPanorama(*frame, offset, showRegions ? &linkRegions : nullptr, verticalOffset);
 		}
 		const bool nextFrame = !stillImage && decoder.needsUpdate();
 		if (nextFrame) {
@@ -5052,7 +5081,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 				offset += frame->w;
 			if (!stillImage && decoder.hasDirtyPalette())
 				applyPalette(decoder.getPalette(), 256);
-			presentPanorama(*frame, offset, showRegions ? &linkRegions : nullptr);
+			presentPanorama(*frame, offset, showRegions ? &linkRegions : nullptr, verticalOffset);
 		} else if (cursorDirty) {
 			_system->updateScreen();
 		}

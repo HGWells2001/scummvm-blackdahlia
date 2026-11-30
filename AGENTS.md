@@ -11,3 +11,4 @@
 - Il modo 22 verifica le due modalità del tavolo P8, lo spostamento di un frammento e la sovrapposizione delle 30 maschere rosse. Abbinalo al modo 20 per verificare la persistenza. Usa un timeout di almeno 65 secondi.
 - Il modo 23 verifica l'arrivo a C06B, il percorso da N2 a N6, le risposte del telefono e lo sblocco di C07B. Usa un timeout di almeno 150 secondi. Esegui anche il modo 18 dopo modifiche al telefono.
 - Il modo 24 verifica l'arrivo a C07B, il prelievo del santino, le due facce nell'inventario e lo sblocco di C08B. Usa un timeout di almeno 100 secondi.
+- Dopo modifiche ai panorami esegui i modi 8, 9, 10 e 20 per la proiezione, l'inquadratura iniziale, le aree interattive e il ripristino della camera.
