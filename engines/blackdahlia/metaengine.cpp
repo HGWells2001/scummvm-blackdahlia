@@ -36,6 +36,8 @@
 #include "graphics/surface.h"
 #include "gui/chooser.h"
 #include "gui/message.h"
+#include "gui/widget.h"
+#include "gui/widgets/edittext.h"
 #include "image/iff.h"
 #include "image/pcx.h"
 #include "video/smk_decoder.h"
@@ -55,6 +57,7 @@ struct AgesPanorama {
 	int horizontalOffset = 0;
 	uint16 brightness = 100;
 	bool initDisplay = true;
+	int verticalOffset = 0;
 };
 
 struct SavedGame {
@@ -179,6 +182,7 @@ private:
 	bool verifySecondChapterEntry(Common::FSDirectory &data);
 	bool verifySaves(Common::FSDirectory &data);
 	bool verifyLibrary(Common::FSDirectory &data);
+	bool verifyDepotPhone(Common::FSDirectory &data);
 	bool verifyLightTable(Common::FSDirectory &data);
 	bool consumeLoadedGame(Common::FSDirectory &data, AgesPanorama &panorama);
 	bool playStory(Common::FSDirectory &data, const AgesPanorama &panorama, int bootMode);
@@ -200,7 +204,10 @@ private:
 	bool showTaskList(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags, uint16 flag);
 	bool showLightTable(Common::FSDirectory &data, const Common::Path &section, bool red, bool verifyOnly);
 	bool showTelephone(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
-	                   const AgesBlock &phone, const char *testDial = nullptr);
+	                   const AgesBlock &phone, const char *testDial = nullptr, const char *testReply = nullptr);
+	bool visitDepotPhone(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
+	                    const AgesBlock &view, const AgesPanorama &current, AgesPanorama &next,
+	                    const char *testDial = nullptr, const char *testReply = nullptr);
 	bool showTransferView(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
 	                      const AgesBlock &view, AgesFlags &flags, AgesSceneFlags &scenes, AgesEntryResult &result,
 	                      const Common::Point *testClick);
@@ -588,7 +595,7 @@ bool BlackDahliaEngine::playSceneMovie(Common::FSDirectory &data, const Common::
 	return displayed || !completed;
 }
 
-static bool loadSceneImage(Common::SeekableReadStream &file, Image::PCXDecoder &decoder, bool panorama = false) {
+static bool loadSceneImage(Common::SeekableReadStream &file, Image::PCXDecoder &decoder, bool panorama = false, int panoramaHeight = 512) {
 	byte header[128];
 	if (file.size() < 128 + 769 || file.read(header, sizeof(header)) != sizeof(header))
 		return false;
@@ -597,7 +604,7 @@ static bool loadSceneImage(Common::SeekableReadStream &file, Image::PCXDecoder &
 	const int height = READ_LE_UINT16(header + 10) - READ_LE_UINT16(header + 6) + 1;
 	const uint16 rowWidth = READ_LE_UINT16(header + 66);
 	const int maxWidth = panorama ? 4096 : kWidth;
-	const int maxHeight = panorama ? 512 : kHeight;
+	const int maxHeight = panorama ? panoramaHeight : kHeight;
 	if (header[0] != 0x0a || header[1] != 5 || header[2] > 1 || header[3] != 8 || header[65] != 1 ||
 	    width <= 0 || width > maxWidth || height <= 0 || height > maxHeight ||
 	    rowWidth < width || rowWidth > maxWidth || !file.seek(-769, SEEK_END) || file.readByte() != 0x0c ||
@@ -606,9 +613,9 @@ static bool loadSceneImage(Common::SeekableReadStream &file, Image::PCXDecoder &
 	return true;
 }
 
-static bool loadSceneImage(Common::FSDirectory &data, const Common::Path &path, Image::PCXDecoder &decoder, bool panorama = false) {
+static bool loadSceneImage(Common::FSDirectory &data, const Common::Path &path, Image::PCXDecoder &decoder, bool panorama = false, int panoramaHeight = 512) {
 	Common::File file;
-	if (!file.open(path, data) || !loadSceneImage(file, decoder, panorama))
+	if (!file.open(path, data) || !loadSceneImage(file, decoder, panorama, panoramaHeight))
 		return false;
 	const auto *surface = decoder.getSurface();
 	debug(1, "Black Dahlia: loaded %s %s (%d x %d)", panorama ? "panorama" : "detail", path.baseName().c_str(), surface->w, surface->h);
@@ -961,7 +968,8 @@ bool BlackDahliaEngine::previewScene(Common::FSDirectory &data, int bootMode, co
 static const AgesBlock *findView(const AgesScript &script, const AgesPanorama *panorama, const Common::Path &media) {
 	const AgesBlock *match = nullptr;
 	for (const auto &block : script.blocks) {
-		if (block.kind != 3 || !block.media.equalsIgnoreCase(media.baseName()))
+		if ((block.kind != 3 && !(block.kind == 4 && panorama && panorama->blockOffset)) ||
+		    !block.media.equalsIgnoreCase(media.baseName()))
 			continue;
 		if (panorama && panorama->blockOffset) {
 			if (panorama->blockOffset == block.offset)
@@ -1265,9 +1273,12 @@ static Common::Array<PanoramaLink> linkedPanoramas(Common::FSDirectory &data, co
 		const bool still = isLocalName(target->media, ".pcx");
 		if (!still && !isLocalName(target->media, ".smk"))
 			continue;
+		const bool fixedPhone = target->kind == 4 && targetScript.baseName().equalsIgnoreCase("C06B.AEX");
+		if (target->kind == 4 && !fixedPhone)
+			continue;
 		const auto path = resolveDiscFile(data, section, sections, target->media, false);
 		Common::File file;
-		if (path.empty() || !file.open(path, data) || !isPanoramaFile(file, still))
+		if (path.empty() || !file.open(path, data) || (!fixedPhone && !isPanoramaFile(file, still)))
 			continue;
 		Common::String label = Common::String::format("%s - %s", target->name.c_str(), target->media.c_str());
 		if (!link.target)
@@ -1793,8 +1804,36 @@ bool BlackDahliaEngine::showLightTable(Common::FSDirectory &data, const Common::
 	return !shouldQuit();
 }
 
+class TelephoneReplyDialog : public GUI::Dialog {
+public:
+	TelephoneReplyDialog(OSystem *system, const Common::String &label)
+		: GUI::Dialog((system->getOverlayWidth() - 236) / 2, (system->getOverlayHeight() - 86) / 2, 236, 86) {
+		new GUI::StaticTextWidget(this, 10, 8, 216, 18, Common::U32String(label, Common::kWindows1252), Graphics::kTextAlignCenter);
+		_field = new GUI::EditTextWidget(this, 10, 28, 216, 20, {}, {}, 0, kConfirm);
+		new GUI::ButtonWidget(this, 80, 54, 76, 22, Common::U32String("OK"), {}, kConfirm);
+	}
+
+	Common::String prompt() {
+		return runModal() == 1 ? _field->getEditString().encode(Common::kWindows1252) : Common::String();
+	}
+
+protected:
+	void handleCommand(GUI::CommandSender *sender, uint32 command, uint32 data) override {
+		if (command == kConfirm) {
+			setResult(1);
+			close();
+		} else {
+			GUI::Dialog::handleCommand(sender, command, data);
+		}
+	}
+
+private:
+	enum { kConfirm = 1 };
+	GUI::EditTextWidget *_field;
+};
+
 bool BlackDahliaEngine::showTelephone(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
-                                     const AgesBlock &phone, const char *testDial) {
+                                     const AgesBlock &phone, const char *testDial, const char *testReply) {
 	using Action = AgesEntryAction;
 	AgesFlags flags = _flags;
 	AgesSceneFlags scenes = _sceneFlags;
@@ -1803,7 +1842,7 @@ bool BlackDahliaEngine::showTelephone(Common::FSDirectory &data, const Common::P
 		return false;
 
 	Common::Array<uint> keys, exits;
-	bool dialing = false;
+	uint16 dialCommand = 0;
 	for (uint i = 0; i < phone.events.size(); ++i) {
 		const auto &event = phone.events[i];
 		if (event.kind != 8 && event.kind != 9)
@@ -1811,11 +1850,15 @@ bool BlackDahliaEngine::showTelephone(Common::FSDirectory &data, const Common::P
 		AgesFlags probeFlags = flags;
 		AgesSceneFlags probeScenes = scenes;
 		AgesEntryResult plan;
-		if (!script.executeViewEvent(phone, i, probeFlags, probeScenes, plan) || plan.view || !plan.script.empty())
+		if (!script.executeViewEvent(phone, i, probeFlags, probeScenes, plan) || plan.view || !plan.script.empty()) {
+			warning("Black Dahlia: could not read phone event at 0x%x", event.offset);
 			return false;
+		}
 		if (event.kind == 8 && plan.actions.size() == 1 && plan.actions[0].kind == Action::kDialTelephone)
-			dialing = true;
-		else if (event.kind == 9 && plan.actions.size() == 1 && plan.actions[0].kind == Action::kCloseDetail)
+			dialCommand = plan.actions[0].first;
+		else if (event.kind == 9 && !plan.actions.empty() && plan.actions.back().kind == Action::kCloseDetail &&
+		         (plan.actions.size() == 1 ||
+		          (plan.actions.size() == 2 && plan.actions[0].kind == Action::kSetNextNode)))
 			exits.push_back(i);
 		else if (event.kind == 9 && plan.actions.size() == 2 &&
 		         plan.actions[0].kind == Action::kStopSample && plan.actions[1].kind == Action::kPlayOverlayMovie)
@@ -1823,7 +1866,7 @@ bool BlackDahliaEngine::showTelephone(Common::FSDirectory &data, const Common::P
 		else
 			return false;
 	}
-	if (!dialing || keys.size() != 10 || exits.empty())
+	if (!dialCommand || keys.size() != 10 || exits.empty())
 		return false;
 
 	Image::PCXDecoder background;
@@ -1873,6 +1916,7 @@ bool BlackDahliaEngine::showTelephone(Common::FSDirectory &data, const Common::P
 		draw();
 		return frames && !shouldQuit();
 	};
+	bool closed = false;
 	const auto play = [&](const AgesEntryResult &plan) {
 		if (plan.view || !plan.script.empty())
 			return false;
@@ -1907,6 +1951,19 @@ bool BlackDahliaEngine::showTelephone(Common::FSDirectory &data, const Common::P
 				if (!playKey(action))
 					return false;
 				break;
+			case Action::kPlayMovie: {
+				const auto path = resolveDiscFile(data, section, listDiscSections(data), action.media, true);
+				if (path.empty() || !playSceneMovie(data, path))
+					return false;
+				draw();
+				break;
+			}
+			case Action::kSetNextNode:
+				// The containing fixed view selects the next panorama after returning.
+				break;
+			case Action::kCloseDetail:
+				closed = true;
+				break;
 			default:
 				return false;
 			}
@@ -1918,7 +1975,6 @@ bool BlackDahliaEngine::showTelephone(Common::FSDirectory &data, const Common::P
 		return false;
 	Common::RandomSource replyRandom("blackdahlia-phone");
 	Common::String digits;
-	bool closed = false;
 	while (!closed && !shouldQuit()) {
 		updateSceneMusic();
 		Common::Event event;
@@ -1968,12 +2024,27 @@ bool BlackDahliaEngine::showTelephone(Common::FSDirectory &data, const Common::P
 			return false;
 		digits += char('0' + digit);
 		if (digits.size() == 6) {
-			// The native handler for command 90 uses the six digits at PE VA 0x4974a4.
-			const bool connected = digits == "267404";
-			if (digits == "267401")
+			// The native handler uses tables at 0x497474 (4) and 0x4974a4 (90).
+			const bool connected = digits == (dialCommand == 4 ? "267259" : "267404");
+			if (dialCommand == 90 && digits == "267401")
 				flags[301] = true;
+			AgesCall prompt;
 			if (!script.executeSignal(phone, connected ? "good_call" : "bad_call", replyRandom.getRandomNumber(65535),
-			                          flags, scenes, response) || !play(response))
+			                          flags, scenes, response, &prompt))
+				return false;
+			if (prompt.kind == AgesCall::kTextPrompt) {
+				if (response.actions.empty() || response.actions.back().kind != Action::kPromptText)
+					return false;
+				const auto label = response.actions.back().media;
+				response.actions.pop_back();
+				if (!play(response))
+					return false;
+				const auto reply = testReply ? Common::String(testReply) : TelephoneReplyDialog(_system, label).prompt();
+				if (shouldQuit() || !script.resumeCall(phone, prompt, flags, scenes, response, nullptr, &reply))
+					return false;
+				draw();
+			}
+			if (!play(response))
 				return false;
 			digits.clear();
 		}
@@ -1983,6 +2054,105 @@ bool BlackDahliaEngine::showTelephone(Common::FSDirectory &data, const Common::P
 	_flags = Common::move(flags);
 	_sceneFlags = Common::move(scenes);
 	return true;
+}
+
+bool BlackDahliaEngine::visitDepotPhone(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
+                                      const AgesBlock &view, const AgesPanorama &current, AgesPanorama &next,
+                                      const char *testDial, const char *testReply) {
+	using Action = AgesEntryAction;
+	AgesFlags flags = _flags;
+	AgesSceneFlags scenes = _sceneFlags;
+	AgesEntryResult init;
+	Image::PCXDecoder image;
+	ScriptMouse mouse(data);
+	if (!script.executeViewInit(view, {}, flags, scenes, init) || init.view || !init.script.empty() ||
+	    init.actions.size() != 2 || init.actions[0].kind != Action::kBlackPalette || init.actions[1].kind != Action::kClearScreen ||
+	    !loadSceneImage(data, current.media, image, true, 768) || !mouse.showDefault())
+		return false;
+	const auto *surface = image.getSurface();
+	const Common::Point crop(CLIP(current.horizontalOffset, 0, MAX(0, surface->w - kWidth)),
+	                         CLIP(current.verticalOffset, 0, MAX(0, surface->h - kHeight)));
+	const int width = MIN(kWidth, int(surface->w));
+	const int height = MIN(kHeight, int(surface->h));
+	const Common::Point origin((kWidth - width) / 2, (kHeight - height) / 2);
+	const auto draw = [&]() {
+		_system->getPaletteManager()->setPalette(image.getPalette());
+		_system->fillScreen(0);
+		_system->copyRectToScreen(surface->getBasePtr(crop.x, crop.y), surface->pitch, origin.x, origin.y, width, height);
+		_system->updateScreen();
+	};
+	const auto interact = [&](uint index) {
+		AgesEntryResult result;
+		AgesCall call;
+		if (!script.executeViewEvent(view, index, flags, scenes, result, &call) || !result.script.empty())
+			return false;
+		if (call.kind == AgesCall::kDetail) {
+			const auto *detail = script.findDetail(call.target);
+			if (!detail || !detail->name.equalsIgnoreCase("phone") || result.actions.size() != 2 ||
+			    result.actions[0].kind != Action::kBlackPalette || result.actions[1].kind != Action::kClearScreen)
+				return false;
+			AgesFlags previousFlags = Common::move(_flags);
+			AgesSceneFlags previousScenes = Common::move(_sceneFlags);
+			_flags = Common::move(flags);
+			_sceneFlags = Common::move(scenes);
+			const bool opened = showTelephone(data, section, script, *detail, testDial, testReply);
+			flags = Common::move(_flags);
+			scenes = Common::move(_sceneFlags);
+			_flags = Common::move(previousFlags);
+			_sceneFlags = Common::move(previousScenes);
+			if (!opened || !script.resumeCall(view, call, flags, scenes, result) || !result.script.empty())
+				return false;
+		} else if (call.kind != AgesCall::kNone) {
+			return false;
+		}
+		if (result.view) {
+			if (result.view->kind != 3 || result.actions.size() != 1 || result.actions[0].kind != Action::kSetNextNode)
+				return false;
+			const auto target = resolveDiscFile(data, section, listDiscSections(data), result.view->media, false);
+			if (target.empty())
+				return false;
+			next = {current.script, target, result.view->offset, int(result.actions[0].second) - kWidth / 2};
+		} else if (result.actions.size() != 3 || result.actions[0].kind != Action::kBlackPalette ||
+		           result.actions[1].kind != Action::kClearScreen || result.actions[2].kind != Action::kRefreshView) {
+			return false;
+		}
+		_flags = flags;
+		_sceneFlags = scenes;
+		draw();
+		return true;
+	};
+
+	draw();
+	debug(1, "Black Dahlia: entered fixed view %s", view.name.c_str());
+	if (testDial)
+		return interact(1);
+	while (!shouldQuit()) {
+		updateSceneMusic();
+		Common::Event event;
+		while (_eventMan->pollEvent(event)) {
+			if (event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE)
+				return interact(2);
+			if (event.type != Common::EVENT_MOUSEMOVE && event.type != Common::EVENT_LBUTTONUP)
+				continue;
+			bool hit = false;
+			for (uint index = 0; index < view.events.size(); ++index) {
+				if (!script.getHotspotBounds(view.events[index], true).contains(event.mouse.x - origin.x + crop.x,
+				                                                            event.mouse.y - origin.y + crop.y))
+					continue;
+				hit = true;
+				if (event.type == Common::EVENT_MOUSEMOVE)
+					mouse.select(script.getHotspotCursor(view.events[index]));
+				else if (!interact(index) || !next.script.empty())
+					return !next.script.empty();
+				break;
+			}
+			if (!hit && event.type == Common::EVENT_MOUSEMOVE)
+				mouse.showDefault();
+		}
+		mouse.advance(_system->getMillis());
+		_system->delayMillis(10);
+	}
+	return false;
 }
 
 bool BlackDahliaEngine::showScriptDetail(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
@@ -2979,6 +3149,8 @@ bool BlackDahliaEngine::walkScriptView(Common::FSDirectory &data, const Common::
 			break;
 		case AgesEntryAction::kSetNextNode:
 			destination.horizontalOffset = int(action.second) - kWidth / 2;
+			if (walk.view->kind == 4)
+				destination.verticalOffset = action.first;
 			break;
 		case AgesEntryAction::kPlayMovie: {
 			const bool iavf = isLocalName(action.media, ".tsh");
@@ -2999,7 +3171,7 @@ bool BlackDahliaEngine::walkScriptView(Common::FSDirectory &data, const Common::
 	const bool still = destination.media.baseName().hasSuffixIgnoreCase(".pcx");
 	if (still) {
 		Image::PCXDecoder target;
-		if (!loadSceneImage(data, destination.media, target, true))
+		if (!loadSceneImage(data, destination.media, target, true, walk.view->kind == 4 ? 768 : 512))
 			return false;
 	} else {
 		Video::SmackerDecoder target;
@@ -3874,6 +4046,56 @@ bool BlackDahliaEngine::verifySecondChapterEntry(Common::FSDirectory &data) {
 	return true;
 }
 
+bool BlackDahliaEngine::verifyDepotPhone(Common::FSDirectory &data) {
+	const Common::Path section = readDiscSection(data, 2);
+	const Common::Point depotPhoto(250, 115), clubPhoto(490, 140);
+	_flags[25] = _flags[27] = _flags[30] = true;
+	Common::String selected;
+	AgesPanorama current;
+	Common::Array<Audio::SoundHandle> samples;
+	if (section.empty() || !showWorldMap(data, "c09b", selected, &clubPhoto) || !selected.empty() ||
+	    !showWorldMap(data, "c09b", selected, &depotPhoto) || !selected.equalsIgnoreCase("c06b.aex"))
+		return false;
+	const bool arrived = runScriptChain(data, selected, {}, "c09b", section, _flags, _sceneFlags, current, samples);
+	for (auto &sample : samples)
+		_mixer->stopHandle(sample);
+	AgesScript script;
+	if (!arrived || current.blockOffset != 0xcb7 || !loadAgesScript(data, current.script, script))
+		return false;
+	for (const uint16 target : {0x0d55, 0x0ed3, 0x10cc, 0x11a1}) {
+		const auto *from = findView(script, &current, current.media);
+		ViewInteractionState state;
+		bool display = true;
+		Video::SmackerDecoder decoder;
+		if (!from || !enterOfficeView(data, section, script, *from, state, display) || !openSmacker(data, current.media, decoder))
+			return false;
+		Common::Array<Common::String> labels;
+		Common::Array<PanoramaHotspot> regions;
+		const auto links = linkedPanoramas(data, script, &current, current.script, current.media, labels, regions, &_flags, &_sceneFlags);
+		const auto link = Common::find_if(links.begin(), links.end(), [target](const PanoramaLink &link) {
+			return link.view.blockOffset == target;
+		});
+		const auto *frame = decoder.decodeNextFrame();
+		AgesPanorama next;
+		if (link == links.end() || !frame || !walkScriptView(data, section, script, *from, *link, state, next, frame))
+			return false;
+		current = Common::move(next);
+	}
+	const auto *phone = findView(script, &current, current.media);
+	AgesPanorama result;
+	if (!phone || !visitDepotPhone(data, section, script, *phone, current, result, "267259", "non valido") ||
+	    !result.script.empty() || _flags.getValOrDefault(28) || _flags.getValOrDefault(208) ||
+	    !visitDepotPhone(data, section, script, *phone, current, result, "267259", "  LOUIE--Fischterwald ") ||
+	    result.blockOffset != 0x10cc || !result.media.baseName().equalsIgnoreCase("c06s5.smk") ||
+	    !_flags.getValOrDefault(208) || !_flags.getValOrDefault(28) || !_sceneFlags.getValOrDefault("jp106h") ||
+	    !showWorldMap(data, "c06b", selected, &clubPhoto) || !selected.equalsIgnoreCase("c07b.aex")) {
+		warning("Black Dahlia: could not verify the depot telephone and the club unlock");
+		return false;
+	}
+	debug(1, "Black Dahlia: verified the original depot route, telephone reply and C07B map unlock");
+	return true;
+}
+
 bool BlackDahliaEngine::verifyLibrary(Common::FSDirectory &data) {
 	const Common::Path section = readDiscSection(data, 2);
 	const Common::Path scriptPath("BDAHLIA/SCRIPT/C09B.AEX");
@@ -4384,6 +4606,11 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	}
 
 	const Common::Path media = panorama ? panorama->media : section.appendComponent(viewFile);
+	if (panorama && !singlePass && scriptPath.baseName().equalsIgnoreCase("C06B.AEX")) {
+		const auto *view = findView(sceneScript, panorama, media);
+		if (view && view->kind == 4)
+			return visitDepotPhone(data, section, sceneScript, *view, *panorama, next);
+	}
 	const bool stillImage = media.baseName().hasSuffixIgnoreCase(".pcx");
 	Common::Array<Common::String> linkLabels;
 	Common::Array<PanoramaHotspot> linkRegions;
@@ -4446,7 +4673,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	const bool ownOffice = scriptName.equalsIgnoreCase("C02A.AEX") || scriptName.equalsIgnoreCase("C02B.AEX");
 	const bool firstLocation = scriptName.equalsIgnoreCase("C01A.AEX") || scriptName.equalsIgnoreCase("C03A.AEX") ||
 	                           scriptName.equalsIgnoreCase("C05A.AEX");
-	const bool depot = scriptName.equalsIgnoreCase("C06A.AEX");
+	const bool depot = scriptName.equalsIgnoreCase("C06A.AEX") || scriptName.equalsIgnoreCase("C06B.AEX");
 	const bool library = scriptName.equalsIgnoreCase("C09B.AEX");
 	if (!singlePass && (ownOffice || firstLocation || depot || library)) {
 		const auto *view = findView(sceneScript, panorama, media);
@@ -4454,7 +4681,8 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 		             (firstLocation && view->name.equalsIgnoreCase("N1")) ||
 		             (library && (view->name.equalsIgnoreCase("C09N1") || view->name.equalsIgnoreCase("N2"))) ||
 		             (depot && (view->name.equalsIgnoreCase("N1") || view->name.equalsIgnoreCase("N2") ||
-		                        view->name.equalsIgnoreCase("N3"))))) {
+		                        view->name.equalsIgnoreCase("N3") || view->name.equalsIgnoreCase("N4") ||
+		                        view->name.equalsIgnoreCase("N5"))))) {
 			if (stillImage)
 				interaction.panorama.copyFrom(*image.getSurface());
 			if (!enterOfficeView(data, section, sceneScript, *view, interaction, initDisplay))
@@ -4946,6 +5174,9 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 22) {
 		if (!verifyLightTable(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il tavolo luminoso.");
+	} else if (bootMode == 23) {
+		if (!verifyDepotPhone(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare il telefono del deposito.");
 	} else {
 		if (!bootMode && ConfMan.hasKey("save_slot")) {
 			AgesPanorama saved;

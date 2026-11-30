@@ -149,7 +149,9 @@ Il ramo originale `use_inventory3` a `0x3381` riproduce HS109IC. `use_inventory1
 
 ### Percorso da C06B a CD2A
 
-Il comando 4 del telefono di C06B condivide il gestore del comando 90 di C02A. Da `0x41c691` usa il gruppo di sei cifre a `0x497474`. Il ramo `good_call` di C06B apre l'immissione del nome con `0x19` a `0x135c`. Le tre espressioni `0x37` a `0x137c`, `0x13a0` e `0x13c4` confrontano la risposta e possono impostare 208. Il dispatch originale di `0x37` a `0x41aa8b` legge la risposta dal campo `+0x172` del contesto script. Il test di 208 a `0x13de` precede l'assegnazione 28 che rende selezionabile C07B.
+Il comando 4 del telefono di C06B condivide il gestore del comando 90 di C02A. Da `0x41c691` usa il gruppo di sei cifre a `0x497474`. Il ramo `good_call` di C06B apre l'immissione del nome con `0x19` a `0x135c`. Le tre espressioni `0x37` a `0x137c`, `0x13a0` e `0x13c4` confrontano la risposta e possono impostare 208. Il dispatch originale di `0x37` a `0x41aa8b` legge la risposta dal campo `+0x172` del contesto script. Per le opzioni di questo gestore, `0x416508` ignora i caratteri non alfanumerici e confronta senza distinzione tra maiuscole e minuscole. Il test di 208 a `0x13de` precede l'assegnazione 28 che rende selezionabile C07B.
+
+Le due aree della cabina in N5 trasferiscono al blocco di tipo 4 N6, a `0x11a1`, con C06S6.PCX di 1024×768. Il ramo nativo di tipo 4 parte da `0x418635`. Il renderer di questa vista passa le coordinate dei campi `+0x374` e `+0x378` a `0x40df38` attraverso `0x40c15f`. ScummVM usa il ritaglio dell'immagine e converte il clic nelle coordinate della sorgente. Il confronto visivo con l'originale resta aperto. La vista apre il telefono a `0x1200` e torna a N5 quando il segnale registra JP106H. Una risposta errata riproduce JP106G e lascia disponibile il telefono.
 
 C07B assegna l'oggetto 3 a `0x1a5e` e può trasferire a C10B da `0x1cbe`. L'ispezione di quell'oggetto in INVENTOR.AEX imposta il flag 29 a `0x1521` e sblocca C08B. C10B trasferisce verso CD2A a `0x10fd`. Le condizioni e la sequenza effettiva di questi passaggi richiedono implementazione e collaudo.
 

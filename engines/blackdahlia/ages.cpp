@@ -7,6 +7,7 @@
 #include "common/algorithm.h"
 #include "common/endian.h"
 #include "common/stream.h"
+#include "common/util.h"
 
 namespace BlackDahlia {
 
@@ -17,6 +18,7 @@ constexpr uint32 kMaxScriptSize = 4 * 1024 * 1024;
 constexpr byte kDetailBlock = 0;
 constexpr byte kNamedBlock = 2;
 constexpr byte kViewBlock = 3;
+constexpr byte kFixedViewBlock = 4;
 constexpr byte kExternalBlock = 5;
 constexpr byte kEventBlock = 6;
 constexpr byte kIf = 0x0d;
@@ -29,6 +31,7 @@ constexpr byte kMovieRecord = 0x1b;
 constexpr byte kCall = 0x1e;
 constexpr byte kChoice = 0x16;
 constexpr byte kCallMenu = 0x18;
+constexpr byte kTextPrompt = 0x19;
 constexpr byte kCallDetail = 0x2a;
 constexpr byte kBooleanPair = 0x33;
 constexpr byte kBooleanNot = 0x34;
@@ -212,7 +215,7 @@ bool readBlocks(const Common::Array<byte> &bytes, const StringTable &symbols, co
 		AgesBlock block = {kind, Common::String(), Common::String(), static_cast<uint16>(offset), 0, 0, {}};
 		if (!readString(bytes.data() + symbols.offset, symbols.textSize, symbol - symbols.offset, block.name))
 			return false;
-		if (kind == kViewBlock || kind == kExternalBlock || kind == kDetailBlock) {
+		if (kind == kViewBlock || kind == kFixedViewBlock || kind == kExternalBlock || kind == kDetailBlock) {
 			const uint16 resource = READ_LE_UINT16(record + 5);
 			if (resource < resources.offset ||
 			    !readString(bytes.data() + resources.offset, resources.textSize, resource - resources.offset, block.media))
@@ -343,7 +346,8 @@ const AgesBlock *AgesScript::findExternalMovie(uint16 offset) const {
 }
 
 bool AgesScript::evaluateCondition(const AgesEvent &event, const AgesInstruction &instruction, const AgesFlags &flags,
-                                  bool &value, const AgesSceneFlags *sceneFlags, const Common::String *previousScript) const {
+                                  bool &value, const AgesSceneFlags *sceneFlags, const Common::String *previousScript,
+                                  const Common::String *reply) const {
 	if ((instruction.opcode != kIf && instruction.opcode != kElseIf && instruction.opcode != kChoice) ||
 	    instruction.offset < event.body || instruction.end > event.end || instruction.end > _bytes.size() ||
 	    instruction.end - instruction.offset < 6)
@@ -352,7 +356,7 @@ bool AgesScript::evaluateCondition(const AgesEvent &event, const AgesInstruction
 	bool result;
 	uint remainingNodes = _bytes.size() / kInstructionHeaderSize;
 	if (!evaluateOperand(event, _bytes.data() + instruction.offset + 3, flags, sceneFlags, previousScript,
-	                     0, remainingNodes, result))
+	                     0, remainingNodes, result, reply))
 		return false;
 	value = result;
 	return true;
@@ -360,7 +364,7 @@ bool AgesScript::evaluateCondition(const AgesEvent &event, const AgesInstruction
 
 bool AgesScript::evaluateOperand(const AgesEvent &event, const byte *operand, const AgesFlags &flags,
                                 const AgesSceneFlags *sceneFlags, const Common::String *previousScript,
-                                uint depth, uint &remainingNodes, bool &value) const {
+                                uint depth, uint &remainingNodes, bool &value, const Common::String *reply) const {
 	const uint16 argument = READ_LE_UINT16(operand + 1);
 	switch (operand[0]) {
 	case 1:
@@ -408,9 +412,24 @@ bool AgesScript::evaluateOperand(const AgesEvent &event, const byte *operand, co
 		value = previousScript->equalsIgnoreCase(name);
 		return true;
 	}
+	if (node->opcode == 0x37 && node->end - node->offset == 5) {
+		Common::String expected;
+		if (!reply || !readLiteral(READ_LE_UINT16(record + 3), expected))
+			return false;
+		const auto normalize = [](const Common::String &text) {
+			Common::String result;
+			for (const char character : text) {
+				if (Common::isAlnum(byte(character)))
+					result += character;
+			}
+			return result;
+		};
+		value = normalize(*reply).equalsIgnoreCase(normalize(expected));
+		return true;
+	}
 	bool left;
 	if (node->opcode == kBooleanNot && node->end - node->offset == 6) {
-		if (!evaluateOperand(event, record + 3, flags, sceneFlags, previousScript, depth + 1, remainingNodes, left))
+		if (!evaluateOperand(event, record + 3, flags, sceneFlags, previousScript, depth + 1, remainingNodes, left, reply))
 			return false;
 		value = !left;
 		return true;
@@ -418,8 +437,8 @@ bool AgesScript::evaluateOperand(const AgesEvent &event, const byte *operand, co
 	if (node->opcode != kBooleanPair || node->end - node->offset != 10 || record[6] > 1)
 		return false;
 	bool right;
-	if (!evaluateOperand(event, record + 3, flags, sceneFlags, previousScript, depth + 1, remainingNodes, left) ||
-	    !evaluateOperand(event, record + 7, flags, sceneFlags, previousScript, depth + 1, remainingNodes, right))
+	if (!evaluateOperand(event, record + 3, flags, sceneFlags, previousScript, depth + 1, remainingNodes, left, reply) ||
+	    !evaluateOperand(event, record + 7, flags, sceneFlags, previousScript, depth + 1, remainingNodes, right, reply))
 		return false;
 	value = record[6] ? left || right : left && right;
 	return true;
@@ -553,19 +572,23 @@ bool AgesScript::executeSignal(const AgesBlock &block, const Common::String &nam
 }
 
 bool AgesScript::resumeCall(const AgesBlock &block, const AgesCall &suspended, AgesFlags &flags,
-                           AgesSceneFlags &sceneFlags, AgesEntryResult &result, AgesCall *call) const {
+                           AgesSceneFlags &sceneFlags, AgesEntryResult &result, AgesCall *call, const Common::String *reply) const {
 	const AgesEvent *event = Common::find_if(block.events.begin(), block.events.end(), [&](const AgesEvent &candidate) {
 		return candidate.offset == suspended.event;
 	});
 	if (!suspended.kind || event == block.events.end())
 		return false;
 	const auto *instruction = findInstruction(*event, suspended.instruction);
-	const byte opcode = suspended.kind == AgesCall::kMenu ? kCallMenu : kCallDetail;
-	const uint size = suspended.kind == AgesCall::kMenu ? 5 : 6;
+	const bool prompt = suspended.kind == AgesCall::kTextPrompt;
+	if (prompt != (reply != nullptr))
+		return false;
+	const byte opcode = prompt ? kTextPrompt : suspended.kind == AgesCall::kMenu ? kCallMenu : kCallDetail;
+	const uint size = prompt ? 8 : suspended.kind == AgesCall::kMenu ? 5 : 6;
 	if (!instruction || instruction->opcode != opcode || uint(instruction->end - instruction->offset) != size ||
 	    READ_LE_UINT16(_bytes.data() + instruction->offset + 3) != suspended.target)
 		return false;
-	return executeEvent(block, *event, {}, true, flags, sceneFlags, result, instruction->end, suspended.choiceEnd, call);
+	return executeEvent(block, *event, {}, true, flags, sceneFlags, result, instruction->end, suspended.choiceEnd, call, 0, reply,
+	                    suspended.alternateEnd, suspended.afterAlternates);
 }
 
 Common::Rect AgesScript::getHotspotBounds(const AgesEvent &event, bool detail) const {
@@ -594,14 +617,13 @@ const AgesBlock *AgesScript::findDetail(uint16 offset) const {
 
 bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, const Common::String &previousScript,
                              bool allowReturn, AgesFlags &flags, AgesSceneFlags &sceneFlags, AgesEntryResult &result,
-                             uint16 start, uint16 choiceEnd, AgesCall *call, uint32 randomValue) const {
+                             uint16 start, uint16 choiceEnd, AgesCall *call, uint32 randomValue, const Common::String *reply,
+                             uint16 alternateEnd, uint16 afterAlternates) const {
 	AgesFlags pendingFlags = flags;
 	AgesSceneFlags pendingScenes = sceneFlags;
 	AgesEntryResult pending;
 	const auto &instructions = init.instructions;
 	auto pc = start ? findInstruction(init, start) : instructions.begin();
-	uint16 alternateEnd = 0;
-	uint16 afterAlternates = 0;
 	for (uint steps = 0; steps < instructions.size() && pc && pc != instructions.end(); ++steps) {
 		if (choiceEnd && (pc->offset < start || pc->offset >= choiceEnd))
 			return false;
@@ -610,6 +632,15 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 		uint16 jump = 0;
 		AgesCall suspend;
 		switch (pc->opcode) {
+		case kTextPrompt: {
+			Common::String label;
+			if (!call || size != 8 || record[5] || READ_LE_UINT16(record + 6) != 2 ||
+			    !readLiteral(READ_LE_UINT16(record + 3), label) || label.empty())
+				return false;
+			pending.actions.push_back({AgesEntryAction::kPromptText, Common::move(label)});
+			suspend = {AgesCall::kTextPrompt, pc->offset, init.offset, READ_LE_UINT16(record + 3), choiceEnd};
+			break;
+		}
 		case kCallMenu:
 			if (!call || size != 5 || READ_LE_UINT16(record + 3) >= block.events.size() ||
 			    block.events[READ_LE_UINT16(record + 3)].kind != 7)
@@ -619,7 +650,7 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 		case kIf:
 		case kElseIf: {
 			bool condition;
-			if (!evaluateCondition(init, *pc, pendingFlags, condition, &pendingScenes, &previousScript))
+			if (!evaluateCondition(init, *pc, pendingFlags, condition, &pendingScenes, &previousScript, reply))
 				return false;
 			jump = pc->branches[condition ? 0 : 1];
 			break;
@@ -831,8 +862,8 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 			const uint16 argument = READ_LE_UINT16(record + 6);
 			if (command == 100 && !argument)
 				pending.actions.push_back({AgesEntryAction::kOpenWorldMap, {}});
-			else if (command == 90 && !argument)
-				pending.actions.push_back({AgesEntryAction::kDialTelephone, {}});
+			else if ((command == 4 || command == 90) && !argument)
+				pending.actions.push_back({AgesEntryAction::kDialTelephone, {}, command});
 			else if (command == 108 && !argument)
 				pending.actions.push_back({AgesEntryAction::kEmergencySave, {}});
 			else if (command == 8 && argument <= 1)
@@ -865,7 +896,7 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 				return false;
 			const uint16 target = READ_LE_UINT16(record + 3);
 			const auto *view = Common::find_if(blocks.begin(), blocks.end(), [target](const AgesBlock &candidate) {
-				return candidate.offset == target && (candidate.kind == kViewBlock || candidate.kind == kDetailBlock);
+				return candidate.offset == target && (candidate.kind == kViewBlock || candidate.kind == kFixedViewBlock || candidate.kind == kDetailBlock);
 			});
 			if (view == blocks.end())
 				return false;
@@ -882,8 +913,11 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 		}
 		const bool returned = !pending.actions.empty() && pending.actions.back().kind == AgesEntryAction::kReturnToCaller;
 		if (suspend.kind || pending.view || !pending.script.empty() || returned || pc->opcode == 0x2f || (pc->opcode == kEndBlock && !jump)) {
-			if (call)
+			if (call) {
+				suspend.alternateEnd = alternateEnd;
+				suspend.afterAlternates = afterAlternates;
 				*call = suspend;
+			}
 			flags = Common::move(pendingFlags);
 			sceneFlags = Common::move(pendingScenes);
 			result = Common::move(pending);
@@ -1028,7 +1062,7 @@ Common::Array<AgesViewLink> AgesScript::getLinkedViews(const AgesBlock &view, co
 			continue;
 		}
 		for (const auto &candidate : blocks) {
-			if (candidate.kind == kViewBlock && candidate.offset == target && candidate.offset != view.offset) {
+			if ((candidate.kind == kViewBlock || candidate.kind == kFixedViewBlock) && candidate.offset == target && candidate.offset != view.offset) {
 			links.push_back({&candidate, {}, {}, region, Common::move(movies), !linear || (hasAssignments && !resolved), eventIndex});
 				break;
 			}

@@ -60,7 +60,7 @@ struct AgesEntryAction {
 	            kSetBrightness, kSetInitDisplay, kSetInteraction, kDrawOverlay, kSetPage, kRefreshView, kSetCentering,
 	            kOpenDetail, kCloseDetail, kRestoreDetail, kSetEventCursor, kWait, kPlaySpeech, kOpenWorldMap,
 	            kRestorePalette, kAppendNotebook, kSetCurrentActive, kPlayLoop, kSetLoopVolume, kShowTaskList,
-	            kDialTelephone, kStopSample, kPlayOverlayMovie, kEmergencySave, kLightTable, kReturnToCaller, kCancelEvent };
+	            kDialTelephone, kStopSample, kPlayOverlayMovie, kEmergencySave, kLightTable, kReturnToCaller, kCancelEvent, kPromptText };
 	Kind kind;
 	Common::String media;
 	uint16 first = 0;
@@ -80,12 +80,14 @@ struct AgesMenuChoice {
 };
 
 struct AgesCall {
-	enum Kind { kNone, kMenu, kDetail };
+	enum Kind { kNone, kMenu, kDetail, kTextPrompt };
 	Kind kind = kNone;
 	uint16 instruction = 0;
 	uint16 event = 0;
 	uint16 target = 0;
 	uint16 choiceEnd = 0;
+	uint16 alternateEnd = 0;
+	uint16 afterAlternates = 0;
 };
 
 struct AgesScript {
@@ -98,7 +100,7 @@ struct AgesScript {
 	// Returns false when the condition is malformed or needs unavailable game state.
 	bool evaluateCondition(const AgesEvent &event, const AgesInstruction &instruction, const AgesFlags &flags,
 	                       bool &value, const AgesSceneFlags *sceneFlags = nullptr,
-	                       const Common::String *previousScript = nullptr) const;
+	                       const Common::String *previousScript = nullptr, const Common::String *reply = nullptr) const;
 	bool executeEntry(const Common::String &entry, const Common::String &previousScript, AgesFlags &flags,
 	                  AgesSceneFlags &sceneFlags, AgesEntryResult &result) const;
 	bool executeViewInit(const AgesBlock &view, const Common::String &previousScript, AgesFlags &flags,
@@ -108,7 +110,8 @@ struct AgesScript {
 	bool executeSignal(const AgesBlock &block, const Common::String &name, uint32 randomValue,
 	                   AgesFlags &flags, AgesSceneFlags &sceneFlags, AgesEntryResult &result, AgesCall *call = nullptr) const;
 	bool resumeCall(const AgesBlock &block, const AgesCall &suspended, AgesFlags &flags,
-	                AgesSceneFlags &sceneFlags, AgesEntryResult &result, AgesCall *call = nullptr) const;
+	                AgesSceneFlags &sceneFlags, AgesEntryResult &result, AgesCall *call = nullptr,
+	                const Common::String *reply = nullptr) const;
 	bool getMenuChoices(const AgesBlock &block, uint index, const AgesFlags &flags, const AgesSceneFlags &sceneFlags,
 	                    Common::Array<AgesMenuChoice> &choices) const;
 	bool executeMenuChoice(const AgesBlock &block, uint index, uint16 choiceOffset, AgesFlags &flags,
@@ -124,13 +127,14 @@ private:
 	const AgesEvent *findInit(const AgesBlock &block) const;
 	bool executeEvent(const AgesBlock &block, const AgesEvent &event, const Common::String &previousScript,
 	                  bool allowReturn, AgesFlags &flags, AgesSceneFlags &sceneFlags, AgesEntryResult &result,
-	                  uint16 start = 0, uint16 choiceEnd = 0, AgesCall *call = nullptr, uint32 randomValue = 0) const;
+	                  uint16 start = 0, uint16 choiceEnd = 0, AgesCall *call = nullptr, uint32 randomValue = 0,
+	                  const Common::String *reply = nullptr, uint16 alternateEnd = 0, uint16 afterAlternates = 0) const;
 	bool scanMenu(const AgesEvent &menu, const AgesFlags &flags, const AgesSceneFlags *sceneFlags,
 	              const Common::String *previousScript, uint depth, uint &remainingNodes, bool &available,
 	              Common::Array<AgesMenuChoice> *choices = nullptr) const;
 	bool evaluateOperand(const AgesEvent &event, const byte *operand, const AgesFlags &flags,
 	                     const AgesSceneFlags *sceneFlags, const Common::String *previousScript,
-	                     uint depth, uint &remainingNodes, bool &value) const;
+	                     uint depth, uint &remainingNodes, bool &value, const Common::String *reply = nullptr) const;
 	bool readLiteral(uint16 offset, Common::String &value) const;
 	bool readMedia(uint16 offset, Common::String &value) const;
 	bool readSymbol(uint16 offset, Common::String &value) const;
