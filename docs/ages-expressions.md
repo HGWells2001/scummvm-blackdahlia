@@ -137,6 +137,12 @@ Il blocco fisso di C02A usa TRN102A.TSH, conserva il fotogramma finale e continu
 
 La seconda mappa del PE comincia a `0x49688c`. Usa WMAP1B.PCX con la stessa animazione WMAP1.SMK e tabella WMAP1.LTB della prima. Le sei foto selezionabili sono C02B (x356, y218, flag 25), C03B (0,195,26), C06B (179,66,27), C07B (381,93,28), C08B (0,52,29) e C09B (181,210,30). Le sovrimpressioni a +0x114 sono C07B1 (378,91,28) e C08B1 (0,51,29). L'INIT di CD1B attiva 25, 26, 27 e 30 e disattiva 20–24. In C09B, INIT a `0x306d` conduce a C09N1 a `0x30e1`; il comando mappa nella vista è a `0x3484`.
 
+### Biblioteca C09B
+
+Il gestore di Helen a `0x343e` apre il menu a `0x313c`. Le prime due scelte a `0x3149` e `0x3167` riproducono HS109IA e HS109IB e registrano le scene. Il prerequisito HS109ID è verificato a `0x30f8`; finché è falso, l'INIT disabilita il punto interattivo 5. Il cammino, quando disponibile, chiama HS109IE1 tramite il blocco esterno a `0x43d5`, poi trasferisce dal blocco `0x30e1` a N2, `0x3525`. Il ritorno riproduce C09W21 e usa la coordinata 10. La scelta a `0x3224` può trasferire a N2 direttamente dal dialogo. I dettagli `shelf`, `shelf2` e `chalkboard` usano C09Z5, C09Z6 e C09Z11 e ritornano con il comando `0x2f`.
+
+Il tavolo a `0x35b0` e `0x3647` usa il comando 8 con argomento 0 o 1. Nel PE, `0x40779c` chiama rispettivamente `0x41d481` e `0x41e26d`. Il pacchetto `P1B/PUZZLE/P8/PUZZLE.PL` contiene 97 risorse con indice a `0xf767c`, tra cui P8_BG.PCX e P8_REDBG.PCX. Restano da determinare lo stato richiesto per la soluzione, la geometria dei pezzi e l'esito dei due gestori.
+
 ### Album fotografico di C03A
 
 In C03A, il gestore `mug_book` a `0x1aec` seleziona C03Z1A2 se 102 è attivo e C03Z1A altrimenti. La chiamata a `0x1b2b` apre il blocco a `0x1b43`. INIT prepara i flag di pagina 301–308. Il dettaglio usa come prima pagina l'ultimo fotogramma 600×452 della rispettiva clip. ACTIVE attende due secondi a `0x1c19` e richiede JP103VO1.WAV con il comando una tantum `0x1c` a `0x1c1e`. Il primo clic verso destra imposta il flag 102 a `0x1f4e`; le altre pagine utilizzano le risorse C03Z1C–I. Il puntatore e gli indici di pagina seguono i flag e i comandi dello script.

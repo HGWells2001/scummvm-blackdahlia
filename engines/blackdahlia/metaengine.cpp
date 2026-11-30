@@ -175,6 +175,7 @@ private:
 	bool verifyTelephone(Common::FSDirectory &data);
 	bool verifySecondChapterEntry(Common::FSDirectory &data);
 	bool verifySaves(Common::FSDirectory &data);
+	bool verifyLibrary(Common::FSDirectory &data);
 	bool consumeLoadedGame(Common::FSDirectory &data, AgesPanorama &panorama);
 	bool playStory(Common::FSDirectory &data, const AgesPanorama &panorama, int bootMode);
 	void resetStory();
@@ -205,7 +206,7 @@ private:
 	                    const Graphics::Surface *frame = nullptr);
 	bool runViewCalls(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
 	                  const AgesBlock &view, uint index, ViewInteractionState &state, const Common::Array<uint16> &testChoices = {},
-	                  bool testDetail = false);
+	                  bool testDetail = false, const Common::Path &scriptPath = {}, AgesPanorama *nextView = nullptr);
 	bool supportsViewHotspot(const AgesScript &script, const AgesBlock &view, uint index) const;
 	bool applyViewEvent(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
 	                    const AgesBlock &view, uint index, ViewInteractionState &state,
@@ -1932,6 +1933,12 @@ static uint16 chooseDialogue(const Common::Array<AgesMenuChoice> &choices) {
 	return row >= 0 && uint(row) < choices.size() ? choices[row].offset : 0;
 }
 
+static bool isSinglePageDocument(const AgesBlock &document) {
+	return document.kind == 2 && document.events.size() == 2 && document.events[0].kind == 6 && document.events[1].kind == 9 &&
+	       document.events[0].instructions.size() == 2 && document.events[0].instructions.front().opcode == 0x1b &&
+	       document.events[1].instructions.size() == 2 && document.events[1].instructions.front().opcode == 0x2f;
+}
+
 bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
                                          const AgesBlock &document, bool verifyOnly, uint depth) {
 	AgesFlags flags = _flags;
@@ -2172,6 +2179,10 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 	} else if (verifyOnly && document.name.equalsIgnoreCase("invitation")) {
 		if (!execute(right) || !closed)
 			return false;
+	} else if (verifyOnly && isSinglePageDocument(document)) {
+		if (page.empty() || !execute(right) || !closed)
+			return false;
+		debug(1, "Black Dahlia: verified the scripted detail and exit for %s", document.name.c_str());
 	} else if (verifyOnly) {
 		if (document.name.equalsIgnoreCase("pensky_notes") &&
 		    (_system->getMillis() - activeStart < 2000 || !_mixer->isSoundHandleActive(speech.handle)))
@@ -2244,12 +2255,14 @@ static bool isPanoramaDocumentCall(const AgesScript &script, const AgesCall &cal
 		return false;
 	const auto *detail = script.findDetail(call.target);
 	return detail && (detail->name.equalsIgnoreCase("gun_drawer") || detail->name.equalsIgnoreCase("todo_list_drawer") ||
-	                  detail->name.equalsIgnoreCase("mug_book") || detail->name.equalsIgnoreCase("phone"));
+	                  detail->name.equalsIgnoreCase("mug_book") || detail->name.equalsIgnoreCase("phone") ||
+	                  isSinglePageDocument(*detail));
 }
 
 bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
                                     const AgesBlock &view, uint index, ViewInteractionState &state,
-                                    const Common::Array<uint16> &testChoices, bool testDetail) {
+                                    const Common::Array<uint16> &testChoices, bool testDetail,
+                                    const Common::Path &scriptPath, AgesPanorama *nextView) {
 	AgesFlags flags = _flags;
 	AgesSceneFlags scenes = _sceneFlags;
 	AgesEntryResult result;
@@ -2260,8 +2273,10 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 		return false;
 
 	auto enabled = state.enabled;
+	AgesPanorama destination;
+	int horizontalOffset = 0;
 	const auto apply = [&](const AgesEntryResult &step) {
-		if (step.view || !step.script.empty() || shouldQuit())
+		if ((step.view && (!nextView || scriptPath.empty() || step.view->kind != 3)) || !step.script.empty() || shouldQuit())
 			return false;
 		for (const auto &action : step.actions) {
 			switch (action.kind) {
@@ -2270,6 +2285,9 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 				break;
 			case AgesEntryAction::kSetInteraction:
 				enabled[action.first] = action.second != 0;
+				break;
+			case AgesEntryAction::kSetNextNode:
+				horizontalOffset = int(action.second) - kWidth / 2;
 				break;
 			case AgesEntryAction::kPlayMovie: {
 				const auto path = resolveDiscFile(data, section, listDiscSections(data), action.media, true);
@@ -2307,6 +2325,12 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 			default:
 				return false;
 			}
+		}
+		if (step.view) {
+			const auto media = resolveDiscFile(data, section, listDiscSections(data), step.view->media, false);
+			if (media.empty())
+				return false;
+			destination = {scriptPath, media, step.view->offset, horizontalOffset, state.brightness};
 		}
 		return !shouldQuit();
 	};
@@ -2363,7 +2387,9 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 				ok = frame.call.kind == AgesCall::kDetail && openDetail(frame.call);
 			}
 		}
-		if (ok && next.kind)
+		if (ok && !destination.script.empty())
+			stack.clear();
+		else if (ok && next.kind)
 			stack.push_back({next, false});
 	}
 	if (!ok || !stack.empty() || testIndex != testChoices.size() || shouldQuit()) {
@@ -2373,6 +2399,8 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 	_flags = Common::move(flags);
 	_sceneFlags = Common::move(scenes);
 	state.enabled = Common::move(enabled);
+	if (!destination.script.empty())
+		*nextView = Common::move(destination);
 	return true;
 }
 
@@ -3469,6 +3497,88 @@ bool BlackDahliaEngine::verifySecondChapterEntry(Common::FSDirectory &data) {
 	return true;
 }
 
+bool BlackDahliaEngine::verifyLibrary(Common::FSDirectory &data) {
+	const Common::Path section = readDiscSection(data, 2);
+	const Common::Path scriptPath("BDAHLIA/SCRIPT/C09B.AEX");
+	AgesScript script;
+	if (section.empty() || !loadAgesScript(data, scriptPath, script))
+		return false;
+	const AgesPanorama entrance{scriptPath, section.appendComponent("C09S1.SMK"), 0x30e1, 787 - kWidth / 2};
+	_flags[1] = true;
+	_sceneFlags["jp109a"] = true;
+	const auto *view = findView(script, &entrance, entrance.media);
+	const uint helen = 6;
+	ViewInteractionState state;
+	bool display = true;
+	if (!view || view->events.size() <= helen || view->events[helen].offset != 0x3425 ||
+	    !enterOfficeView(data, section, script, *view, state, display) || !supportsViewHotspot(script, *view, helen)) {
+		warning("Black Dahlia: Helen's dialogue hotspot is unavailable");
+		return false;
+	}
+	state.enabled[helen] = true;
+	for (const uint16 document : {0x34a0, 0x34ca, 0x34f4}) {
+		const auto event = Common::find_if(view->events.begin(), view->events.end(), [document](const AgesEvent &candidate) {
+			return candidate.offset == document;
+		});
+		const uint index = event - view->events.begin();
+		if (event == view->events.end() || !supportsViewHotspot(script, *view, index))
+			return false;
+		state.enabled[index] = true;
+		if (!runViewCalls(data, section, script, *view, index, state, {}, true))
+			return false;
+	}
+	if (!runViewCalls(data, section, script, *view, helen, state, {0x3149}) || !_sceneFlags.getValOrDefault("hs109ia") ||
+	    !runViewCalls(data, section, script, *view, helen, state, {0x3167}) || !_sceneFlags.getValOrDefault("hs109ib")) {
+		warning("Black Dahlia: could not complete Helen's first two topics");
+		return false;
+	}
+	if (state.enabled.getValOrDefault(5, true)) {
+		warning("Black Dahlia: the light table is available before Helen has discussed it");
+		return false;
+	}
+	// HS109ID is the later story prerequisite to both ways of approaching the table.
+	_sceneFlags["hs109id"] = true;
+
+	const auto walk = [&](const AgesPanorama &source, uint16 block, const char *clip, AgesPanorama &destination) {
+		const auto *from = findView(script, &source, source.media);
+		Video::SmackerDecoder video;
+		ViewInteractionState walkState;
+		if (!from || !previewScene(data, 19, &source) ||
+		    !enterOfficeView(data, section, script, *from, walkState, display) || !openSmacker(data, source.media, video))
+			return false;
+		const auto *frame = video.decodeNextFrame();
+		if (!frame)
+			return false;
+		_system->getPaletteManager()->setPalette(video.getPalette(), 0, 256);
+		Common::Array<Common::String> labels;
+		Common::Array<PanoramaHotspot> regions;
+		const auto links = linkedPanoramas(data, script, &source, scriptPath, source.media, labels, regions, &_flags, &_sceneFlags);
+		const auto route = Common::find_if(links.begin(), links.end(), [&](const PanoramaLink &link) {
+			return link.view.blockOffset == block;
+		});
+		return route != links.end() && route->movies.size() == 1 && route->movies[0].baseName().equalsIgnoreCase(clip) &&
+		       walkScriptView(data, section, script, *from, *route, walkState, destination, frame) &&
+		       destination.blockOffset == block && destination.horizontalOffset == 10 - kWidth / 2;
+	};
+	AgesPanorama table, returned;
+	if (!walk(entrance, 0x3525, "HS109IE1.SSK", table) || !_sceneFlags.getValOrDefault("hs109ie1") ||
+	    !walk(table, 0x30e1, "C09W21.SMK", returned) || !previewScene(data, 19, &returned)) {
+		warning("Black Dahlia: could not complete the C09B library round trip");
+		return false;
+	}
+	AgesPanorama dialogueDestination;
+	ViewInteractionState revisit;
+	if (!enterOfficeView(data, section, script, *view, revisit, display) || !supportsViewHotspot(script, *view, helen))
+		return false;
+	revisit.enabled[helen] = true;
+	if (!runViewCalls(data, section, script, *view, helen, revisit, {0x3224}, false, scriptPath, &dialogueDestination) ||
+	    dialogueDestination.blockOffset != 0x3525 || dialogueDestination.horizontalOffset != 10 - kWidth / 2 ||
+	    !previewScene(data, 19, &dialogueDestination))
+		return false;
+	debug(1, "Black Dahlia: verified Helen's dialogue and the C09B round trip to the light table");
+	return true;
+}
+
 bool BlackDahliaEngine::showTransferView(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
                                         const AgesBlock &view, AgesFlags &flags, AgesSceneFlags &scenes, AgesEntryResult &result,
                                         const Common::Point *testClick) {
@@ -3871,7 +3981,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 		const auto *view = findView(sceneScript, panorama, media);
 		if (view && ((ownOffice && (view->name.equalsIgnoreCase("C02N1") || view->name.equalsIgnoreCase("N2"))) ||
 		             (firstLocation && view->name.equalsIgnoreCase("N1")) ||
-		             (library && view->name.equalsIgnoreCase("C09N1")) ||
+		             (library && (view->name.equalsIgnoreCase("C09N1") || view->name.equalsIgnoreCase("N2"))) ||
 		             (depot && (view->name.equalsIgnoreCase("N1") || view->name.equalsIgnoreCase("N2") ||
 		                        view->name.equalsIgnoreCase("N3"))))) {
 			if (stillImage)
@@ -4001,7 +4111,13 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 						    ((call.kind == AgesCall::kMenu && mapPlan.actions.empty()) || isPanoramaDocumentCall(sceneScript, call))) {
 							if (!stillImage)
 								decoder.pauseVideo(true);
-							if (!runViewCalls(data, section, sceneScript, *interactiveView, index, interaction) && !shouldQuit()) {
+							const bool handled = runViewCalls(data, section, sceneScript, *interactiveView, index, interaction,
+							                                  {}, false, scriptPath, &next);
+							if (handled && !next.script.empty()) {
+								_mixer->stopHandle(interaction.sound);
+								return true;
+							}
+							if (!handled && !shouldQuit()) {
 								GUI::MessageDialog error("Impossibile completare l'interazione.");
 								error.runModal();
 							}
@@ -4338,6 +4454,9 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 20) {
 		if (!verifySaves(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare i salvataggi.");
+	} else if (bootMode == 21) {
+		if (!verifyLibrary(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare la biblioteca.");
 	} else {
 		if (!bootMode && ConfMan.hasKey("save_slot")) {
 			AgesPanorama saved;

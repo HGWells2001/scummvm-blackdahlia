@@ -332,6 +332,16 @@ bool AgesScript::readSymbol(uint16 offset, Common::String &value) const {
 	       readString(_bytes.data() + table, length, offset - table, value) && !value.empty();
 }
 
+const AgesBlock *AgesScript::findExternalMovie(uint16 offset) const {
+	const auto *external = Common::find_if(blocks.begin(), blocks.end(), [offset](const AgesBlock &candidate) {
+		return candidate.offset == offset && candidate.kind == kExternalBlock;
+	});
+	if (external == blocks.end() || (!external->media.hasSuffixIgnoreCase(".tsh") &&
+	                                 !external->media.hasSuffixIgnoreCase(".ssk")))
+		return nullptr;
+	return external;
+}
+
 bool AgesScript::evaluateCondition(const AgesEvent &event, const AgesInstruction &instruction, const AgesFlags &flags,
                                   bool &value, const AgesSceneFlags *sceneFlags, const Common::String *previousScript) const {
 	if ((instruction.opcode != kIf && instruction.opcode != kElseIf && instruction.opcode != kChoice) ||
@@ -674,12 +684,8 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 		case kCall: {
 			if (size != 5)
 				return false;
-			const uint16 target = READ_LE_UINT16(record + 3);
-			const auto *external = Common::find_if(blocks.begin(), blocks.end(), [target](const AgesBlock &candidate) {
-				return candidate.offset == target && candidate.kind == kExternalBlock;
-			});
-			if (external == blocks.end() || (!external->media.hasSuffixIgnoreCase(".tsh") &&
-			                                 !external->media.hasSuffixIgnoreCase(".ssk")))
+			const auto *external = findExternalMovie(READ_LE_UINT16(record + 3));
+			if (!external)
 				return false;
 			pending.actions.push_back({AgesEntryAction::kPlayMovie, external->media});
 			pendingScenes[external->name] = true;
@@ -903,6 +909,7 @@ bool AgesScript::resolveNavigation(const AgesEvent &event, const AgesFlags &flag
 		}
 		case kElse:
 		case kBlockTransfer:
+		case kCall:
 		case kMovieRecord:
 		case kEndBlock:
 			break;
@@ -974,25 +981,23 @@ Common::Array<AgesViewLink> AgesScript::getLinkedViews(const AgesBlock &view, co
 		Common::Array<Common::String> movies;
 		bool linear = true;
 		bool hasAssignments = false;
-		const uint32 table = READ_LE_UINT32(_bytes.data() + 0x51);
-		const uint32 textSize = READ_LE_UINT32(_bytes.data() + 0x59);
 		for (uint i = 0; i < transferIndex; ++i) {
 			const auto &instruction = instructions[i];
 			if (instruction.opcode == kStartupAssignment) {
 				hasAssignments = true;
 				continue;
 			}
-			if (instruction.opcode != kMovieRecord || instruction.end - instruction.offset != 16) {
-				movies.clear();
-				linear = false;
-				break;
-			}
-			const byte *clip = _bytes.data() + instruction.offset;
-			const uint32 name = READ_LE_UINT16(clip + 5);
+			const byte *record = _bytes.data() + instruction.offset;
+			const uint16 size = instruction.end - instruction.offset;
 			Common::String movie;
-			if (READ_LE_UINT32(clip + 9) != 0 || READ_LE_UINT16(clip + 13) != 0 || clip[15] != 0 ||
-			    name < table || name - table >= textSize || (name != table && _bytes[name - 1] != 0) ||
-			    !readString(_bytes.data() + table, textSize, name - table, movie) || movie.empty()) {
+			if (instruction.opcode == kCall && size == 5) {
+				if (const auto *external = findExternalMovie(READ_LE_UINT16(record + 3)))
+					movie = external->media;
+			} else if (instruction.opcode == kMovieRecord && size == 16 &&
+			           !READ_LE_UINT32(record + 9) && !READ_LE_UINT16(record + 13) && !record[15]) {
+				readMedia(READ_LE_UINT16(record + 5), movie);
+			}
+			if (movie.empty()) {
 				movies.clear();
 				linear = false;
 				break;

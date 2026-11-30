@@ -134,6 +134,7 @@ private:
 	bool readLiteral(uint16 offset, Common::String &value) const;
 	bool readMedia(uint16 offset, Common::String &value) const;
 	bool readSymbol(uint16 offset, Common::String &value) const;
+	const AgesBlock *findExternalMovie(uint16 offset) const;
 	bool resolveNavigation(const AgesEvent &event, const AgesFlags &flags, const AgesSceneFlags *sceneFlags,
 	                       Common::Array<AgesInstruction> &path) const;
 	Common::Array<byte> _bytes;
