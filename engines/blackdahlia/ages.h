@@ -60,7 +60,7 @@ struct AgesEntryAction {
 	            kSetBrightness, kSetInitDisplay, kSetInteraction, kDrawOverlay, kSetPage, kRefreshView, kSetCentering,
 	            kOpenDetail, kCloseDetail, kRestoreDetail, kSetEventCursor, kWait, kPlaySpeech, kOpenWorldMap,
 	            kRestorePalette, kAppendNotebook, kSetCurrentActive, kPlayLoop, kSetLoopVolume, kShowTaskList,
-	            kDialTelephone, kStopSample, kPlayOverlayMovie, kEmergencySave, kLightTable, kReturnToCaller };
+	            kDialTelephone, kStopSample, kPlayOverlayMovie, kEmergencySave, kLightTable, kReturnToCaller, kCancelEvent };
 	Kind kind;
 	Common::String media;
 	uint16 first = 0;
@@ -106,7 +106,7 @@ struct AgesScript {
 	bool executeViewEvent(const AgesBlock &view, uint index, AgesFlags &flags, AgesSceneFlags &sceneFlags,
 	                      AgesEntryResult &result, AgesCall *call = nullptr) const;
 	bool executeSignal(const AgesBlock &block, const Common::String &name, uint32 randomValue,
-	                   AgesFlags &flags, AgesSceneFlags &sceneFlags, AgesEntryResult &result) const;
+	                   AgesFlags &flags, AgesSceneFlags &sceneFlags, AgesEntryResult &result, AgesCall *call = nullptr) const;
 	bool resumeCall(const AgesBlock &block, const AgesCall &suspended, AgesFlags &flags,
 	                AgesSceneFlags &sceneFlags, AgesEntryResult &result, AgesCall *call = nullptr) const;
 	bool getMenuChoices(const AgesBlock &block, uint index, const AgesFlags &flags, const AgesSceneFlags &sceneFlags,

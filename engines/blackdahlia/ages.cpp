@@ -542,12 +542,12 @@ bool AgesScript::executeViewEvent(const AgesBlock &view, uint index, AgesFlags &
 }
 
 bool AgesScript::executeSignal(const AgesBlock &block, const Common::String &name, uint32 randomValue,
-                               AgesFlags &flags, AgesSceneFlags &sceneFlags, AgesEntryResult &result) const {
+                               AgesFlags &flags, AgesSceneFlags &sceneFlags, AgesEntryResult &result, AgesCall *call) const {
 	for (const auto &event : block.events) {
 		Common::String candidate;
 		if ((event.kind == 0x0b || event.kind == 0x0c) &&
 		    readLiteral(READ_LE_UINT16(_bytes.data() + event.offset + 3), candidate) && candidate.equalsIgnoreCase(name))
-			return executeEvent(block, event, {}, true, flags, sceneFlags, result, 0, 0, nullptr, randomValue);
+			return executeEvent(block, event, {}, true, flags, sceneFlags, result, 0, 0, call, randomValue);
 	}
 	return false;
 }
@@ -759,6 +759,11 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 			pending.actions.push_back({AgesEntryAction::kSetInteraction, {}, READ_LE_UINT16(record + 3), uint16(pc->opcode == 0x12)});
 			break;
 		}
+		case 0x3b:
+			if (size != 5 || READ_LE_UINT16(record + 3) >= block.events.size())
+				return false;
+			pending.actions.push_back({AgesEntryAction::kCancelEvent, {}, READ_LE_UINT16(record + 3)});
+			break;
 		case 0x13:
 			if (size != 7 || READ_LE_UINT16(record + 3) >= block.events.size())
 				return false;

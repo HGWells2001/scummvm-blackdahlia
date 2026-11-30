@@ -211,7 +211,10 @@ private:
 	                    const Graphics::Surface *frame = nullptr);
 	bool runViewCalls(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
 	                  const AgesBlock &view, uint index, ViewInteractionState &state, const Common::Array<uint16> &testChoices = {},
-	                  bool testDetail = false, const Common::Path &scriptPath = {}, AgesPanorama *nextView = nullptr);
+	                  bool testDetail = false, const Common::Path &scriptPath = {}, AgesPanorama *nextView = nullptr,
+	                  uint16 itemFlag = 0);
+	bool showInventory(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
+	                   const AgesBlock &view, ViewInteractionState &state);
 	bool supportsViewHotspot(const AgesScript &script, const AgesBlock &view, uint index) const;
 	bool applyViewEvent(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
 	                    const AgesBlock &view, uint index, ViewInteractionState &state,
@@ -2538,18 +2541,43 @@ static bool isPanoramaDocumentCall(const AgesScript &script, const AgesCall &cal
 	                  isSinglePageDocument(*detail));
 }
 
+static Common::String inventorySignal(Common::FSDirectory &data, uint16 flag, const Common::String &viewName) {
+	if (flag < 100 || flag >= 160)
+		return {};
+	Common::String targets;
+	if (!readGameText(data, flag + 160, targets) || targets.size() < 3 ||
+	    targets[0] < '1' || targets[0] > '9' || targets[1] != ':')
+		return {};
+
+	Common::StringTokenizer views(targets.substr(2), "/");
+	while (!views.empty()) {
+		if (views.nextToken().equalsIgnoreCase(viewName))
+			return Common::String::format("use_inventory%c", targets[0]);
+	}
+	return {};
+}
+
 bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
                                     const AgesBlock &view, uint index, ViewInteractionState &state,
                                     const Common::Array<uint16> &testChoices, bool testDetail,
-                                    const Common::Path &scriptPath, AgesPanorama *nextView) {
+                                    const Common::Path &scriptPath, AgesPanorama *nextView, uint16 itemFlag) {
 	AgesFlags flags = _flags;
 	AgesSceneFlags scenes = _sceneFlags;
 	AgesEntryResult result;
 	AgesCall initial;
-	if (!state.enabled.getValOrDefault(index, false) ||
-	    !script.executeViewEvent(view, index, flags, scenes, result, &initial) ||
-	    (initial.kind != AgesCall::kMenu && !isPanoramaDocumentCall(script, initial)) || result.view || !result.script.empty())
+	if (itemFlag) {
+		const auto signal = inventorySignal(data, itemFlag, view.name);
+		if (signal.empty() || !flags.getValOrDefault(itemFlag) || flags.getValOrDefault(itemFlag + 60))
+			return false;
+		flags[itemFlag + 60] = true;
+		if (!script.executeSignal(view, signal, 0, flags, scenes, result, &initial))
+			return false;
+	} else if (!state.enabled.getValOrDefault(index, false) ||
+	           !script.executeViewEvent(view, index, flags, scenes, result, &initial) ||
+	           (initial.kind != AgesCall::kMenu && !isPanoramaDocumentCall(script, initial)) ||
+	           result.view || !result.script.empty()) {
 		return false;
+	}
 
 	auto enabled = state.enabled;
 	AgesPanorama destination;
@@ -2559,7 +2587,14 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 			return false;
 		for (const auto &action : step.actions) {
 			switch (action.kind) {
+			case AgesEntryAction::kCancelEvent:
+				// This view hosts dialogue and inventory use synchronously.
+				if (!itemFlag)
+					return false;
+				break;
 			case AgesEntryAction::kSetCurrentActive:
+				if (itemFlag)
+					return false;
 				enabled[index] = action.first != 0;
 				break;
 			case AgesEntryAction::kSetInteraction:
@@ -2635,7 +2670,8 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 		bool resume;
 	};
 	Common::Array<DialogueFrame> stack;
-	stack.push_back({initial, false});
+	if (initial.kind)
+		stack.push_back({initial, false});
 	uint testIndex = 0;
 	const uint originalNotes = _notebook.size();
 	bool ok = apply(result);
@@ -2681,6 +2717,34 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 	if (!destination.script.empty())
 		*nextView = Common::move(destination);
 	return true;
+}
+
+bool BlackDahliaEngine::showInventory(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
+                                      const AgesBlock &view, ViewInteractionState &state) {
+	Common::Array<uint16> items;
+	Common::U32StringArray labels;
+	for (uint16 flag = 100; flag < 160; ++flag) {
+		Common::String label;
+		if (_flags.getValOrDefault(flag) && readGameText(data, flag + 100, label) && !label.empty()) {
+			items.push_back(flag);
+			labels.push_back(Common::U32String(label.c_str(), Common::kWindows1252));
+		}
+	}
+	if (items.empty()) {
+		GUI::MessageDialog notice("L'inventario è vuoto.");
+		notice.runModal();
+		return false;
+	}
+	GUI::ChooserDialog inventory(Common::U32String("Usa un oggetto"));
+	inventory.setList(labels);
+	const int selected = inventory.runModal();
+	if (selected < 0 || uint(selected) >= items.size() || shouldQuit())
+		return false;
+	if (runViewCalls(data, section, script, view, 0, state, {}, false, {}, nullptr, items[selected]))
+		return true;
+	GUI::MessageDialog notice("L'oggetto non si può usare qui.");
+	notice.runModal();
+	return false;
 }
 
 bool BlackDahliaEngine::supportsViewHotspot(const AgesScript &script, const AgesBlock &view, uint index) const {
@@ -3143,7 +3207,7 @@ bool BlackDahliaEngine::verifyNotebook(Common::FSDirectory &data) {
 
 void BlackDahliaEngine::showNotebook() const {
 	if (_notebook.empty()) {
-		GUI::MessageDialog empty("Il taccuino è vuoto.");
+		GUI::MessageDialog empty("Il taccuino Ã¨ vuoto.");
 		empty.runModal();
 		return;
 	}
@@ -3872,7 +3936,26 @@ bool BlackDahliaEngine::verifyLibrary(Common::FSDirectory &data) {
 	    !selected.equalsIgnoreCase("c02b.aex") || _flags.getValOrDefault(323))
 		return false;
 	// Only actual transfers after HS109IC advance the three map flags.
-	_sceneFlags["hs109ic"] = true;
+	AgesScript office;
+	const Common::Path officePath("BDAHLIA/SCRIPT/C02B.AEX");
+	const AgesPanorama officePanorama{officePath, section.appendComponent("C02S1.PCX")};
+	Image::PCXDecoder image;
+	ViewInteractionState officeState;
+	const AgesBlock *officeView = nullptr;
+	if (!loadAgesScript(data, officePath, office) ||
+	    !(officeView = findView(office, &officePanorama, officePanorama.media)) ||
+	    !loadSceneImage(data, officePanorama.media, image, true))
+		return false;
+	officeState.panorama.copyFrom(*image.getSurface());
+	if (!enterOfficeView(data, section, office, *officeView, officeState, display) ||
+	    !applyViewEvent(data, section, office, *officeView, 3, officeState) ||
+	    !officeState.enabled.getValOrDefault(5) ||
+	    !applyViewEvent(data, section, office, *officeView, 5, officeState) || !_flags.getValOrDefault(104) ||
+	    !runViewCalls(data, section, script, *view, 0, state, {}, false, {}, nullptr, 104) ||
+	    _flags.getValOrDefault(104) || !_flags.getValOrDefault(164) || !_sceneFlags.getValOrDefault("hs109ic")) {
+		warning("Black Dahlia: could not obtain and show the rune bag in the library");
+		return false;
+	}
 	if (!showWorldMap(data, "c09b", selected, &libraryPhoto) || !selected.empty() || _flags.getValOrDefault(323))
 		return false;
 	for (uint16 flag = 323; flag <= 325; ++flag) {
@@ -3886,9 +3969,11 @@ bool BlackDahliaEngine::verifyLibrary(Common::FSDirectory &data) {
 		warning("Black Dahlia: could not verify the rune dialogue unlocked by the second map");
 		return false;
 	}
-	// An inventory interaction opens this branch and plays HS109ID in the original.
-	_sceneFlags["hs109id"] = true;
-	if (!reopenDialogue() || !choicesContain(0x31e1) ||
+	_flags[101] = true; // The casefile is collected in the first chapter.
+	if (!runViewCalls(data, section, script, *view, 0, state, {}, true, {}, nullptr, 101) ||
+	    !_flags.getValOrDefault(161) || !_sceneFlags.getValOrDefault("hs109id") ||
+	    runViewCalls(data, section, script, *view, 0, state, {}, true, {}, nullptr, 101) ||
+	    !reopenDialogue() || !choicesContain(0x31e1) ||
 	    !runViewCalls(data, section, script, *view, helen, state, {0x31e1})) {
 		warning("Black Dahlia: could not reread the library book from Helen's dialogue");
 		return false;
@@ -4421,6 +4506,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 		bool openMovies = false;
 		bool openLinks = false;
 		bool openNotebook = false;
+		bool openInventory = false;
 		int clickedLink = -1;
 		bool goBack = false;
 		bool redrawRegions = false;
@@ -4452,6 +4538,8 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 					openLinks = true;
 				else if (!event.kbdRepeat && event.kbd.keycode == Common::KEYCODE_j)
 					openNotebook = true;
+				else if (interactiveView && !event.kbdRepeat && event.kbd.keycode == Common::KEYCODE_i)
+					openInventory = true;
 				else if (!event.kbdRepeat && event.kbd.keycode == Common::KEYCODE_b)
 					goBack = true;
 				else if (!singlePass && !event.kbdRepeat && event.kbd.keycode == Common::KEYCODE_h) {
@@ -4563,10 +4651,22 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 			history.pop_back();
 			return true;
 		}
-		if (!singlePass && frame && (openNotebook || openLinks || (openDetails && !details.empty()) || (openMovies && !movies.empty()))) {
+		if (!singlePass && frame && (openInventory || openNotebook || openLinks ||
+		                             (openDetails && !details.empty()) || (openMovies && !movies.empty()))) {
 			if (!stillImage)
 				decoder.pauseVideo(true);
-			if (openNotebook) {
+			if (openInventory) {
+				if (showInventory(data, section, sceneScript, *interactiveView, interaction)) {
+					interaction.enabled.clear();
+					if (!enterOfficeView(data, section, sceneScript, *interactiveView, interaction, initDisplay))
+						return false;
+					for (const auto &region : clickRegions) {
+						const uint index = region.destination;
+						if (!interaction.enabled.contains(index) && supportsViewHotspot(sceneScript, *interactiveView, index))
+							interaction.enabled[index] = true;
+					}
+				}
+			} else if (openNotebook) {
 				showNotebook();
 			} else if (openLinks) {
 				if (links.empty()) {
