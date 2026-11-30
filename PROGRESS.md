@@ -259,3 +259,9 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - C06B ora segue i panorami N2–N5 fino alla vista fissa N6. Il motore legge il numero dal repertorio ricostruito, apre la richiesta originale del nome, riprende l'evento AGES con la risposta e riproduce JP106G o JP106H. Con JP106H torna a N5 e rende selezionabile C07B. Il modo 23 predispone le foto iniziali della seconda mappa e verifica due risposte e il passaggio da bloccato a selezionabile.
 - Build Windows Release x64, rilevamento e modi 7, 18 e 23 passati. Log in `%TEMP%/blackdahlia-tests-f2e00f7a18a44e30bcb38005bcc6466c`. Restano da confrontare la resa della vista fissa e del campo di testo e da collaudare tutte le risposte ai numeri errati nel deposito.
 - Riprendere da C07B. Il santino a `0x17bb` apre il dettaglio a `0x1a14`. Il clic sul santino assegna il flag 103 a `0x1a5e`. La lettura dell'oggetto `inv3` in INVENTOR.AEX assegna 29 a `0x1521` e sblocca C08B. La successiva scelta di partire da C07N2 richiede di ricostruire il collegamento con C08B e la foto destinata a Louie.
+
+## Checkpoint di ripresa dopo il santino e lo sblocco di C08B
+
+- In C07B si può prendere il santino dal dettaglio originale e sfogliarlo dalla voce dell'inventario I. Lo script originale mantiene la modifica visiva sul panorama, aggiorna i due lati del santino e rende selezionabile C08B quando si legge il retro. Il modo 24 predispone la disponibilità di C07B e collauda l'arrivo, la raccolta, l'ispezione e la seconda mappa.
+- Build Windows Release x64, rilevamento e modi 7, 16, 17 e 24 passati. Log in `%TEMP%/blackdahlia-tests-d620b3aa7aac41319cf752e44fa39ac8`.
+- Riprendere dall'INIT di C08B, dal dialogo di Ernie e dalla valigia. Il comando 7 a `0x1921` passa 106 al gestore originale a `0x41c888`, che carica il pacchetto P7. La foto di Ernie si usa in C07N2. Il ramo di C07B per rientrare da Louie verifica EE108IA e il flag 123. Il collaudo continuo fino a CD2A resta aperto.
