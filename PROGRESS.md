@@ -234,3 +234,10 @@ Il motore è un'anteprima tecnica. La progressione completa, il finale e i salva
 ### Caricamento dal parametro di avvio
 
 La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apre direttamente C02A/C02N1 dal salvataggio temporaneo dello stesso collaudo. Prova Windows Release x64 passata con rilevamento automatico. Log in `%TEMP%/blackdahlia-tests-15af70e281334c078fafe69aff1c838a`. Riprendere dal tavolo P8 indicato sopra.
+
+## Checkpoint di ripresa dopo il tavolo luminoso P8
+
+- I due eventi originali di C09B aprono il tavolo in luce normale o rossa dal pacchetto P8. I 61 frammenti si possono spostare e le 30 maschere rosse seguono le loro posizioni. La prova 22 usa entrambi gli eventi, sposta un frammento e riproduce il filmato C09Z14 prima della vista rossa. Il salvataggio BDSV v2 conserva le posizioni spostate. Rimane da confrontare la resa interattiva con il gioco originale.
+- La build Windows Release x64, il rilevamento automatico, i modi 22, 20 e 7 e il caricamento da launcher sono passati. Log in `%TEMP%/blackdahlia-tests-89130717d23c46b58972b44554f17ded`. Verificato anche l'avvio con uno slot BDSV v1 generato al checkpoint precedente. Log in `%TEMP%/blackdahlia-save-v1-6a070cfd4c6c4b1aadf8766c30fa4f04/startup.log`.
+- Riprendere da WMAP2.AEX. L'INIT a `0x0449` controlla le scene GF106IA e HS109IC. Il ramo HS109IC imposta il primo flag mancante tra 323, 324 e 325, con la scrittura di 325 a `0x0536`. Il comando 999 segue a `0x0552`. Tracciare l'invocazione e il ritorno nel gestore della mappa del PE. In C09B, verificare il ramo di Helen a `0x3185` gated dal flag 325 e la transizione da HS109IC a HS109ID senza inizializzare artificialmente lo stato.
+- Checkpoint preparato con quota settimanale residua all'1%. Il percorso completo, gli enigmi rimanenti e il finale richiedono sviluppo e verifica.

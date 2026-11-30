@@ -830,6 +830,8 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 				pending.actions.push_back({AgesEntryAction::kDialTelephone, {}});
 			else if (command == 108 && !argument)
 				pending.actions.push_back({AgesEntryAction::kEmergencySave, {}});
+			else if (command == 8 && argument <= 1)
+				pending.actions.push_back({AgesEntryAction::kLightTable, {}, argument});
 			else if (command == 0 && argument > 0 && argument <= 0x7fff)
 				pending.actions.push_back({AgesEntryAction::kShowTaskList, {}, argument});
 			else

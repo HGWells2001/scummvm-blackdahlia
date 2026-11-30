@@ -141,7 +141,9 @@ La seconda mappa del PE comincia a `0x49688c`. Usa WMAP1B.PCX con la stessa anim
 
 Il gestore di Helen a `0x343e` apre il menu a `0x313c`. Le prime due scelte a `0x3149` e `0x3167` riproducono HS109IA e HS109IB e registrano le scene. Il prerequisito HS109ID è verificato a `0x30f8`; finché è falso, l'INIT disabilita il punto interattivo 5. Il cammino, quando disponibile, chiama HS109IE1 tramite il blocco esterno a `0x43d5`, poi trasferisce dal blocco `0x30e1` a N2, `0x3525`. Il ritorno riproduce C09W21 e usa la coordinata 10. La scelta a `0x3224` può trasferire a N2 direttamente dal dialogo. I dettagli `shelf`, `shelf2` e `chalkboard` usano C09Z5, C09Z6 e C09Z11 e ritornano con il comando `0x2f`.
 
-Il tavolo a `0x35b0` e `0x3647` usa il comando 8 con argomento 0 o 1. Nel PE, `0x40779c` chiama rispettivamente `0x41d481` e `0x41e26d`. Il pacchetto `P1B/PUZZLE/P8/PUZZLE.PL` contiene 97 risorse con indice a `0xf767c`, tra cui P8_BG.PCX e P8_REDBG.PCX. Restano da determinare lo stato richiesto per la soluzione, la geometria dei pezzi e l'esito dei due gestori.
+Gli eventi del tavolo a `0x3597` e `0x35f2` invocano il comando 8 con argomento 0 o 1. Nel PE, `0x40779c` chiama rispettivamente `0x41d481` e `0x41e26d`. Il pacchetto `P1B/PUZZLE/P8/PUZZLE.PL` contiene 97 risorse con indice a `0xf767c`, inclusi i due sfondi e la tabella P8.TBL. Le 61 posizioni iniziali sono memorizzate come coppie (y, x) a `0x497508`. Gli identificatori delle 30 maschere rosse sono a `0x4976f0`. Le due modalità condividono le posizioni. Nei BBM i dati delle righe sono allineati a due byte anche con larghezze dispari.
+
+La resa rossa usa P8.TBL per i colori RGB a 5 bit, seguendo il gestore a `0x41e520`. I due gestori restituiscono il controllo all'evento AGES, che ripristina la palette e aggiorna il panorama. Il salvataggio BDSV v2 conserva le posizioni e riconosce i salvataggi v1. Il preset attivato dai tasti `leadhead` viene riconosciuto a `0x41690d` e usa P8.INI a `0x41d8ba`. Quel preset, il confronto visivo con l'originale e il percorso naturale che porta al tavolo restano aperti.
 
 ### Album fotografico di C03A
 

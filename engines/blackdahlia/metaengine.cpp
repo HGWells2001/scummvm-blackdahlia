@@ -16,6 +16,7 @@
 #include "common/endian.h"
 #include "common/events.h"
 #include "common/file.h"
+#include "common/formats/iff_container.h"
 #include "common/formats/ini-file.h"
 #include "common/fs.h"
 #include "common/hashmap.h"
@@ -45,6 +46,7 @@ namespace BlackDahlia {
 
 static const int kWidth = 640;
 static const int kHeight = 480;
+static const uint kLightTablePieces = 61;
 
 struct AgesPanorama {
 	Common::Path script;
@@ -63,6 +65,7 @@ struct SavedGame {
 	Common::Path music;
 	Common::Path ambient;
 	byte ambientVolume = 100;
+	Common::Array<Common::Point> lightTablePieces;
 };
 
 struct PanoramaHotspot {
@@ -176,6 +179,7 @@ private:
 	bool verifySecondChapterEntry(Common::FSDirectory &data);
 	bool verifySaves(Common::FSDirectory &data);
 	bool verifyLibrary(Common::FSDirectory &data);
+	bool verifyLightTable(Common::FSDirectory &data);
 	bool consumeLoadedGame(Common::FSDirectory &data, AgesPanorama &panorama);
 	bool playStory(Common::FSDirectory &data, const AgesPanorama &panorama, int bootMode);
 	void resetStory();
@@ -194,6 +198,7 @@ private:
 	bool showScriptDetail(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
 	                      const AgesBlock &detail, const Common::Point *testClick, uint depth = 0, int testEvent = -1);
 	bool showTaskList(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags, uint16 flag);
+	bool showLightTable(Common::FSDirectory &data, const Common::Path &section, bool red, bool verifyOnly);
 	bool showTelephone(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
 	                   const AgesBlock &phone, const char *testDial = nullptr);
 	bool showTransferView(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
@@ -214,6 +219,7 @@ private:
 	AgesFlags _flags;
 	AgesSceneFlags _sceneFlags;
 	Common::Array<Common::String> _notebook;
+	Common::Array<Common::Point> _lightTablePieces;
 	AgesPanorama _savePanorama;
 	Common::ScopedPtr<SavedGame> _loadedGame;
 	bool _playingStory = false;
@@ -967,7 +973,7 @@ static const AgesBlock *findView(const AgesScript &script, const AgesPanorama *p
 }
 
 static constexpr uint32 kSaveMagic = MKTAG('B', 'D', 'S', 'V');
-static constexpr uint16 kSaveVersion = 1;
+static constexpr uint16 kSaveVersion = 2;
 
 static bool writeSaveString(Common::WriteStream &stream, const Common::String &value) {
 	if (value.size() > 0xffff)
@@ -1018,11 +1024,19 @@ Common::Error BlackDahliaEngine::saveGameStream(Common::WriteStream *stream, boo
 		if (!writeSaveString(*stream, note))
 			return Common::kWritingFailed;
 	}
+	stream->writeByte(_lightTablePieces.size());
+	for (const auto &point : _lightTablePieces) {
+		stream->writeSint16LE(point.x);
+		stream->writeSint16LE(point.y);
+	}
 	return stream->err() ? Common::kWritingFailed : Common::kNoError;
 }
 
 Common::Error BlackDahliaEngine::loadGameStream(Common::SeekableReadStream *stream) {
-	if (!stream || stream->readUint32BE() != kSaveMagic || stream->readUint16LE() != kSaveVersion)
+	if (!stream || stream->readUint32BE() != kSaveMagic)
+		return Common::kReadingFailed;
+	const uint16 version = stream->readUint16LE();
+	if (version < 1 || version > kSaveVersion)
 		return Common::kReadingFailed;
 	Common::ScopedPtr<SavedGame> saved(new SavedGame());
 	Common::String script, media, music, ambient;
@@ -1067,6 +1081,18 @@ Common::Error BlackDahliaEngine::loadGameStream(Common::SeekableReadStream *stre
 		if (!readSaveString(*stream, note))
 			return Common::kReadingFailed;
 		saved->notebook.push_back(Common::move(note));
+	}
+	if (version >= 2) {
+		const byte count = stream->readByte();
+		if (count && count != kLightTablePieces)
+			return Common::kReadingFailed;
+		for (uint i = 0; i < count; ++i) {
+			const int x = stream->readSint16LE();
+			const int y = stream->readSint16LE();
+			if (x < 0 || x >= kWidth || y < 0 || y >= kHeight)
+				return Common::kReadingFailed;
+			saved->lightTablePieces.push_back(Common::Point(x, y));
+		}
 	}
 	if (stream->err() || stream->eos())
 		return Common::kReadingFailed;
@@ -1115,6 +1141,7 @@ bool BlackDahliaEngine::consumeLoadedGame(Common::FSDirectory &data, AgesPanoram
 	_flags = Common::move(saved->flags);
 	_sceneFlags = Common::move(saved->scenes);
 	_notebook = Common::move(saved->notebook);
+	_lightTablePieces = Common::move(saved->lightTablePieces);
 	panorama = Common::move(saved->panorama);
 	return true;
 }
@@ -1126,6 +1153,8 @@ bool BlackDahliaEngine::verifySaves(Common::FSDirectory &data) {
 	_flags[102] = false;
 	_sceneFlags["JP102PH"] = true;
 	_notebook.push_back("Voce di collaudo");
+	_lightTablePieces.resize(kLightTablePieces);
+	_lightTablePieces[12] = Common::Point(397, 209);
 	_sceneMusicPath = Common::Path("P1A/MUSIC/BDMUS01.SMK");
 	_sceneAmbientPath = Common::Path("P1A/C04AMB.WAV");
 	_sceneAmbientVolume = 50;
@@ -1141,6 +1170,7 @@ bool BlackDahliaEngine::verifySaves(Common::FSDirectory &data) {
 	_flags.clear();
 	_sceneFlags.clear();
 	_notebook.clear();
+	_lightTablePieces.clear();
 	_sceneMusicPath = Common::Path();
 	_sceneAmbientPath = Common::Path();
 	_sceneAmbientVolume = 100;
@@ -1153,6 +1183,7 @@ bool BlackDahliaEngine::verifySaves(Common::FSDirectory &data) {
 	    saved.blockOffset != 0x14f9 || saved.horizontalOffset != 2230 || saved.brightness != 75 || saved.initDisplay ||
 	    !_flags.getValOrDefault(100) || _flags.getValOrDefault(102, true) || !_sceneFlags.getValOrDefault("jp102ph") ||
 	    _notebook.size() != 1 || _notebook[0] != "Voce di collaudo" || _sceneMusicPath.empty() ||
+	    _lightTablePieces.size() != kLightTablePieces || _lightTablePieces[12] != Common::Point(397, 209) ||
 	    !_mixer->isSoundHandleActive(_sceneAmbient) || _mixer->getChannelVolume(_sceneAmbient) != Audio::Mixer::kMaxChannelVolume / 2 ||
 	    !previewScene(data, 9, &saved))
 		return false;
@@ -1523,6 +1554,240 @@ bool BlackDahliaEngine::showTaskList(Common::FSDirectory &data, const Common::Pa
 		_system->delayMillis(10);
 	}
 	return false;
+}
+
+static bool loadLightTableFragment(Common::SeekableReadStream &stream, Graphics::ManagedSurface &image) {
+	if (stream.size() < 12 || stream.readUint32BE() != MKTAG('F', 'O', 'R', 'M') ||
+	    stream.readUint32BE() != stream.size() - 8 || stream.readUint32BE() != MKTAG('P', 'B', 'M', ' '))
+		return false;
+	uint16 width = 0, height = 0;
+	byte compression = 0;
+	while (stream.size() - stream.pos() >= 8) {
+		const uint32 type = stream.readUint32BE();
+		const uint32 length = stream.readUint32BE();
+		const uint32 start = stream.pos();
+		if (length > stream.size() - start || (length & 1) > stream.size() - start - length)
+			return false;
+		if (type == MKTAG('B', 'M', 'H', 'D')) {
+			byte header[20];
+			if (length != sizeof(header) || stream.read(header, sizeof(header)) != sizeof(header) ||
+			    header[8] != 8 || header[9] != 2 || header[10] > 1 || READ_BE_UINT16(header + 12) != 255)
+				return false;
+			width = READ_BE_UINT16(header);
+			height = READ_BE_UINT16(header + 2);
+			compression = header[10];
+		} else if (type == MKTAG('B', 'O', 'D', 'Y')) {
+			if (!width || !height || width > kWidth || height > kHeight)
+				return false;
+			// These PBM rows include an even-width pad byte even when compressed.
+			const uint pitch = (width + 1) & ~1;
+			Common::Array<byte> pixels;
+			pixels.resize(pitch * height);
+			Common::SeekableSubReadStream body(&stream, start, start + length);
+			Common::PackBitsReadStream packed(body);
+			Common::ReadStream &data = compression ? static_cast<Common::ReadStream &>(packed) : body;
+			if (data.read(pixels.data(), pixels.size()) != pixels.size())
+				return false;
+			image.create(width, height, Graphics::PixelFormat::createFormatCLUT8());
+			for (uint row = 0; row < height; ++row)
+				memcpy(image.getBasePtr(0, row), pixels.data() + row * pitch, width);
+			return true;
+		}
+		if (!stream.seek(start + length + (length & 1)))
+			return false;
+	}
+	return false;
+}
+
+bool BlackDahliaEngine::showLightTable(Common::FSDirectory &data, const Common::Path &section, bool red, bool verifyOnly) {
+	// Windows VA 0x497508 stores row, column pairs for both modes.
+	static const Common::Point starts[kLightTablePieces] = {
+		{278, 25}, {241, 45}, {267, 61}, {292, 39}, {330, 64}, {199, 83},
+		{249, 120}, {276, 121}, {322, 114}, {334, 99}, {228, 141}, {261, 143},
+		{297, 159}, {316, 139}, {333, 139}, {282, 188}, {127, 82}, {117, 136},
+		{452, 40}, {214, 164}, {105, 153}, {53, 225}, {327, 395}, {53, 137},
+		{545, 197}, {283, 358}, {409, 227}, {159, 29}, {245, 202}, {375, 30},
+		{139, 371}, {469, 317}, {94, 389}, {445, 350}, {54, 279}, {449, 183},
+		{421, 313}, {108, 36}, {53, 174}, {53, 328}, {532, 137}, {520, 360},
+		{139, 420}, {204, 387}, {58, 47}, {527, 263}, {503, 412}, {412, 107},
+		{431, 27}, {523, 45}, {471, 94}, {499, 172}, {496, 220}, {504, 282},
+		{444, 245}, {537, 163}, {386, 376}, {208, 24}, {53, 410}, {460, 398},
+		{83, 104}
+	};
+	static const byte redPieces[] = {
+		1, 2, 5, 6, 7, 8, 9, 19, 21, 22, 23, 24, 25, 27, 28,
+		35, 36, 37, 38, 39, 41, 42, 49, 50, 52, 53, 54, 56, 57, 60
+	};
+
+	const auto package = section.join("PUZZLE/P8/PUZZLE.PL");
+	Common::ScopedPtr<Common::SeekableReadStream> backdrop(openPuzzleMember(data, package, red ? "P8_REDBG.PCX" : "P8_BG.PCX"));
+	Image::PCXDecoder background;
+	if (!backdrop || !loadSceneImage(*backdrop, background))
+		return false;
+	debug(1, "Black Dahlia: decoded light-table background (%s)", red ? "red" : "normal");
+	const auto *base = background.getSurface();
+	const auto palette = background.getPalette();
+	if (palette.size() != 256)
+		return false;
+	Common::Array<byte> lookup;
+	if (!red) {
+		Common::ScopedPtr<Common::SeekableReadStream> shades(openPuzzleMember(data, package, "P8.TBL"));
+		lookup.resize(32 * 32 * 32);
+		if (!shades || shades->size() != lookup.size() || shades->read(lookup.data(), lookup.size()) != lookup.size())
+			return false;
+	}
+
+	Common::Array<Graphics::ManagedSurface> fragments;
+	fragments.resize(kLightTablePieces);
+	const uint count = red ? ARRAYSIZE(redPieces) : kLightTablePieces;
+	for (uint i = 0; i < count; ++i) {
+		const uint id = red ? redPieces[i] : i;
+		const auto name = Common::String::format(red ? "P8_RED%u.BBM" : "P8_B%u.BBM", id);
+		Common::ScopedPtr<Common::SeekableReadStream> stream(openPuzzleMember(data, package, name));
+		if (!stream || !loadLightTableFragment(*stream, fragments[id])) {
+			warning("Black Dahlia: could not decode light-table fragment %s", name.c_str());
+			return false;
+		}
+	}
+
+	Common::Array<Common::Point> positions = _lightTablePieces;
+	if (positions.empty()) {
+		for (const auto &position : starts)
+			positions.push_back(position);
+	}
+	const Common::Rect table(53, 24, 590, 450);
+	Graphics::ManagedSurface frame(kWidth, kHeight, Graphics::PixelFormat::createFormatCLUT8());
+	ScriptMouse mouse(data);
+	if (!mouse.showDefault())
+		return false;
+	debug(1, "Black Dahlia: composing the light table");
+	int held = -1;
+	Common::Point grab;
+	const auto paintPiece = [&](uint id) {
+		const auto &piece = fragments[id];
+		const auto position = positions[id] + Common::Point(red ? 1 : 0, red ? 1 : 0);
+		for (int y = 0; y < piece.h && position.y + y < frame.h; ++y) {
+			const auto *source = static_cast<const byte *>(piece.getBasePtr(0, y));
+			auto *target = static_cast<byte *>(frame.getBasePtr(position.x, position.y + y));
+			for (int x = 0; x < piece.w && position.x + x < frame.w; ++x) {
+				const byte value = source[x];
+				if (value == 255)
+					continue;
+				if (!red && value >= 253) {
+					const byte *rgb = palette.data() + target[x] * 3;
+					const auto shade = [value](byte channel) {
+						const uint sixBits = channel >> 2;
+						return value == 253 ? sixBits >> 2 : ((sixBits >> 2) + (sixBits >> 1)) >> 1;
+					};
+					target[x] = lookup[(shade(rgb[0]) << 10) | (shade(rgb[1]) << 5) | shade(rgb[2])];
+				} else {
+					target[x] = value;
+				}
+			}
+		}
+	};
+	const auto draw = [&] {
+		frame.clear(0);
+		frame.blitFrom(*base, Common::Point());
+		for (uint i = 0; i < count; ++i) {
+			const uint id = red ? redPieces[i] : i;
+			if (int(id) != held)
+				paintPiece(id);
+		}
+		if (held >= 0)
+			paintPiece(held);
+		_system->getPaletteManager()->setPalette(palette);
+		_system->copyRectToScreen(frame.getPixels(), frame.pitch, 0, 0, frame.w, frame.h);
+		_system->updateScreen();
+	};
+	const auto hit = [&](const Common::Point &point) {
+		for (int i = kLightTablePieces - 1; i >= 0; --i) {
+			const auto &piece = fragments[i];
+			const auto pixel = point - positions[i];
+			if (pixel.x >= 0 && pixel.y >= 0 && pixel.x < piece.w && pixel.y < piece.h &&
+			    *static_cast<const byte *>(piece.getBasePtr(pixel.x, pixel.y)) < 253)
+				return i;
+		}
+		return -1;
+	};
+	const auto movePiece = [&](const Common::Point &point) {
+		const auto &piece = fragments[held];
+		positions[held] = Common::Point(CLIP(point.x - grab.x, int(table.left), table.right - piece.w),
+		                               CLIP(point.y - grab.y, int(table.top), table.bottom - piece.h));
+		draw();
+	};
+	Audio::SoundHandle glass;
+	Common::RandomSource soundChoice("blackdahlia-light-table");
+	const auto playGlass = [&] {
+		const auto name = Common::String::format("P8_GL%u.WAV", soundChoice.getRandomNumberRng(1, 3));
+		auto *sample = openPuzzleMember(data, package, name);
+		auto *wave = sample ? Audio::makeWAVStream(sample, DisposeAfterUse::YES) : nullptr;
+		if (wave) {
+			_mixer->stopHandle(glass);
+			_mixer->playStream(Audio::Mixer::kSFXSoundType, &glass, wave);
+		}
+	};
+	draw();
+	if (verifyOnly) {
+		if (red) {
+			debug(1, "Black Dahlia: drew all %u red light-table fragments", count);
+			return true;
+		}
+		for (int y = table.top; y < table.bottom && held < 0; ++y) {
+			for (int x = table.left; x < table.right && held < 0; ++x) {
+				const Common::Point point(x, y);
+				held = hit(point);
+				if (held >= 0) {
+					grab = point - positions[held];
+					movePiece(point + Common::Point(20, 20));
+				}
+			}
+		}
+		if (held < 0 || positions[held] == (_lightTablePieces.empty() ? starts[held] : _lightTablePieces[held]))
+			return false;
+		_lightTablePieces = Common::move(positions);
+		debug(1, "Black Dahlia: moved a light-table fragment using the original mask and bounds");
+		return true;
+	}
+
+	bool closed = false;
+	while (!closed && !shouldQuit()) {
+		updateSceneMusic();
+		Common::Event event;
+		while (!closed && _eventMan->pollEvent(event)) {
+			if (event.type == Common::EVENT_RBUTTONUP ||
+			    (event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE)) {
+				closed = true;
+			} else if (red) {
+				closed = event.type == Common::EVENT_LBUTTONUP;
+			} else if (event.type == Common::EVENT_LBUTTONDOWN) {
+				held = hit(event.mouse);
+				if (held >= 0) {
+					grab = event.mouse - positions[held];
+					playGlass();
+				}
+			} else if (event.type == Common::EVENT_MOUSEMOVE) {
+				if (held >= 0)
+					movePiece(event.mouse);
+				else
+					mouse.select(hit(event.mouse) >= 0 ? 9 : table.contains(event.mouse) ? 23 : 11);
+			} else if (event.type == Common::EVENT_LBUTTONUP) {
+				if (held >= 0) {
+					movePiece(event.mouse);
+					held = -1;
+					draw();
+				} else {
+					closed = !table.contains(event.mouse);
+				}
+			}
+		}
+		mouse.advance(_system->getMillis());
+		_system->delayMillis(10);
+	}
+	_mixer->stopHandle(glass);
+	if (!red && !shouldQuit())
+		_lightTablePieces = Common::move(positions);
+	return !shouldQuit();
 }
 
 bool BlackDahliaEngine::showTelephone(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
@@ -2432,6 +2697,11 @@ bool BlackDahliaEngine::supportsViewHotspot(const AgesScript &script, const Ages
 	if (actions.size() == 3 && actions[0].kind == Action::kOpenWorldMap &&
 	    actions[1].kind == Action::kRestorePalette && actions[2].kind == Action::kRefreshView)
 		return true;
+	if ((actions.size() == 3 || actions.size() == 6) &&
+	    actions[actions.size() - 3].kind == Action::kLightTable &&
+	    actions[actions.size() - 2].kind == Action::kRestorePalette && actions.back().kind == Action::kRefreshView)
+		return actions.size() == 3 || (actions[0].kind == Action::kBlackPalette &&
+		                              actions[1].kind == Action::kClearScreen && actions[2].kind == Action::kPlayMovie);
 	return actions.size() == 2 && actions[0].kind == Action::kSetSubtitle && actions[1].kind == Action::kPlayMovie;
 }
 
@@ -2453,6 +2723,7 @@ bool BlackDahliaEngine::applyViewEvent(Common::FSDirectory &data, const Common::
 	Common::Path movie;
 	const AgesBlock *detail = nullptr;
 	int fadeSteps = -1;
+	int lightTable = -1;
 	bool clearScreen = false;
 	byte volume = Audio::Mixer::kMaxChannelVolume;
 	for (const auto &action : result.actions) {
@@ -2464,6 +2735,7 @@ bool BlackDahliaEngine::applyViewEvent(Common::FSDirectory &data, const Common::
 			brightness = action.first;
 			break;
 		case AgesEntryAction::kSetPage:
+		case AgesEntryAction::kRestorePalette:
 		case AgesEntryAction::kRefreshView:
 			// Scene overlays are kept in source coordinates and projected
 			// together when the event completes.
@@ -2483,6 +2755,9 @@ bool BlackDahliaEngine::applyViewEvent(Common::FSDirectory &data, const Common::
 			break;
 		case AgesEntryAction::kClearScreen:
 			clearScreen = true;
+			break;
+		case AgesEntryAction::kLightTable:
+			lightTable = action.first;
 			break;
 		case AgesEntryAction::kPlayMovie:
 			if (!movie.empty())
@@ -2549,6 +2824,7 @@ bool BlackDahliaEngine::applyViewEvent(Common::FSDirectory &data, const Common::
 	}
 	const AgesFlags beforeDetail = _flags;
 	if (shouldQuit() || (!movie.empty() && !playSceneMovie(data, movie)) ||
+	    (lightTable >= 0 && !showLightTable(data, section, lightTable != 0, testClick != nullptr)) ||
 	    (detail && !showScriptDetail(data, section, script, *detail, testClick)))
 		return false;
 	if (detail) {
@@ -3579,6 +3855,36 @@ bool BlackDahliaEngine::verifyLibrary(Common::FSDirectory &data) {
 	return true;
 }
 
+bool BlackDahliaEngine::verifyLightTable(Common::FSDirectory &data) {
+	const Common::Path section = readDiscSection(data, 2);
+	AgesScript script;
+	if (section.empty() || !loadAgesScript(data, Common::Path("BDAHLIA/SCRIPT/C09B.AEX"), script))
+		return false;
+	const auto view = Common::find_if(script.blocks.begin(), script.blocks.end(), [](const AgesBlock &block) {
+		return block.offset == 0x3525;
+	});
+	if (view == script.blocks.end())
+		return false;
+	ViewInteractionState state;
+	bool display = true;
+	if (!enterOfficeView(data, section, script, *view, state, display))
+		return false;
+	const Common::Point diagnosticClick(320, 240);
+	for (const uint16 handler : {0x3597, 0x35f2}) {
+		const auto event = Common::find_if(view->events.begin(), view->events.end(), [handler](const AgesEvent &candidate) {
+			return candidate.offset == handler;
+		});
+		const uint index = event - view->events.begin();
+		if (event == view->events.end() || !supportsViewHotspot(script, *view, index) ||
+		    !applyViewEvent(data, section, script, *view, index, state, &diagnosticClick) ||
+		    _lightTablePieces.size() != kLightTablePieces) {
+			warning("Black Dahlia: light-table regression failed for hotspot 0x%x", handler);
+			return false;
+		}
+	}
+	return true;
+}
+
 bool BlackDahliaEngine::showTransferView(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
                                         const AgesBlock &view, AgesFlags &flags, AgesSceneFlags &scenes, AgesEntryResult &result,
                                         const Common::Point *testClick) {
@@ -3865,6 +4171,7 @@ void BlackDahliaEngine::resetStory() {
 	_saveAvailable = false;
 	_loadedGame.reset();
 	_notebook.clear();
+	_lightTablePieces.clear();
 	_flags.clear();
 	_sceneFlags.clear();
 	_mixer->stopHandle(_sceneAmbient);
@@ -4457,6 +4764,9 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 21) {
 		if (!verifyLibrary(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare la biblioteca.");
+	} else if (bootMode == 22) {
+		if (!verifyLightTable(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare il tavolo luminoso.");
 	} else {
 		if (!bootMode && ConfMan.hasKey("save_slot")) {
 			AgesPanorama saved;

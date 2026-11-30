@@ -8,3 +8,4 @@
 - Considera il gioco completo dopo una verifica dall'avvio originale al finale, con tutti i capitoli e gli enigmi giocabili, le condizioni di fine partita e i salvataggi verificati.
 - Controlla la quota Codex nei checkpoint, quando è accessibile. Prepara la ripresa al 5% residuo e conserva le risorse finali per collaudo, documentazione, commit e verifica del push prima di fermare le nuove funzionalità all'1%.
 - Per C09B, il modo 21 copre i documenti, i dialoghi e i trasferimenti della biblioteca. Usa un timeout di almeno 185 secondi.
+- Il modo 22 verifica le due modalità del tavolo P8, lo spostamento di un frammento e la sovrapposizione delle 30 maschere rosse. Abbinalo al modo 20 per verificare la persistenza. Usa un timeout di almeno 65 secondi.
