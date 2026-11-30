@@ -42,5 +42,37 @@ foreach ($mode in $Modes) {
         throw "Incomplete log for mode $mode. Logs: $testDirectory"
     }
     Write-Output "Mode $mode passed."
+    if ($mode -eq 20) {
+        $startupLog = Join-Path $testDirectory 'saved-startup.log'
+        $startup = Start-Process -FilePath $Engine -ArgumentList @(
+            "--path=`"$GameData`"", '--gfx-mode=opengl', '--debuglevel=1', '--no-console',
+            "--config=`"$config`"", "--savepath=`"$testDirectory`"",
+            "--logfile=`"$startupLog`"", '-x77', 'blackdahlia'
+        ) -WindowStyle Hidden -PassThru
+        $loaded = $false
+        try {
+            $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
+            while (!$startup.HasExited -and [DateTime]::UtcNow -lt $deadline) {
+                if ((Test-Path -LiteralPath $startupLog) -and
+                    (Select-String -LiteralPath $startupLog -SimpleMatch 'C02A.AEX -> P1A/C02S1.PCX' -Quiet) -and
+                    (Select-String -LiteralPath $startupLog -SimpleMatch 'loaded 3 original mouse cursors' -Quiet)) {
+                    $loaded = $true
+                    break
+                }
+                if ((Test-Path -LiteralPath $startupLog) -and
+                    (Select-String -LiteralPath $startupLog -SimpleMatch 'Black Dahlia: movie ' -Quiet)) {
+                    throw "Saved startup unexpectedly replayed a movie. Logs: $testDirectory"
+                }
+                Start-Sleep -Milliseconds 250
+            }
+        } finally {
+            if (!$startup.HasExited) {
+                $startup.Kill()
+                $startup.WaitForExit()
+            }
+        }
+        if (!$loaded) { throw "Saved startup failed. Logs: $testDirectory" }
+        Write-Output 'Saved startup passed.'
+    }
 }
 Write-Output "Logs: $testDirectory"

@@ -230,3 +230,7 @@ Il motore è un'anteprima tecnica. La progressione completa, il finale e i salva
 - Il motore apre gli scaffali e la lavagna, riproduce i primi due argomenti di Helen e mantiene il blocco del tavolo finché HS109ID è falso. Dopo il prerequisito sono collaudati la camminata di andata e ritorno e il trasferimento a N2 dal dialogo. La prova inizializza HS109ID per verificare questi due percorsi.
 - Build Windows Release x64, rilevamento e prove 7, 14, 20 e 21 passati. Log in `%TEMP%/blackdahlia-tests-7badd873abdd4c069fc647e17584bcf0`.
 - Riprendere dal tavolo luminoso P8. In C09B gli indirizzi AGES sono `0x35b0` e `0x3647`; i due gestori Windows sono `0x41d481` e `0x41e26d`. Ricostruire la progressione che attiva HS109ID e le interazioni d'inventario. Restano aperti i capitoli successivi e il collaudo dall'apertura al finale.
+
+### Caricamento dal parametro di avvio
+
+La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apre direttamente C02A/C02N1 dal salvataggio temporaneo dello stesso collaudo. Prova Windows Release x64 passata con rilevamento automatico. Log in `%TEMP%/blackdahlia-tests-15af70e281334c078fafe69aff1c838a`. Riprendere dal tavolo P8 indicato sopra.
