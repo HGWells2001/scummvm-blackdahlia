@@ -221,6 +221,7 @@ private:
 	bool verifyC13Dialogue(Common::FSDirectory &data);
 	bool verifyC15Transfer(Common::FSDirectory &data);
 	bool verifyC18Cart(Common::FSDirectory &data);
+	bool verifyC19Vase(Common::FSDirectory &data);
 	bool visitEncounter(Common::FSDirectory &data, const AgesPanorama &current, const AgesScript &script,
 	                    const AgesBlock &view, AgesPanorama &next, int testShot = 0);
 	bool moveEncounter(Common::FSDirectory &data, const AgesPanorama &current, const AgesScript &script,
@@ -2419,7 +2420,8 @@ bool BlackDahliaEngine::showScriptDetail(Common::FSDirectory &data, const Common
 	                                          detail.name.equalsIgnoreCase("wolf_tooth") ||
 	                                          detail.name.equalsIgnoreCase("floorboard") ||
 	                                          detail.name.equalsIgnoreCase("lockbox") ||
-                                           detail.name.equalsIgnoreCase("ashes"))))
+	                                          detail.name.equalsIgnoreCase("vase_mid") ||
+	                                          detail.name.equalsIgnoreCase("ashes"))))
 		return showPagedDocument(data, section, script, detail, testClick != nullptr, depth);
 	const bool still = isLocalName(detail.media, ".pcx");
 	if (!still && !isLocalName(detail.media, ".ssk") && !isLocalName(detail.media, ".smk"))
@@ -2930,6 +2932,15 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 	} else if (verifyOnly && document.name.equalsIgnoreCase("ashes")) {
 		if (!execute(right) || !closed || !scenes.getValOrDefault("cin2d1b") || notes.size() != 1)
 			return false;
+	} else if (verifyOnly && (document.name.equalsIgnoreCase("vase_mid") || document.name.equalsIgnoreCase("vase"))) {
+		const auto bounds = script.getHotspotBounds(document.events[right], true);
+		const Common::Point nested(origin.x + bounds.left + bounds.width() / 2,
+		                           origin.y + bounds.top + bounds.height() / 2);
+		if (hotspotAt(nested) != int(right) || !execute(right) || (!closed && !execute(left)) || !closed)
+			return false;
+	} else if (verifyOnly && document.name.equalsIgnoreCase("vase_stuff")) {
+		if (!closed && (!execute(right) || !closed))
+			return false;
 	} else if (verifyOnly && document.name.equalsIgnoreCase("cart_closeup")) {
 		const auto bounds = script.getHotspotBounds(document.events[right], true);
 		const Common::Point statuette(origin.x + bounds.left + bounds.width() / 2,
@@ -3028,6 +3039,7 @@ static bool isPanoramaDocumentCall(const AgesScript &script, const AgesCall &cal
 	                  detail->name.equalsIgnoreCase("newspaper") || detail->name.equalsIgnoreCase("dresser_lock") ||
 	                  detail->name.equalsIgnoreCase("floorboard") ||
 	                  detail->name.equalsIgnoreCase("ashes") || detail->name.equalsIgnoreCase("cart_closeup") ||
+	                  detail->name.equalsIgnoreCase("vase_mid") ||
 	                  isSinglePageDocument(*detail));
 }
 
@@ -5633,6 +5645,51 @@ bool BlackDahliaEngine::verifyC18Cart(Common::FSDirectory &data) {
 	return true;
 }
 
+bool BlackDahliaEngine::verifyC19Vase(Common::FSDirectory &data) {
+	const auto section = readDiscSection(data, 3);
+	AgesPanorama current;
+	Common::Array<Audio::SoundHandle> samples;
+	const bool entered = !section.empty() &&
+	                     runScriptChain(data, "c19a", {}, "c18a", section, _flags, _sceneFlags, current, samples);
+	for (auto &sample : samples)
+		_mixer->stopHandle(sample);
+	AgesScript script;
+	if (!entered || current.blockOffset != 0x0ebe || !loadAgesScript(data, current.script, script))
+		return false;
+
+	const auto walkToVase = [&](const AgesPanorama &source, AgesPanorama &target) {
+		const auto *view = findView(script, &source, source.media);
+		Common::Array<Common::String> labels;
+		Common::Array<PanoramaHotspot> regions;
+		const auto links = linkedPanoramas(data, script, &source, source.script, source.media, labels, regions, &_flags, &_sceneFlags);
+		const auto link = Common::find_if(links.begin(), links.end(), [](const PanoramaLink &candidate) {
+			return candidate.view.blockOffset == 0x118f;
+		});
+		Image::PCXDecoder image;
+		ViewInteractionState state;
+		return view && link != links.end() && loadSceneImage(data, source.media, image, true) &&
+		       walkScriptView(data, section, script, *view, *link, state, target, image.getSurface());
+	};
+	const auto search = [&](const AgesPanorama &source, AgesPanorama &destination) {
+		const auto *view = findView(script, &source, source.media);
+		ViewInteractionState state;
+		const uint vase = 2;
+		state.enabled[vase] = true;
+		return view && supportsViewHotspot(script, *view, vase) &&
+		       runViewCalls(data, section, script, *view, vase, state, {}, true, source.script, &destination);
+	};
+	AgesPanorama room, first, second, third, returned;
+	if (!walkToVase(current, room) || !search(room, first) || !first.script.empty() ||
+	    !_flags.getValOrDefault(110) || !_flags.getValOrDefault(37) || _flags.getValOrDefault(111) ||
+	    !search(room, second) || second.blockOffset != 0x102a || !_sceneFlags.getValOrDefault("cin219b") ||
+	    !walkToVase(second, returned) || !search(returned, third) || !third.script.empty() || !_flags.getValOrDefault(111)) {
+		warning("Black Dahlia: could not complete the three visits to the original C19A vase");
+		return false;
+	}
+	debug(1, "Black Dahlia: verified all three C19A vase visits and the flag 111 acquisition");
+	return true;
+}
+
 bool BlackDahliaEngine::verifyLibrary(Common::FSDirectory &data) {
 	const Common::Path section = readDiscSection(data, 2);
 	const Common::Path scriptPath("BDAHLIA/SCRIPT/C09B.AEX");
@@ -6256,11 +6313,14 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	const bool ernie = scriptName.equalsIgnoreCase("C08B.AEX");
 	const bool residence = scriptName.equalsIgnoreCase("C16A.AEX") || scriptName.equalsIgnoreCase("C18A.AEX");
 	const bool office = scriptName.equalsIgnoreCase("C15B.AEX");
-	if (!singlePass && (ownOffice || firstLocation || depot || library || club || ernie || encounter || school || residence || office)) {
+	const bool apartment = scriptName.equalsIgnoreCase("C19A.AEX");
+	if (!singlePass && (ownOffice || firstLocation || depot || library || club || ernie || encounter || school ||
+	                   residence || office || apartment)) {
 		const auto *view = findView(sceneScript, panorama, media);
 		if (view && ((ownOffice && (view->name.equalsIgnoreCase("C02N1") || view->name.equalsIgnoreCase("N2"))) ||
 		             ((firstLocation || encounter || school) && view->name.equalsIgnoreCase("N1")) ||
-		             (residence && (view->name.equalsIgnoreCase("N1") || view->name.equalsIgnoreCase("N2"))) ||
+		             ((residence || apartment) && (view->name.equalsIgnoreCase("N1") || view->name.equalsIgnoreCase("N2"))) ||
+		             (apartment && view->name.equalsIgnoreCase("N3")) ||
 		             (office && (view->name.equalsIgnoreCase("N2") || view->name.equalsIgnoreCase("N3") ||
 		                         view->name.equalsIgnoreCase("N4"))) ||
 		             (club && (view->name.equalsIgnoreCase("N1") || view->name.equalsIgnoreCase("C07N2"))) ||
@@ -6825,6 +6885,9 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 37) {
 		if (!verifyC18Cart(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il carretto di C18A.");
+	} else if (bootMode == 38) {
+		if (!verifyC19Vase(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare il vaso di C19A.");
 	} else if (bootMode == 33 || bootMode == 34) {
 		if (!verifyDresserLock(data, bootMode == 34))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare la serratura di C16A.");

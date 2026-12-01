@@ -27,3 +27,5 @@
 - Il modo 35 verifica l'arrivo a C15A, DW215IA, DW215PC e il trasferimento CD2B fino a C15B/N2. Usa un timeout di almeno 340 secondi.
 
 - Il modo 37 verifica C18A, la statuetta nel carretto e il passaggio a C19A. Usa almeno 230 secondi.
+
+- Il modo 38 verifica la camminata e le tre visite al vaso in C19A. Usa almeno 310 secondi.

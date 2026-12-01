@@ -337,3 +337,9 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - C18A apre le due viste, l'ispezione del carretto e la raccolta della statuetta. La prova 37 verifica che l'area della statuetta abbia precedenza sull'uscita sovrapposta, poi esegue JP218E e raggiunge C19A. Il trasferimento consuma il flag 108 come da script.
 - Build Windows Release x64, rilevamento e modi 37, 34, 24, 17, 7 e 28 passati. Log in `%TEMP%/blackdahlia-tests-fd9391d392ea48e9a05f0f20511de91d`.
 - Riprendere dalle visite al vaso in C19A, poi dall'armadio e da C26A. Resta in collaudo la telefonata che conduce da C17A a C18A.
+
+## Checkpoint dopo il vaso di C19A
+
+- C19A attiva N1–N3 e i dettagli del vaso, con gli eventi originali su tre visite. La seconda riproduce CIN219B e sposta il giocatore a N2. Alla terza viene acquisito l'oggetto con flag 111. Il modo 38 verifica tutte le visite e le camminate senza predisporre i flag.
+- Build Windows Release x64, rilevamento e modi 38 e 7 passati. Log in `%TEMP%/blackdahlia-tests-e14efba6959f479e9986760e953304e4`.
+- Riprendere dall'armadio C19A e dall'invito con flag 109, poi dalla visita C26A e dal ritorno a C13A.
