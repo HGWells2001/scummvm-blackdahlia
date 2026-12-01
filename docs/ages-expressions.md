@@ -228,3 +228,7 @@ C15B invoca il comando 11 con il flag 222 a `0x16f9`. Il PE passa da `0x4077fc` 
 ### Colloqui di ritorno prima di CD2B
 
 C13A apre BS213ID a `0x1d29` dopo CIN219B. La scelta a `0x1d51` richiede la foto (111) e BS213ID, avvia BS213IE e assegna 38. C15A offre DW215IB a `0x1651` dopo HC217IB, DW215IC a `0x1687` dopo CIN219B e DW215ID a `0x16af` dopo BS213IB1. Il modo 41 esegue questi rami e verifica l'ingresso di CD2B dopo l'aggiunta dell'invito.
+
+### Colloqui e invito in CD2B
+
+C21B esegue JP221A alla prima visita e CIN221A con W221A al ritorno. Il colloquio a `0x1fdd` emette MUSIC=FADE prima di WP221IB. Il PE a `0x412231` e `0x41224b` converte i due argomenti da secondi a millisecondi. C26B riceve il segnale `use_inventory` a `0x1682`. La voce 269 di GAMETEXT.TF lega l'invito (109) alla vista C26N1. Lo script riproduce JM226IC1, consuma 109 e assegna 116. Il colloquio C21B a `0x2027` riproduce WP221IC1 e assegna 44 per C24B.

@@ -680,7 +680,9 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 				Common::String media;
 				if (!readLiteral(first, media) || media.empty())
 					return false;
-				pending.actions.push_back({AgesEntryAction::kSetMusic, Common::move(media)});
+				const uint16 delay = media.equalsIgnoreCase("fade") && record[8] == 1 ? READ_LE_UINT16(record + 9) : 0;
+				const uint16 duration = media.equalsIgnoreCase("fade") && record[11] == 1 ? READ_LE_UINT16(record + 12) : 0;
+				pending.actions.push_back({AgesEntryAction::kSetMusic, Common::move(media), delay, duration});
 			} else if (name.equalsIgnoreCase("cd") && record[5] == 2) {
 				Common::String location;
 				if (!readLiteral(first, location) || location.empty())

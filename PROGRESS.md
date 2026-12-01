@@ -368,3 +368,9 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - Il modo 41 seleziona i due dialoghi aggiuntivi di C13A, ottiene il flag 38 e riproduce DW215IB, DW215IC e DW215ID dalle scelte di C15A. Verifica che il solo invito mancante impedisca il passaggio a CD2B. Predispone gli esiti delle indagini precedenti e l'invito, acquisiti separatamente nei modi 32, 36, 38 e 39.
 - Build Windows Release x64, rilevamento e modi 41 e 7 passati. Log in `%TEMP%/blackdahlia-tests-da8b7edbbf7a46969b2be48fb3281304` e `%TEMP%/blackdahlia-tests-78b0ec95005f4d65a8265240671b4dc1`.
 - Riprendere da C21B e C26B e collaudare un percorso continuo dalla raccolta dei prerequisiti a CD2B.
+
+## Checkpoint dopo i colloqui di C21B e C26B
+
+- C12B, C21B e C26B usano la navigazione e le interazioni AGES. I due colloqui iniziali di C21B sono verificati nel modo 42. Il modo 43 riprende da quei colloqui, raggiunge C26B, consegna l'invito con l'inventario e torna a C21B per sbloccare C24B. Predispone l'invito, acquisito nella prova 39.
+- Build Windows Release x64, rilevamento e modi 42, 43, 7, 20 e 30 passati. Log in `%TEMP%/blackdahlia-tests-cc85838822284872ba52fac8f96aaa09`, `%TEMP%/blackdahlia-tests-22600a439e0f4b3daf7129b340613766` e `%TEMP%/blackdahlia-tests-0cef58ac90be4ee79a672a7a7c4cb0c3`.
+- MUSIC=FADE programma il ritardo e la dissolvenza senza sospendere la scena. Il confronto uditivo con l'originale resta aperto. Riprendere dal sigillo di C24B, dal passaggio a C22B e dall'indizio legato al dente.

@@ -37,3 +37,5 @@
 - Il modo 40 verifica la cassaforte P11, il fascicolo, il lasciapassare e il passaggio a C12B. Usa almeno 125 secondi. Dopo modifiche al runtime dei documenti esegui anche i modi 34 e 39.
 
 - Il modo 41 verifica i dialoghi aggiuntivi di C13A e C15A e il trasferimento a CD2B con gli esiti delle indagini predisposti. Usa almeno 590 secondi.
+
+- Il modo 42 verifica la mappa da C12B, l'arrivo a C21B e i due primi colloqui. Usa almeno 460 secondi. Il modo 43 verifica l'invito a C26B, il ritorno a C21B e la selezione di C24B. Usa almeno 630 secondi.

@@ -31,3 +31,5 @@
 - [ ] Verificare insieme il percorso telefonico C17A, il carretto di C18A, il vaso e l'armadio di C19A. I modi 36–39 collaudano le singole sequenze, inclusi il numero errato e il trasferimento C17A → C18A.
 
 - [ ] Completare il percorso di C26A e il ritorno a C13A. I modi 38 e 39 verificano le tre visite al vaso, le due chiavi, l'apertura dell'armadio e l'invito.
+
+- [ ] Collaudare integralmente C12B → C21B → C26B → C24B. I modi 42 e 43 coprono i dialoghi e l'uso dell'invito. Restano da verificare la dissolvenza rispetto all'originale, le risposte alternative e il sigillo di C24B.
