@@ -478,7 +478,8 @@ static Common::Array<Common::Path> resolveSceneResources(Common::FSDirectory &da
 	return paths;
 }
 
-static bool openSmacker(Common::FSDirectory &data, const Common::Path &path, Video::SmackerDecoder &decoder) {
+static bool openSmacker(Common::FSDirectory &data, const Common::Path &path, Video::SmackerDecoder &decoder,
+                        bool *hasRingFrame = nullptr) {
 	Common::File *clip = new Common::File();
 	if (!clip->open(path, data) || clip->size() < 104) {
 		delete clip;
@@ -488,6 +489,10 @@ static bool openSmacker(Common::FSDirectory &data, const Common::Path &path, Vid
 	if (magic != MKTAG('S', 'M', 'K', '2') && magic != MKTAG('S', 'M', 'K', '4')) {
 		delete clip;
 		return false;
+	}
+	if (hasRingFrame) {
+		clip->seek(20);
+		*hasRingFrame = (clip->readUint32LE() & 1) != 0;
 	}
 	clip->seek(0);
 	return decoder.loadStream(clip);
@@ -5031,9 +5036,15 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 
 	Video::SmackerDecoder decoder;
 	Image::PCXDecoder image;
+	bool hasRingFrame = false;
 	if (stillImage ? !loadSceneImage(data, media, image, true)
-	               : !openSmacker(data, media, decoder) || decoder.getWidth() < kWidth)
+	               : !openSmacker(data, media, decoder, &hasRingFrame) || decoder.getWidth() < kWidth)
 		return false;
+	const bool verifyLoop = bootMode == 28;
+	const bool loop = hasRingFrame && (bootMode == 0 || verifyLoop);
+	if (verifyLoop && !loop)
+		return false;
+	uint loops = 0;
 	const int width = stillImage ? image.getSurface()->w : decoder.getWidth();
 	const int height = stillImage ? image.getSurface()->h : decoder.getHeight();
 
@@ -5362,6 +5373,12 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 			_system->fillScreen(0);
 			presentPanorama(*frame, offset, showRegions ? &linkRegions : nullptr, verticalOffset);
 		}
+		if (loop && decoder.endOfVideo()) {
+			if (++loops == 2 && verifyLoop)
+				break;
+			if (!decoder.rewind())
+				break;
+		}
 		const bool nextFrame = !stillImage && decoder.needsUpdate();
 		if (nextFrame) {
 			if (const Graphics::Surface *decoded = decoder.decodeNextFrame()) {
@@ -5382,6 +5399,10 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 		_system->delayMillis(5);
 	}
 	_mixer->stopHandle(interaction.sound);
+	if (verifyLoop) {
+		debug(1, "Black Dahlia: projected %u frames in %u Smacker cycles", frameCount, loops);
+		return loops == 2 && frameCount == 2 * decoder.getFrameCount();
+	}
 	debug(1, "Black Dahlia: scene preview displayed %u frames", frameCount);
 	return frameCount != 0 || done || shouldQuit();
 }
@@ -5604,6 +5625,10 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 26) {
 		if (!verifyPhotoIdentification(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare l'identificazione della fotografia.");
+	} else if (bootMode == 28) {
+		const AgesPanorama panorama{Common::Path("BDAHLIA/SCRIPT/C06A.AEX"), Common::Path("P1A/C06S2A.SMK"), 0x1565};
+		if (!previewScene(data, bootMode, &panorama))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare il ciclo del panorama animato.");
 	} else {
 		if (!bootMode && ConfMan.hasKey("save_slot")) {
 			AgesPanorama saved;

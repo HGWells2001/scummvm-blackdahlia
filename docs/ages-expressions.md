@@ -176,3 +176,7 @@ In C03A, il gestore `mug_book` a `0x1aec` seleziona C03Z1A2 se 102 è attivo e C
 ## Arrivo e camminate di C06A
 
 L'INIT di start a `0x13ca` imposta la musica, riproduce CIN106A e W106A, imposta NEXTNODE a (106, 518) a `0x13f8` e trasferisce a N2 (`0x1565`). Le aree N2 a `0x1599` e `0x15ed` impostano CENTERING e NEXTNODE, poi eseguono C06W21 e C06W23A prima dei trasferimenti. NEXTNODE dà 10 verso N1 (`0x141c`) e 12 verso N3 (`0x167d`) come seconda coordinata. Il motore usa il fotogramma corrente per mostrare CENTERING quando la sorgente è video e verifica che il panorama SMK di arrivo sia decodificabile prima di camminare. Gli indirizzi sono offset in C06A.AEX dell'edizione locale. La componente verticale rimane da applicare.
+
+### Ripetizione dei panorami Smacker
+
+Nel gruppo di risorse SMK panoramiche da almeno 1600 pixel di larghezza, 86 file su 88 nell'installazione analizzata impostano il bit 0 all'offset `0x14`. Il decodificatore Smacker di ScummVM include nella durata il fotogramma di raccordo. Il renderer del panorama riavvolge il decodificatore dopo quel fotogramma e preserva l'inquadratura. Il modo 28 verifica due cicli di C06S2A. Rimane il confronto con l'esecuzione originale, incluse le risorse che hanno il bit a zero.

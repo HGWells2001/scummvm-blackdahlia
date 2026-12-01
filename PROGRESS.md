@@ -285,3 +285,9 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - C03B rende interattivo il panorama N1. L'originale abilita Merylo dopo la raccolta della fotografia e il dialogo PM103ID chiude la scelta quando è stato visto. Il modo 26 raggiunge C03B dalla mappa con il flag 26 predisposto, verifica il blocco prima della foto e riproduce il dialogo dopo aver impostato 106. Verifica inoltre la destinazione C10B restituita dall'interprete per il segnale di Louie.
 - Build Windows Release x64, rilevamento e modi 26 e 7 passati. Log in `%TEMP%/blackdahlia-tests-b25a2bbe95a246708eecd60ecfe7a16a`.
 - Riprendere dall'uso della foto in C07N2 attraverso l'inventario. La voce 266 di GAMETEXT.TF contiene il solo nome del nodo. Collegare il segnale generico agli effetti, al trasferimento effettivo in C10B e al relativo incontro. Il collaudo attuale interpreta quel ramo senza eseguire il trasferimento.
+
+## Checkpoint di ripresa dopo il ciclo dei panorami animati
+
+- I panorami Smacker con il fotogramma di raccordo ripartono dopo l'ultimo fotogramma. Il modo 28 ha proiettato i 32 fotogrammi di due cicli di C06S2A sullo stesso panorama.
+- Build Windows Release x64, rilevamento, modi 28, 8, 10, 20 e 9 e caricamento da launcher passati. L'apertura completa arriva a C02N1. Log in `%TEMP%/blackdahlia-tests-eb595d468997466882a63ae415ea494c`.
+- Il confronto visivo con il runtime originale resta aperto. Riprendere dall'uso della foto con Louie e dal trasferimento in C10B, come descritto nel checkpoint precedente.
