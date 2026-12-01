@@ -765,9 +765,14 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 			const uint16 y = READ_LE_UINT16(record + 12);
 			const uint16 x = READ_LE_UINT16(record + 14);
 			if (record[9]) {
-				if ((block.kind != kDetailBlock && block.kind != kNamedBlock) || !media.hasSuffixIgnoreCase(".pcx") || x || y)
+				if ((block.kind != kDetailBlock && block.kind != kNamedBlock) || x || y)
 					return false;
-				pending.actions.push_back({AgesEntryAction::kRestoreDetail, Common::move(media)});
+				if (media.hasSuffixIgnoreCase(".pcx"))
+					pending.actions.push_back({AgesEntryAction::kRestoreDetail, Common::move(media)});
+				else if (media.hasSuffixIgnoreCase(".smk"))
+					pending.actions.push_back({AgesEntryAction::kPlayMovie, Common::move(media)});
+				else
+					return false;
 			} else if (media.hasSuffixIgnoreCase(".wav") && !x && !y)
 				pending.actions.push_back({AgesEntryAction::kPlaySpeech, Common::move(media)});
 			else if (media.hasSuffixIgnoreCase(".bbm") || media.hasSuffixIgnoreCase(".pcx"))
@@ -868,6 +873,8 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 				pending.actions.push_back({AgesEntryAction::kEmergencySave, {}});
 			else if (command == 8 && argument <= 1)
 				pending.actions.push_back({AgesEntryAction::kLightTable, {}, argument});
+			else if (command == 7 && argument >= 100 && argument < 160)
+				pending.actions.push_back({AgesEntryAction::kOpenSatchel, {}, argument});
 			else if (command == 999 && !argument)
 				pending.actions.push_back({AgesEntryAction::kReturnToCaller, {}});
 			else if (command == 0 && argument > 0 && argument <= 0x7fff)

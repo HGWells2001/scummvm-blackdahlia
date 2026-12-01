@@ -195,6 +195,9 @@ private:
 	bool verifyDepotPhone(Common::FSDirectory &data);
 	bool verifyHolyCard(Common::FSDirectory &data);
 	bool inspectHolyCard(Common::FSDirectory &data, bool verifyOnly = false);
+	bool verifyErnieSatchel(Common::FSDirectory &data);
+	bool showSatchel(Common::FSDirectory &data, const Common::Path &section, uint16 photoFlag,
+	                 AgesFlags &flags, bool verifyOnly);
 	bool verifyLightTable(Common::FSDirectory &data);
 	bool consumeLoadedGame(Common::FSDirectory &data, AgesPanorama &panorama);
 	bool playStory(Common::FSDirectory &data, const AgesPanorama &panorama, int bootMode);
@@ -1829,6 +1832,172 @@ bool BlackDahliaEngine::showLightTable(Common::FSDirectory &data, const Common::
 	return !shouldQuit();
 }
 
+bool BlackDahliaEngine::showSatchel(Common::FSDirectory &data, const Common::Path &section, uint16 photoFlag,
+                                   AgesFlags &flags, bool verifyOnly) {
+	const auto package = section.join("PUZZLE/P7/PUZZLE.PL");
+	const auto load = [&](const Common::String &name, Image::PCXDecoder &image) {
+		Common::ScopedPtr<Common::SeekableReadStream> stream(openPuzzleMember(data, package, name));
+		return stream && loadSceneImage(*stream, image);
+	};
+	Image::PCXDecoder background, portrait;
+	ScriptMouse mouse(data);
+	if (!load("SATCHEL.PCX", background) || !load("MOB_PIC.PCX", portrait) || !mouse.showDefault() ||
+	    background.getSurface()->w != kWidth || background.getSurface()->h != kHeight ||
+	    portrait.getSurface()->w != kWidth || portrait.getSurface()->h != kHeight)
+		return false;
+
+	struct Paper {
+		Graphics::ManagedSurface image;
+		Common::Point position;
+		byte transparent;
+	};
+	constexpr int kPhoto = 8;
+	const Common::Rect area(0, 63, kWidth, 455);
+	Paper papers[kPhoto + 1];
+	Common::Array<int> stack;
+	for (int i = kPhoto; i >= 0; --i) {
+		Image::PCXDecoder image;
+		if (!load(Common::String::format("P7_B%d.PCX", i), image))
+			return false;
+		auto &paper = papers[i];
+		paper.image.copyFrom(*image.getSurface());
+		paper.position = Common::Point(i >= 5 ? 290 : 30, 75);
+		paper.transparent = *static_cast<const byte *>(paper.image.getBasePtr(0, 0));
+		if (i != kPhoto || !flags.getValOrDefault(photoFlag))
+			stack.push_back(i);
+	}
+
+	Graphics::ManagedSurface frame;
+	bool viewingPhoto = false;
+	const auto draw = [&]() {
+		if (viewingPhoto) {
+			_system->getPaletteManager()->setPalette(portrait.getPalette());
+			const auto *photo = portrait.getSurface();
+			_system->copyRectToScreen(photo->getPixels(), photo->pitch, 0, 0, kWidth, kHeight);
+		} else {
+			frame.copyFrom(*background.getSurface());
+			for (const int index : stack) {
+				const auto &paper = papers[index];
+				const int bottom = MIN(int(area.bottom), paper.position.y + paper.image.h);
+				const int right = MIN(int(area.right), paper.position.x + paper.image.w);
+				for (int y = MAX(int(area.top), int(paper.position.y)); y < bottom; ++y) {
+					const auto *source = static_cast<const byte *>(paper.image.getBasePtr(0, y - paper.position.y));
+					auto *row = static_cast<byte *>(frame.getBasePtr(0, y));
+					for (int x = MAX(int(area.left), int(paper.position.x)); x < right; ++x) {
+						const byte pixel = source[x - paper.position.x];
+						if (pixel != paper.transparent)
+							row[x] = pixel;
+					}
+				}
+			}
+			_system->getPaletteManager()->setPalette(background.getPalette());
+			_system->copyRectToScreen(frame.getPixels(), frame.pitch, 0, 0, kWidth, kHeight);
+		}
+		_system->updateScreen();
+	};
+	const auto covers = [&](const Paper &paper, const Common::Point &point) {
+		const Common::Point local = point - paper.position;
+		return Common::Rect(paper.image.w, paper.image.h).contains(local) &&
+		       *static_cast<const byte *>(paper.image.getBasePtr(local.x, local.y)) != paper.transparent;
+	};
+	const auto pick = [&](const Common::Point &point) {
+		if (area.contains(point)) {
+			for (int i = int(stack.size()) - 1; i >= 0; --i) {
+				if (covers(papers[stack[i]], point))
+					return i;
+			}
+		}
+		return -1;
+	};
+	const auto move = [&](int index, const Common::Point &position) {
+		auto &paper = papers[index];
+		paper.position = Common::Point(CLIP(int(position.x), 0, kWidth - paper.image.w),
+		                              CLIP(int(position.y), int(area.top), area.bottom - paper.image.h));
+	};
+	const auto lift = [&](int slot) {
+		const int index = stack[slot];
+		stack.remove_at(slot);
+		if (index == kPhoto) {
+			flags[photoFlag] = true;
+			viewingPhoto = true;
+		} else {
+			stack.push_back(index);
+		}
+		return index;
+	};
+
+	draw();
+	if (verifyOnly) {
+		if (flags.getValOrDefault(photoFlag))
+			return stack.size() == kPhoto && stack.front() != kPhoto;
+		const auto &photo = papers[kPhoto];
+		for (int y = photo.position.y; y < photo.position.y + photo.image.h / 2; ++y) {
+			for (int x = photo.position.x; x < photo.position.x + photo.image.w; ++x) {
+				const Common::Point point(x, y);
+				int slot = pick(point);
+				if (slot < 0 || stack[slot] == kPhoto || !covers(photo, point))
+					continue;
+				while (slot >= 0 && stack[slot] != kPhoto) {
+					move(lift(slot), Common::Point(0, area.bottom));
+					slot = pick(point);
+				}
+				if (slot < 0 || lift(slot) != kPhoto)
+					return false;
+				draw();
+				debug(1, "Black Dahlia: verified uncovering, selecting and displaying the satchel photograph");
+				return viewingPhoto && flags.getValOrDefault(photoFlag);
+			}
+		}
+		return false;
+	}
+
+	int held = -1;
+	Common::Point grip;
+	while (!shouldQuit()) {
+		updateSceneMusic();
+		Common::Event event;
+		while (_eventMan->pollEvent(event)) {
+			if (event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE) {
+				if (!viewingPhoto)
+					return true;
+				viewingPhoto = false;
+				draw();
+			} else if (viewingPhoto) {
+				if (event.type == Common::EVENT_LBUTTONDOWN) {
+					viewingPhoto = false;
+					draw();
+				}
+			} else if (event.type == Common::EVENT_LBUTTONDOWN) {
+				const int slot = pick(event.mouse);
+				if (slot >= 0) {
+					const int index = lift(slot);
+					if (index != kPhoto) {
+						held = index;
+						grip = event.mouse - papers[index].position;
+					}
+					draw();
+				} else if (!area.contains(event.mouse)) {
+					return true;
+				}
+			} else if (event.type == Common::EVENT_MOUSEMOVE) {
+				if (held >= 0) {
+					move(held, event.mouse - grip);
+					draw();
+				} else {
+					mouse.select(pick(event.mouse) >= 0 ? 9 : area.contains(event.mouse) ? 23 : 11);
+				}
+			} else if (event.type == Common::EVENT_LBUTTONUP && held >= 0) {
+				move(held, event.mouse - grip);
+				held = -1;
+				draw();
+			}
+		}
+		mouse.advance(_system->getMillis());
+		_system->delayMillis(10);
+	}
+	return false;
+}
+
 class TelephoneReplyDialog : public GUI::Dialog {
 public:
 	TelephoneReplyDialog(OSystem *system, const Common::String &label)
@@ -2206,7 +2375,8 @@ bool BlackDahliaEngine::showScriptDetail(Common::FSDirectory &data, const Common
 		return false;
 	}
 	if (detail.kind == 2 || (detail.kind == 0 && (detail.name.equalsIgnoreCase("police_report") ||
-	                                          detail.name.equalsIgnoreCase("holy_card"))))
+	                                          detail.name.equalsIgnoreCase("holy_card") ||
+	                                          detail.name.equalsIgnoreCase("counter"))))
 		return showPagedDocument(data, section, script, detail, testClick != nullptr, depth);
 	const bool still = isLocalName(detail.media, ".pcx");
 	if (!still && !isLocalName(detail.media, ".ssk") && !isLocalName(detail.media, ".smk"))
@@ -2430,7 +2600,8 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 	Common::Point origin;
 	byte pagePalette[256 * 3];
 	const bool collectible = document.name.equalsIgnoreCase("holy_card");
-	const auto orderedEvent = [&](uint i) { return collectible ? document.events.size() - i - 1 : i; };
+	const bool counter = document.name.equalsIgnoreCase("counter");
+	const auto orderedEvent = [&](uint i) { return collectible || counter ? document.events.size() - i - 1 : i; };
 	const auto drawPage = [&]() {
 		if (page.empty())
 			return;
@@ -2448,7 +2619,7 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 		}
 		return mouse.showDefault();
 	};
-	const auto apply = [&](const AgesEntryResult &result, bool &closed) {
+	const auto apply = [&](const AgesEntryResult &result, bool &closed, AgesFlags &pending) {
 		Common::String filename;
 		for (const auto &action : result.actions) {
 			switch (action.kind) {
@@ -2469,6 +2640,11 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 				break;
 			}
 			case AgesEntryAction::kSetPage:
+			case AgesEntryAction::kRestorePalette:
+				break;
+			case AgesEntryAction::kOpenSatchel:
+				if (!counter || !showSatchel(data, section, action.first, pending, verifyOnly))
+					return false;
 				break;
 			case AgesEntryAction::kDrawOverlay:
 				if (action.first || action.second)
@@ -2557,10 +2733,10 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 		AgesEntryResult background;
 		background.actions.push_back({AgesEntryAction::kRestoreDetail,
 		                              document.kind == 0 ? document.media : Common::String("C02Z11D.PCX")});
-		if (!apply(background, closed))
+		if (!apply(background, closed, flags))
 			return false;
 	}
-	if (!apply(init, closed))
+	if (!apply(init, closed, flags))
 		return false;
 	const auto execute = [&](uint index) {
 		if (!enabled.getValOrDefault(index, true))
@@ -2573,7 +2749,7 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 		    result.view || !result.script.empty())
 			return false;
 		const uint noteCount = notes.size();
-		bool ok = apply(result, closed);
+		bool ok = apply(result, closed, pending);
 		if (ok && call.kind == AgesCall::kDetail) {
 			const auto *child = script.findDetail(call.target);
 			const uint originalNotes = _notebook.size();
@@ -2591,7 +2767,7 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 				notes.push_back(Common::move(_notebook[i]));
 			_notebook.resize(originalNotes);
 			ok = ok && script.resumeCall(document, call, pending, pendingScenes, result) &&
-			     !result.view && result.script.empty() && apply(result, closed);
+			     !result.view && result.script.empty() && apply(result, closed, pending);
 		}
 		if (ok && call.kind == AgesCall::kMenu) {
 			Common::Array<AgesMenuChoice> choices;
@@ -2599,9 +2775,9 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 			if (ok) {
 				const uint16 selected = verifyOnly ? (choices.empty() ? 0 : choices.front().offset) : chooseDialogue(choices);
 				if (selected)
-					ok = script.executeMenuChoice(document, call.target, selected, pending, pendingScenes, result) && apply(result, closed);
+					ok = script.executeMenuChoice(document, call.target, selected, pending, pendingScenes, result) && apply(result, closed, pending);
 			}
-			ok = ok && script.resumeCall(document, call, pending, pendingScenes, result) && apply(result, closed);
+			ok = ok && script.resumeCall(document, call, pending, pendingScenes, result) && apply(result, closed, pending);
 		}
 		if (!ok) {
 			notes.resize(noteCount);
@@ -2653,6 +2829,10 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 		debug(1, "Black Dahlia: verified C03A album pages and flag 102 (%s)", revisited ? "revisit" : "first visit");
 	} else if (verifyOnly && document.name.equalsIgnoreCase("invitation")) {
 		if (!execute(right) || !closed)
+			return false;
+	} else if (verifyOnly && counter) {
+		if (!execute(2) || closed || !flags.getValOrDefault(106) ||
+		    !execute(2) || closed || !flags.getValOrDefault(106) || !execute(0) || !closed)
 			return false;
 	} else if (verifyOnly && collectible) {
 		if (!execute(right) || !closed || !flags.getValOrDefault(103))
@@ -2753,7 +2933,7 @@ static bool isPanoramaDocumentCall(const AgesScript &script, const AgesCall &cal
 	const auto *detail = script.findDetail(call.target);
 	return detail && (detail->name.equalsIgnoreCase("gun_drawer") || detail->name.equalsIgnoreCase("todo_list_drawer") ||
 	                  detail->name.equalsIgnoreCase("mug_book") || detail->name.equalsIgnoreCase("phone") ||
-	                  detail->name.equalsIgnoreCase("holy_card") ||
+	                  detail->name.equalsIgnoreCase("holy_card") || detail->name.equalsIgnoreCase("counter") ||
 	                  isSinglePageDocument(*detail));
 }
 
@@ -3025,6 +3205,11 @@ bool BlackDahliaEngine::showInventory(Common::FSDirectory &data, const Common::P
 	return false;
 }
 
+static bool supportsMenuPrefix(const AgesEntryResult &result) {
+	return result.actions.empty() ||
+	       (result.actions.size() == 1 && result.actions[0].kind == AgesEntryAction::kPlayMovie);
+}
+
 bool BlackDahliaEngine::supportsViewHotspot(const AgesScript &script, const AgesBlock &view, uint index) const {
 	AgesFlags flags = _flags;
 	AgesSceneFlags scenes = _sceneFlags;
@@ -3033,7 +3218,7 @@ bool BlackDahliaEngine::supportsViewHotspot(const AgesScript &script, const Ages
 	if (!script.executeViewEvent(view, index, flags, scenes, plan, &call) || plan.view || !plan.script.empty())
 		return false;
 	if (call.kind == AgesCall::kMenu)
-		return plan.actions.empty();
+		return supportsMenuPrefix(plan);
 	if (isPanoramaDocumentCall(script, call))
 		return true;
 	if (call.kind == AgesCall::kDetail) {
@@ -4214,6 +4399,64 @@ bool BlackDahliaEngine::verifyHolyCard(Common::FSDirectory &data) {
 	return true;
 }
 
+bool BlackDahliaEngine::verifyErnieSatchel(Common::FSDirectory &data) {
+	const auto section = readDiscSection(data, 2);
+	const Common::Point erniePhoto(70, 92), clubPhoto(490, 140);
+	Common::String selected;
+	_flags[28] = _flags[29] = _flags[123] = true;
+	const auto arrive = [&](const char *previous, AgesPanorama &view) {
+		Common::Array<Audio::SoundHandle> samples;
+		const bool ok = runScriptChain(data, selected, {}, previous, section, _flags, _sceneFlags, view, samples);
+		for (auto &sample : samples)
+			_mixer->stopHandle(sample);
+		return ok;
+	};
+	AgesPanorama current;
+	if (section.empty() || !showWorldMap(data, "c07b", selected, &erniePhoto) || !selected.equalsIgnoreCase("c08b.aex") ||
+	    !arrive("c07b", current) || current.blockOffset != 0x148d)
+		return false;
+	AgesScript script;
+	if (!loadAgesScript(data, current.script, script))
+		return false;
+	const auto *room = findView(script, &current, current.media);
+	const uint ernie = 3;
+	ViewInteractionState roomState;
+	bool display = true;
+	if (!room || room->events.size() <= ernie || room->events[ernie].offset != 0x15d8 ||
+	    !enterOfficeView(data, section, script, *room, roomState, display) || !supportsViewHotspot(script, *room, ernie))
+		return false;
+	roomState.enabled[ernie] = true;
+	AgesPanorama examine;
+	for (const uint16 choice : {0x14a8, 0x14d4, 0x14fc, 0x151a, 0x155a}) {
+		if (!runViewCalls(data, section, script, *room, ernie, roomState, {choice}, false, current.script, &examine)) {
+			warning("Black Dahlia: could not complete Ernie's topic at 0x%x", choice);
+			return false;
+		}
+	}
+	if (examine.blockOffset != 0x164f || !_sceneFlags.getValOrDefault("ee108ia") ||
+	    !_sceneFlags.getValOrDefault("ee108id") || _flags.getValOrDefault(106))
+		return false;
+	Image::PCXDecoder image;
+	if (!loadSceneImage(data, examine.media, image, true))
+		return false;
+	ViewInteractionState state;
+	state.panorama.copyFrom(*image.getSurface());
+	const auto *view = findView(script, &examine, examine.media);
+	const uint counter = 2;
+	if (!view || view->events.size() <= counter || view->events[counter].offset != 0x1705 ||
+	    !enterOfficeView(data, section, script, *view, state, display) || !supportsViewHotspot(script, *view, counter))
+		return false;
+	state.enabled[counter] = true;
+	if (!runViewCalls(data, section, script, *view, counter, state, {}, true) || !_flags.getValOrDefault(106) ||
+	    !showWorldMap(data, "c08b", selected, &clubPhoto) || !selected.equalsIgnoreCase("c07b.aex") ||
+	    !arrive("c08b", current) || current.blockOffset != 0x1bd2) {
+		warning("Black Dahlia: could not collect the satchel photograph and return to Louie");
+		return false;
+	}
+	debug(1, "Black Dahlia: verified Ernie's dialogue, the original satchel handlers and the return to Louie");
+	return true;
+}
+
 bool BlackDahliaEngine::verifyLibrary(Common::FSDirectory &data) {
 	const Common::Path section = readDiscSection(data, 2);
 	const Common::Path scriptPath("BDAHLIA/SCRIPT/C09B.AEX");
@@ -4796,11 +5039,14 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	const bool depot = scriptName.equalsIgnoreCase("C06A.AEX") || scriptName.equalsIgnoreCase("C06B.AEX");
 	const bool library = scriptName.equalsIgnoreCase("C09B.AEX");
 	const bool club = scriptName.equalsIgnoreCase("C07B.AEX");
-	if (!singlePass && (ownOffice || firstLocation || depot || library || club)) {
+	const bool ernie = scriptName.equalsIgnoreCase("C08B.AEX");
+	if (!singlePass && (ownOffice || firstLocation || depot || library || club || ernie)) {
 		const auto *view = findView(sceneScript, panorama, media);
 		if (view && ((ownOffice && (view->name.equalsIgnoreCase("C02N1") || view->name.equalsIgnoreCase("N2"))) ||
 		             (firstLocation && view->name.equalsIgnoreCase("N1")) ||
 		             (club && (view->name.equalsIgnoreCase("N1") || view->name.equalsIgnoreCase("C07N2"))) ||
+		             (ernie && (view->name.equalsIgnoreCase("N1") || view->name.equalsIgnoreCase("N2") ||
+		                        view->name.equalsIgnoreCase("N3"))) ||
 		             (library && (view->name.equalsIgnoreCase("C09N1") || view->name.equalsIgnoreCase("N2"))) ||
 		             (depot && (view->name.equalsIgnoreCase("N1") || view->name.equalsIgnoreCase("N2") ||
 		                        view->name.equalsIgnoreCase("N3") || view->name.equalsIgnoreCase("N4") ||
@@ -4932,7 +5178,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 						}
 						AgesCall call;
 						if (index >= 0 && sceneScript.executeViewEvent(*interactiveView, index, mapFlags, mapScenes, mapPlan, &call) &&
-						    ((call.kind == AgesCall::kMenu && mapPlan.actions.empty()) || isPanoramaDocumentCall(sceneScript, call))) {
+						    ((call.kind == AgesCall::kMenu && supportsMenuPrefix(mapPlan)) || isPanoramaDocumentCall(sceneScript, call))) {
 							if (!stillImage)
 								decoder.pauseVideo(true);
 							const bool handled = runViewCalls(data, section, sceneScript, *interactiveView, index, interaction,
@@ -5304,6 +5550,9 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 24) {
 		if (!verifyHolyCard(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il santino.");
+	} else if (bootMode == 25) {
+		if (!verifyErnieSatchel(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare la valigia di Ernie.");
 	} else {
 		if (!bootMode && ConfMan.hasKey("save_slot")) {
 			AgesPanorama saved;

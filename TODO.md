@@ -1,6 +1,6 @@
 # Sviluppo rimanente
 
-- [ ] Completare il runtime AGES per gli altri contesti di chiamata, gli eventi e i comandi ancora privi di semantica. Sono verificati l'apertura, gli ingressi della prima mappa, il trasferimento C02A → CD1B → C09B in presenza dei prerequisiti, il percorso della biblioteca, il telefono di C06B e il santino di C07B. Proseguire dal percorso di C08B, dal puzzle P7 e dal ritorno da Louie.
+- [ ] Completare il runtime AGES per gli altri contesti di chiamata, gli eventi e i comandi ancora privi di semantica. Sono verificati l'apertura, gli ingressi della prima mappa, il trasferimento C02A → CD1B → C09B in presenza dei prerequisiti, la biblioteca, il telefono di C06B, il santino di C07B, il recupero della foto dalla valigia P7 e il ritorno da Louie. Proseguire dall'identificazione in C03B e dall'uso della foto per entrare in C10B.
 - [ ] Completare la presentazione dell'apertura. Applicare i sottotitoli e confrontare palette, audio e orientamento con l'originale. La proiezione ordinaria applica l'inquadratura verticale di `NEXTNODE`. Completare l'ispezione dei dettagli e gli eventi al ritorno in `C01A/N1`.
 - [ ] Ricostruire le condizioni e la progressione di tutti i capitoli, inclusi i percorsi alternativi, i blocchi e il finale.
 - [ ] Confrontare visivamente orientamento, proiezione ordinaria, camera, input, puntatori, aree interattive e transizioni con l'originale. Implementare le varianti di proiezione e movimento ancora mancanti. Includere il ritaglio della vista fissa C06S6 e la posizione del telefono.
@@ -12,6 +12,7 @@
 - [ ] Applicare NOTEBOOK negli altri contesti AGES e includere le note nei salvataggi. La prova 12 verifica la scelta del fascicolo nel gestore di Sullivan, la registrazione dell'invito e il controllo originale contro i duplicati.
 - [ ] Estendere la mappa dalla terza variante in poi e implementare i percorsi speciali dei flag 256 e 257. Le prime due varianti usano la geografia DISKGEOG.DEF. Confrontare con l'originale la composizione delle foto aggiuntive e l'illuminazione delle aree selezionate.
 - [ ] Implementare e collaudare tutti gli enigmi, incluse soluzioni, errori, reset e stato persistente.
+- [ ] Confrontare con P7 originale il trascinamento, le sovrapposizioni e la presentazione della foto. Il modo 25 verifica l'accesso, lo spostamento dei fogli, la raccolta e la riapertura della valigia.
 - [ ] Confrontare l'enigma P8 con l'originale. Il tavolo mostra i 61 frammenti mobili e le 30 maschere rosse, con coordinate condivise e persistenti. Verificare la resa cromatica, l'interazione con tutti i frammenti e il percorso naturale che sblocca il tavolo e usa l'indizio nella storia.
 - [ ] Integrare filmati, musica, audio di scena, effetti e le relative transizioni nella progressione.
 - [ ] Completare il menu e il flusso di gioco normale. I salvataggi ScummVM ripristinano stato AGES, panorama, taccuino, musica e ambiente. Verificare i comandi da interfaccia, il salvataggio d'emergenza e la persistenza delle future interazioni e dell'inventario.

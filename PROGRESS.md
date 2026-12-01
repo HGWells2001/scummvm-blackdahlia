@@ -272,3 +272,10 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - Build Windows Release x64, rilevamento, modi 8, 10, 20 e 23 e caricamento da launcher passati. Log in `%TEMP%/blackdahlia-tests-ce3cb3b962df48c3bd4f34754302c9f0`. Verificato l'avvio separato con slot BDSV v1 e v2 dai rispettivi checkpoint precedenti. Log in `%TEMP%/blackdahlia-old-saves-55c9cde15f014050bdf6010dc57eafe6`.
 - Anche il modo 9 è passato sulla build di questo checkpoint, fino a C02N1 con i filmati completi. Il primo tentativo a 260 secondi si era fermato per timeout. Log del tentativo con timeout di 600 secondi in `%TEMP%/blackdahlia-tests-d3a6ac44cb4042be898fe9909745bc73`.
 - Riprendere con il confronto visivo dell'ufficio C02N1 e della biblioteca C09N1 nel runtime originale, incluse le coordinate del centro, i bordi e le aree di interazione. Verificare le modalità speciali e l'eventuale movimento verticale. Riprendere poi C08B e P7 dalle note in `docs/ages-expressions.md`. P7 è ancora da implementare. La foto è B8, nello strato inferiore della valigia, e la selezione originale assegna il flag 106.
+
+## Checkpoint di ripresa dopo Ernie e la valigia P7
+
+- C08B percorre l'arrivo, i tre panorami iniziali, le scelte di Ernie e il dettaglio del bancone. La valigia originale usa il pacchetto P7. Il giocatore trascina i fogli, scopre la foto, la osserva e la raccoglie. Il flag 106 la mantiene assente alla riapertura. Il modo 25 predispone i flag 28, 29 e 123, completa il dialogo, verifica il recupero e torna a Louie in C07N2 dalla mappa.
+- Build Windows Release x64, rilevamento e modi 25, 8, 17 e 24 passati. Log in `%TEMP%/blackdahlia-tests-22bc2ab9ef1d439e96c168278c26f93e`.
+- Una copia temporanea dell'eseguibile Windows originale ha aperto una finestra e si è chiusa con eccezione `c0000005` prima di raggiungere l'ufficio. Il confronto visivo con l'originale resta aperto. I dati originali sono stati usati in sola lettura.
+- Riprendere dall'identificazione da Merylo in C03B, quindi dall'uso della foto con Louie e dal trasferimento C07B → C10B. Ricostruire poi l'incontro di C10B e il passaggio a CD2A.
