@@ -205,11 +205,15 @@ private:
 	bool verifyLibrary(Common::FSDirectory &data);
 	bool verifyDepotPhone(Common::FSDirectory &data);
 	bool verifyHolyCard(Common::FSDirectory &data);
-	bool inspectHolyCard(Common::FSDirectory &data, bool verifyOnly = false);
+	bool inspectInventoryDocument(Common::FSDirectory &data, uint16 item, bool verifyOnly = false);
 	bool verifyErnieSatchel(Common::FSDirectory &data);
 	bool verifyPhotoIdentification(Common::FSDirectory &data);
 	bool verifyPhotoHandoff(Common::FSDirectory &data);
 	bool verifyEncounter(Common::FSDirectory &data);
+	bool verifyDresserLock(Common::FSDirectory &data, bool takeKey = false);
+	bool showDresserLock(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
+	                    const AgesBlock &detail, bool verifyOnly, uint depth);
+	bool showTurnKey(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags, uint16 flag, bool verifyOnly);
 	bool verifySchoolDialogue(Common::FSDirectory &data);
 	bool visitMovieDialogue(Common::FSDirectory &data, const AgesPanorama &current, const AgesScript &script,
 	                        const AgesBlock &view, AgesPanorama &next,
@@ -2384,6 +2388,8 @@ bool BlackDahliaEngine::showScriptDetail(Common::FSDirectory &data, const Common
                                         const AgesBlock &detail, const Common::Point *testClick, uint depth, int testEvent) {
 	if (depth >= 16)
 		return false;
+	if (detail.kind == 0 && detail.name.equalsIgnoreCase("dresser_lock"))
+		return showDresserLock(data, section, script, detail, testClick != nullptr, depth);
 	if (detail.kind == 0 && detail.name.equalsIgnoreCase("phone"))
 		return showTelephone(data, section, script, detail, testClick ? "" : nullptr);
 	if (detail.kind == 0 && detail.name.equalsIgnoreCase("gun_drawer")) {
@@ -2406,7 +2412,10 @@ bool BlackDahliaEngine::showScriptDetail(Common::FSDirectory &data, const Common
 	}
 	if (detail.kind == 2 || (detail.kind == 0 && (detail.name.equalsIgnoreCase("police_report") ||
 	                                          detail.name.equalsIgnoreCase("holy_card") ||
-	                                          detail.name.equalsIgnoreCase("counter"))))
+	                                          detail.name.equalsIgnoreCase("counter") ||
+	                                          detail.name.equalsIgnoreCase("wolf_tooth") ||
+	                                          detail.name.equalsIgnoreCase("floorboard") ||
+	                                          detail.name.equalsIgnoreCase("lockbox"))))
 		return showPagedDocument(data, section, script, detail, testClick != nullptr, depth);
 	const bool still = isLocalName(detail.media, ".pcx");
 	if (!still && !isLocalName(detail.media, ".ssk") && !isLocalName(detail.media, ".smk"))
@@ -2631,6 +2640,7 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 	byte pagePalette[256 * 3];
 	const bool collectible = document.name.equalsIgnoreCase("holy_card");
 	const bool counter = document.name.equalsIgnoreCase("counter");
+	const bool lockboxInventory = document.name.equalsIgnoreCase("inv18");
 	const auto orderedEvent = [&](uint i) { return collectible || counter ? document.events.size() - i - 1 : i; };
 	const auto drawPage = [&]() {
 		if (page.empty())
@@ -2639,6 +2649,22 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 		_system->fillScreen(0);
 		_system->copyRectToScreen(page.getPixels(), page.pitch, origin.x, origin.y, page.w, page.h);
 		_system->updateScreen();
+	};
+	const auto grabOpening = [&](const Common::Point &topLeft) {
+		if (topLeft.x < 0 || topLeft.y < 0 || topLeft.x >= kWidth / 2 || topLeft.y >= kHeight / 2)
+			return false;
+		auto *screen = _system->lockScreen();
+		if (!screen)
+			return false;
+		const Common::Rect area(topLeft.x, topLeft.y, kWidth - topLeft.x, kHeight - topLeft.y);
+		if (screen->w >= area.right && screen->h >= area.bottom && screen->format.bytesPerPixel == 1)
+			page.copyFrom(screen->getSubArea(area));
+		_system->unlockScreen();
+		if (page.empty())
+			return false;
+		origin = Common::Point(area.left, area.top);
+		_system->getPaletteManager()->grabPalette(pagePalette, 0, 256);
+		return true;
 	};
 	const auto updateCursor = [&](const Common::Point &position) {
 		for (uint i = 0; i < document.events.size(); ++i) {
@@ -2658,7 +2684,9 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 				break;
 			case AgesEntryAction::kPlayMovie: {
 				const auto path = resolveDiscFile(data, section, listDiscSections(data), action.media, true);
-				if (path.empty() || !playSceneMovie(data, path))
+				const bool grab = lockboxInventory && page.empty();
+				Common::Point topLeft(-1, -1);
+				if (path.empty() || !playSceneMovie(data, path, grab ? &topLeft : nullptr) || (grab && !grabOpening(topLeft)))
 					return false;
 				break;
 			}
@@ -2671,6 +2699,7 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 			}
 			case AgesEntryAction::kSetPage:
 			case AgesEntryAction::kRestorePalette:
+			case AgesEntryAction::kRefreshInventory:
 				break;
 			case AgesEntryAction::kOpenSatchel:
 				if (!counter || !showSatchel(data, section, action.first, pending, verifyOnly))
@@ -2745,26 +2774,21 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 		return true;
 	};
 	bool closed = false;
-	if (document.name.equalsIgnoreCase("mug_book")) {
-		// The two opening clips leave the initial album page on screen.
-		auto *screen = _system->lockScreen();
-		if (!screen)
-			return false;
-		const Common::Rect book(20, 14, 620, 466);
-		if (screen->w >= book.right && screen->h >= book.bottom && screen->format.bytesPerPixel == 1)
-			page.copyFrom(screen->getSubArea(book));
-		_system->unlockScreen();
-		if (page.empty())
-			return false;
-		origin = Common::Point(book.left, book.top);
-		_system->getPaletteManager()->grabPalette(pagePalette, 0, 256);
-	}
+	if (document.name.equalsIgnoreCase("mug_book") && !grabOpening(Common::Point(20, 14)))
+		return false;
 	if (document.kind == 0 || document.name.equalsIgnoreCase("todo_list_drawer")) {
 		AgesEntryResult background;
-		background.actions.push_back({AgesEntryAction::kRestoreDetail,
-		                              document.kind == 0 ? document.media : Common::String("C02Z11D.PCX")});
-		if (!apply(background, closed, flags))
-			return false;
+		if (document.name.equalsIgnoreCase("wolf_tooth")) {
+			const auto opening = resolveDiscFile(data, section, listDiscSections(data), document.media, true);
+			Common::Point topLeft(-1, -1);
+			if (opening.empty() || !playSceneMovie(data, opening, &topLeft) || !grabOpening(topLeft))
+				return false;
+		} else {
+			background.actions.push_back({AgesEntryAction::kRestoreDetail,
+			                              document.kind == 0 ? document.media : Common::String("C02Z11D.PCX")});
+			if (!apply(background, closed, flags))
+				return false;
+		}
 	}
 	if (!apply(init, closed, flags))
 		return false;
@@ -2871,6 +2895,18 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 		if (!execute(right) || !flags.getValOrDefault(331) || !flags.getValOrDefault(29) ||
 		    !execute(right) || flags.getValOrDefault(331) || !flags.getValOrDefault(29))
 			return false;
+	} else if (verifyOnly && document.name.equalsIgnoreCase("floorboard")) {
+		if (!execute(right) || !flags.getValOrDefault(118) || !closed)
+			return false;
+	} else if (verifyOnly && document.name.equalsIgnoreCase("lockbox")) {
+		if (!execute(right) || !flags.getValOrDefault(301) || !execute(right) || !closed)
+			return false;
+	} else if (verifyOnly && lockboxInventory) {
+		if (!execute(left) || !flags.getValOrDefault(119))
+			return false;
+	} else if (verifyOnly && document.name.equalsIgnoreCase("wolf_tooth")) {
+		if (!execute(right) || !flags.getValOrDefault(112) || !execute(left) || (!closed && !execute(left)) || !closed)
+			return false;
 	} else if (verifyOnly && document.name.equalsIgnoreCase("read_book1")) {
 		if (!flags.getValOrDefault(301))
 			return false;
@@ -2964,16 +3000,30 @@ static bool isPanoramaDocumentCall(const AgesScript &script, const AgesCall &cal
 	return detail && (detail->name.equalsIgnoreCase("gun_drawer") || detail->name.equalsIgnoreCase("todo_list_drawer") ||
 	                  detail->name.equalsIgnoreCase("mug_book") || detail->name.equalsIgnoreCase("phone") ||
 	                  detail->name.equalsIgnoreCase("holy_card") || detail->name.equalsIgnoreCase("counter") ||
-	                  detail->name.equalsIgnoreCase("newspaper") || isSinglePageDocument(*detail));
+	                  detail->name.equalsIgnoreCase("newspaper") || detail->name.equalsIgnoreCase("dresser_lock") ||
+	                  detail->name.equalsIgnoreCase("floorboard") || isSinglePageDocument(*detail));
 }
 
-static Common::String inventorySignal(Common::FSDirectory &data, uint16 flag, const Common::String &viewName) {
+static Common::String inventorySignal(Common::FSDirectory &data, uint16 flag, const Common::String &viewName,
+                                      const AgesFlags &flags) {
 	if (flag < 100 || flag >= 160)
 		return {};
 	Common::String targets;
 	if (!readGameText(data, flag + 160, targets))
 		return {};
 
+	if (targets.hasPrefix("~!")) {
+		uint id = 0;
+		uint index = 2;
+		for (; index < targets.size() && Common::isDigit(targets[index]); ++index) {
+			id = id * 10 + targets[index] - '0';
+			if (id > 0x7fff)
+				return {};
+		}
+		if (!id || index >= targets.size() || targets[index] != '~' || flags.getValOrDefault(id))
+			return {};
+		targets = targets.substr(index + 1);
+	}
 	const bool numbered = targets.size() >= 3 && targets[0] >= '1' && targets[0] <= '9' && targets[1] == ':';
 	Common::StringTokenizer views(numbered ? targets.substr(2) : targets, "/");
 	while (!views.empty()) {
@@ -3031,7 +3081,7 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 	AgesEntryResult result;
 	AgesCall initial;
 	if (itemFlag) {
-		const auto signal = inventorySignal(data, itemFlag, view.name);
+		const auto signal = inventorySignal(data, itemFlag, view.name, flags);
 		if (signal.empty() || !flags.getValOrDefault(itemFlag) || flags.getValOrDefault(itemFlag + 60))
 			return false;
 		flags[itemFlag + 60] = true;
@@ -3213,25 +3263,25 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 	return true;
 }
 
-bool BlackDahliaEngine::inspectHolyCard(Common::FSDirectory &data, bool verifyOnly) {
+bool BlackDahliaEngine::inspectInventoryDocument(Common::FSDirectory &data, uint16 item, bool verifyOnly) {
 	AgesScript inventory;
-	if (!_flags.getValOrDefault(103) || !loadAgesScript(data, Common::Path("BDAHLIA/SCRIPT/INVENTOR.AEX"), inventory))
+	if ((item != 103 && item != 118) || !_flags.getValOrDefault(item) ||
+	    !loadAgesScript(data, Common::Path("BDAHLIA/SCRIPT/INVENTOR.AEX"), inventory))
 		return false;
+	const auto name = Common::String::format("inv%u", item - 100);
 	for (const auto &detail : inventory.blocks) {
-		if (detail.kind == 0 && detail.name.equalsIgnoreCase("inv3"))
+		if ((detail.kind == 0 || detail.kind == 2) && detail.name.equalsIgnoreCase(name))
 			return showPagedDocument(data, Common::Path("BDAHLIA/INVENTOR"), inventory, detail, verifyOnly, 0);
 	}
 	return false;
 }
 
-bool BlackDahliaEngine::showInventory(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
-                                      const AgesBlock &view, ViewInteractionState &state, const Common::Path &scriptPath,
-                                      AgesPanorama &next) {
+static uint16 chooseInventoryItem(Common::FSDirectory &data, const AgesFlags &flags) {
 	Common::Array<uint16> items;
 	Common::U32StringArray labels;
 	for (uint16 flag = 100; flag < 160; ++flag) {
 		Common::String label;
-		if (_flags.getValOrDefault(flag) && readGameText(data, flag + 100, label) && !label.empty()) {
+		if (flags.getValOrDefault(flag) && readGameText(data, flag + 100, label) && !label.empty()) {
 			items.push_back(flag);
 			labels.push_back(Common::U32String(label.c_str(), Common::kWindows1252));
 		}
@@ -3239,15 +3289,21 @@ bool BlackDahliaEngine::showInventory(Common::FSDirectory &data, const Common::P
 	if (items.empty()) {
 		GUI::MessageDialog notice("L'inventario è vuoto.");
 		notice.runModal();
-		return false;
+		return 0;
 	}
 	GUI::ChooserDialog inventory(Common::U32String("Inventario"));
 	inventory.setList(labels);
 	const int selected = inventory.runModal();
-	if (selected < 0 || uint(selected) >= items.size() || shouldQuit())
+	return selected >= 0 && uint(selected) < items.size() ? items[selected] : 0;
+}
+
+bool BlackDahliaEngine::showInventory(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
+                                      const AgesBlock &view, ViewInteractionState &state, const Common::Path &scriptPath,
+                                      AgesPanorama &next) {
+	const uint16 item = chooseInventoryItem(data, _flags);
+	if (!item || shouldQuit())
 		return false;
-	const uint16 item = items[selected];
-	if (item == 103 ? inspectHolyCard(data) : runViewCalls(data, section, script, view, 0, state, {}, false, scriptPath, &next, item))
+	if ((item == 103 || item == 118) ? inspectInventoryDocument(data, item) : runViewCalls(data, section, script, view, 0, state, {}, false, scriptPath, &next, item))
 		return true;
 	GUI::MessageDialog notice("L'oggetto non si può usare qui.");
 	notice.runModal();
@@ -4490,7 +4546,7 @@ bool BlackDahliaEngine::verifyHolyCard(Common::FSDirectory &data) {
 		return false;
 	state.enabled[card] = true;
 	if (!runViewCalls(data, section, script, *view, card, state, {}, true) || !_flags.getValOrDefault(103) ||
-	    state.enabled.getValOrDefault(card, true) || _flags.getValOrDefault(29) || !inspectHolyCard(data, true) ||
+	    state.enabled.getValOrDefault(card, true) || _flags.getValOrDefault(29) || !inspectInventoryDocument(data, 103, true) ||
 	    !_flags.getValOrDefault(29) || !showWorldMap(data, "c07b", selected, &erniePhoto) ||
 	    !selected.equalsIgnoreCase("c08b.aex")) {
 		warning("Black Dahlia: could not collect and inspect the holy card to unlock C08B");
@@ -4631,6 +4687,244 @@ bool BlackDahliaEngine::verifyPhotoHandoff(Common::FSDirectory &data) {
 		return false;
 	}
 	debug(1, "Black Dahlia: verified Louie's refusal and the transfer after showing the identified photograph");
+	return true;
+}
+
+bool BlackDahliaEngine::showTurnKey(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
+                                   uint16 flag, bool verifyOnly) {
+	const auto package = section.join(Common::Path("PUZZLE/P15/PUZZLE.PL"));
+	Common::ScopedPtr<Common::SeekableReadStream> backgroundFile(openPuzzleMember(data, package, "P15_BG.PCX"));
+	Common::ScopedPtr<Common::SeekableReadStream> maskFile(openPuzzleMember(data, package, "HOTSPOT1.BBM"));
+	Image::PCXDecoder background;
+	Image::IFFDecoder mask, positions[6];
+	if (!backgroundFile || !maskFile || !loadSceneImage(*backgroundFile, background) || !mask.loadStream(*maskFile) ||
+	    !mask.getSurface() || mask.getSurface()->w != 102 || mask.getSurface()->h != 185)
+		return false;
+	for (uint i = 0; i < ARRAYSIZE(positions); ++i) {
+		Common::ScopedPtr<Common::SeekableReadStream> file(
+		    openPuzzleMember(data, package, Common::String::format("P15_POS%u.BBM", i)));
+		if (!file || !positions[i].loadStream(*file) || !positions[i].getSurface() ||
+		    positions[i].getHeader()->masking != 2 || positions[i].getHeader()->transparentColor != 255)
+			return false;
+	}
+	const auto *base = background.getSurface();
+	if (base->w != 600 || base->h != 452 || base->format.bytesPerPixel != 1)
+		return false;
+	const Common::Rect left(140, 255, 280, 352);
+	const Common::Rect right(280, 255, 420, 352);
+	const Common::Rect handle(186, 280, 266, 465);
+	const auto targetAt = [&](const Common::Point &point) {
+		if (handle.contains(point) &&
+		    *static_cast<const byte *>(mask.getSurface()->getBasePtr(point.x - handle.left, point.y - handle.top)) != 255)
+			return 2;
+		return left.contains(point) ? 0 : right.contains(point) ? 1 : -1;
+	};
+
+	// The three controls select their next positions from the table at 0x497aa0.
+	static const byte transitions[3][6] = {{99, 0, 1, 99, 3, 4}, {1, 2, 99, 4, 5, 99}, {3, 4, 5, 0, 1, 2}};
+	static const byte solution[9] = {1, 4, 3, 0, 1, 2, 5, 4, 1};
+	byte position = 1;
+	Common::Array<byte> history{position};
+	Graphics::ManagedSurface frame(kWidth, kHeight, Graphics::PixelFormat::createFormatCLUT8());
+	ScriptMouse mouse(data);
+	if (!mouse.showDefault())
+		return false;
+	const auto draw = [&]() {
+		_system->getPaletteManager()->setPalette(background.getPalette());
+		frame.clear(0);
+		frame.blitFrom(*base, Common::Point(20, 14));
+		frame.transBlitFrom(*positions[position].getSurface(), Common::Point(80, 254), 255);
+		_system->copyRectToScreen(frame.getPixels(), frame.pitch, 0, 0, frame.w, frame.h);
+		_system->updateScreen();
+	};
+	const auto turn = [&](int control) {
+		if (control < 0 || transitions[control][position] == 99)
+			return true;
+		const byte next = transitions[control][position];
+		const char *sound = control != 2 ? "LOCK1.WAV" : next >= 3 ? "LOCK3.WAV" : "LOCK2.WAV";
+		auto *stream = openPuzzleMember(data, package, sound);
+		auto *wave = stream ? Audio::makeWAVStream(stream, DisposeAfterUse::YES) : nullptr;
+		if (!wave)
+			return false;
+		_mixer->playStream(Audio::Mixer::kSFXSoundType, nullptr, wave);
+		position = next;
+		if (history.size() == ARRAYSIZE(solution))
+			history.remove_at(0);
+		history.push_back(position);
+		if (history.size() == ARRAYSIZE(solution) && memcmp(history.data(), solution, sizeof(solution)) == 0)
+			flags[flag] = true;
+		draw();
+		return true;
+	};
+	draw();
+	if (verifyOnly) {
+		Common::Point handlePoint(-1, -1);
+		for (int y = handle.top; y < handle.bottom && handlePoint.x < 0; ++y) {
+			for (int x = handle.left; x < handle.right; ++x) {
+				if (targetAt(Common::Point(x, y)) == 2) {
+					handlePoint = Common::Point(x, y);
+					break;
+				}
+			}
+		}
+		const Common::Point leftPoint(150, 260), rightPoint(300, 260);
+		if (handlePoint.x < 0 || !turn(targetAt(leftPoint)) || position != 0 ||
+		    !turn(targetAt(leftPoint)) || position != 0 || !turn(targetAt(rightPoint)) || position != 1 ||
+		    flags.getValOrDefault(flag))
+			return false;
+		const Common::Point moves[] = {handlePoint, leftPoint, handlePoint, rightPoint, rightPoint, handlePoint, leftPoint, handlePoint};
+		for (const auto &point : moves) {
+			if (!turn(targetAt(point)))
+				return false;
+		}
+		return flags.getValOrDefault(flag);
+	}
+	while (!flags.getValOrDefault(flag) && !shouldQuit()) {
+		updateSceneMusic();
+		const int hover = targetAt(_eventMan->getMousePos());
+		if (hover < 0)
+			mouse.showDefault();
+		else if (!mouse.select(hover == 2 ? (position < 3 ? 6 : 7) : hover + 1))
+			return false;
+		Common::Event event;
+		while (_eventMan->pollEvent(event)) {
+			if (event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE)
+				return true;
+			if (event.type == Common::EVENT_LBUTTONUP && !turn(targetAt(event.mouse)))
+				return false;
+			if (flags.getValOrDefault(flag))
+				break;
+		}
+		_system->delayMillis(10);
+	}
+	return !shouldQuit();
+}
+
+bool BlackDahliaEngine::showDresserLock(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
+                                       const AgesBlock &detail, bool verifyOnly, uint depth) {
+	Image::PCXDecoder image;
+	if (!loadSceneImage(data, section.appendComponent(detail.media), image))
+		return false;
+	const auto *frame = image.getSurface();
+	const Common::Point origin((kWidth - frame->w) / 2, (kHeight - frame->h) / 2);
+	const auto show = [&] {
+		_system->getPaletteManager()->setPalette(image.getPalette());
+		_system->fillScreen(0);
+		_system->copyRectToScreen(frame->getPixels(), frame->pitch, origin.x, origin.y, frame->w, frame->h);
+		_system->updateScreen();
+	};
+	const auto use = [&](uint16 item) {
+		AgesFlags flags = _flags;
+		AgesSceneFlags scenes = _sceneFlags;
+		const auto signal = inventorySignal(data, item, detail.name, flags);
+		if (!flags.getValOrDefault(item) || signal.empty())
+			return false;
+		flags[item + 60] = true;
+		AgesEntryResult result;
+		AgesCall command, child;
+		if (!script.executeSignal(detail, signal, 0, flags, scenes, result, &command) ||
+		    command.kind != AgesCall::kCommand || result.actions.size() != 2 ||
+		    result.actions[0].kind != AgesEntryAction::kPlayMovie || result.actions[1].kind != AgesEntryAction::kTurnKey)
+			return false;
+		const auto opening = resolveDiscFile(data, section, listDiscSections(data), result.actions[0].media, true);
+		if (opening.empty() || !playSceneMovie(data, opening) ||
+		    !showTurnKey(data, section, flags, result.actions[1].first, verifyOnly) ||
+		    !script.resumeCall(detail, command, flags, scenes, result, &child))
+			return false;
+		if (child.kind == AgesCall::kDetail) {
+			const auto *tooth = script.findDetail(child.target);
+			if (!tooth)
+				return false;
+			int paletteSteps = -1;
+			for (const auto &action : result.actions) {
+				if (action.kind == AgesEntryAction::kBlackPalette)
+					paletteSteps = action.first;
+				else if (action.kind != AgesEntryAction::kClearScreen)
+					return false;
+			}
+			if (paletteSteps >= 0)
+				fadePaletteToBlack(paletteSteps);
+			_system->fillScreen(0);
+			AgesFlags previousFlags = Common::move(_flags);
+			AgesSceneFlags previousScenes = Common::move(_sceneFlags);
+			_flags = Common::move(flags);
+			_sceneFlags = Common::move(scenes);
+			const Common::Point verify(0, 0);
+			const bool opened = showScriptDetail(data, section, script, *tooth, verifyOnly ? &verify : nullptr, depth + 1);
+			flags = Common::move(_flags);
+			scenes = Common::move(_sceneFlags);
+			_flags = Common::move(previousFlags);
+			_sceneFlags = Common::move(previousScenes);
+			if (!opened || !script.resumeCall(detail, child, flags, scenes, result))
+				return false;
+		}
+		if (result.actions.empty() || result.actions.back().kind != AgesEntryAction::kCloseDetail)
+			return false;
+		_flags = Common::move(flags);
+		_sceneFlags = Common::move(scenes);
+		return true;
+	};
+	ScriptMouse mouse(data);
+	if (!mouse.showDefault())
+		return false;
+	show();
+	if (verifyOnly)
+		return use(119);
+	while (!shouldQuit()) {
+		updateSceneMusic();
+		Common::Event event;
+		while (_eventMan->pollEvent(event)) {
+			if (event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE)
+				return true;
+			if (event.type == Common::EVENT_LBUTTONUP) {
+				for (const auto &exit : detail.events) {
+					if (script.getHotspotBounds(exit, true).contains(event.mouse.x - origin.x, event.mouse.y - origin.y))
+						return true;
+				}
+			}
+			if (event.type == Common::EVENT_KEYDOWN && !event.kbdRepeat && event.kbd.keycode == Common::KEYCODE_i) {
+				const uint16 item = chooseInventoryItem(data, _flags);
+				if (item && use(item))
+					return true;
+				if (item && !shouldQuit()) {
+					GUI::MessageDialog notice("L'oggetto non si può usare qui.");
+					notice.runModal();
+				}
+				show();
+			}
+		}
+		_system->delayMillis(10);
+	}
+	return false;
+}
+
+bool BlackDahliaEngine::verifyDresserLock(Common::FSDirectory &data, bool takeKey) {
+	const auto section = readDiscSection(data, 3);
+	AgesScript script;
+	if (section.empty() || !loadAgesScript(data, Common::Path("BDAHLIA/SCRIPT/C16A.AEX"), script))
+		return false;
+	const auto *lock = script.findDetail(0x0d58);
+	if (takeKey) {
+		const AgesPanorama bedroom{Common::Path("BDAHLIA/SCRIPT/C16A.AEX"), section.appendComponent("C16S2.PCX"), 0x0b90};
+		const auto *view = findView(script, &bedroom, bedroom.media);
+		ViewInteractionState state;
+		const uint floorboard = 2;
+		state.enabled[floorboard] = true;
+		if (!view || !runViewCalls(data, section, script, *view, floorboard, state, {}, true) ||
+		    !_flags.getValOrDefault(118) || _flags.getValOrDefault(119) ||
+		    !inspectInventoryDocument(data, 118, true) || !_flags.getValOrDefault(119)) {
+			warning("Black Dahlia: could not recover the strongbox and retrieve its key");
+			return false;
+		}
+	} else {
+		_flags[119] = true;
+	}
+	if (!lock || !showDresserLock(data, section, script, *lock, true, 0) || !_flags.getValOrDefault(224) ||
+	    !_flags.getValOrDefault(112) || !inventorySignal(data, 119, lock->name, _flags).empty()) {
+		warning("Black Dahlia: could not open the dresser and recover the wolf tooth");
+		return false;
+	}
+	debug(1, "Black Dahlia: verified P15’s invalid turn, solution and original wolf tooth collection");
 	return true;
 }
 
@@ -6302,6 +6596,9 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 31) {
 		if (!verifySchoolDialogue(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il dialogo di C12A.");
+	} else if (bootMode == 33 || bootMode == 34) {
+		if (!verifyDresserLock(data, bootMode == 34))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare la serratura di C16A.");
 	} else {
 		if (!bootMode && ConfMan.hasKey("save_slot")) {
 			AgesPanorama saved;

@@ -583,8 +583,9 @@ bool AgesScript::resumeCall(const AgesBlock &block, const AgesCall &suspended, A
 	const bool prompt = suspended.kind == AgesCall::kTextPrompt;
 	if (prompt != (reply != nullptr))
 		return false;
-	const byte opcode = prompt ? kTextPrompt : suspended.kind == AgesCall::kMenu ? kCallMenu : kCallDetail;
-	const uint size = prompt ? 8 : suspended.kind == AgesCall::kMenu ? 5 : 6;
+	const bool command = suspended.kind == AgesCall::kCommand;
+	const byte opcode = command ? 0x1a : prompt ? kTextPrompt : suspended.kind == AgesCall::kMenu ? kCallMenu : kCallDetail;
+	const uint size = command ? 11 : prompt ? 8 : suspended.kind == AgesCall::kMenu ? 5 : 6;
 	if (!instruction || instruction->opcode != opcode || uint(instruction->end - instruction->offset) != size ||
 	    READ_LE_UINT16(_bytes.data() + instruction->offset + 3) != suspended.target)
 		return false;
@@ -883,11 +884,17 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 				return false;
 			if (command == 100 && !argument)
 				pending.actions.push_back({AgesEntryAction::kOpenWorldMap, {}});
+			else if (command == 101 && !argument)
+				pending.actions.push_back({AgesEntryAction::kRefreshInventory, {}});
 			else if ((command == 4 || command == 90) && !argument)
 				pending.actions.push_back({AgesEntryAction::kDialTelephone, {}, command});
 			else if (command == 9 && (argument == 2 || argument == 3))
 				pending.actions.push_back({AgesEntryAction::kAimTimedMovie, {}, argument});
-			else if (command == 110 && argument > 0)
+			else if (command == 15 && argument > 0 && argument <= 0x7fff) {
+				pending.actions.push_back({AgesEntryAction::kTurnKey, {}, argument});
+				if (call)
+					suspend = {AgesCall::kCommand, pc->offset, init.offset, command, choiceEnd};
+			} else if (command == 110 && argument > 0)
 				pending.actions.push_back({AgesEntryAction::kUnloadCursor, {}, argument});
 			else if (command == 108 && !argument)
 				pending.actions.push_back({AgesEntryAction::kEmergencySave, {}});

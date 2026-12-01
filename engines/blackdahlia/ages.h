@@ -61,7 +61,7 @@ struct AgesEntryAction {
 	            kOpenDetail, kCloseDetail, kRestoreDetail, kSetEventCursor, kWait, kPlaySpeech, kOpenWorldMap,
 	            kRestorePalette, kAppendNotebook, kSetCurrentActive, kPlayLoop, kSetLoopVolume, kShowTaskList,
 	            kDialTelephone, kStopSample, kPlayOverlayMovie, kEmergencySave, kLightTable, kReturnToCaller, kCancelEvent, kPromptText,
-	            kOpenSatchel, kLoadCursor, kUnloadCursor, kSetCursor, kSetExitSave, kAimTimedMovie, kFillRectangle, kSetToolbar };
+	            kOpenSatchel, kLoadCursor, kUnloadCursor, kSetCursor, kSetExitSave, kAimTimedMovie, kFillRectangle, kSetToolbar, kTurnKey, kRefreshInventory };
 	Kind kind;
 	Common::String media;
 	uint16 first = 0;
@@ -82,7 +82,7 @@ struct AgesMenuChoice {
 };
 
 struct AgesCall {
-	enum Kind { kNone, kMenu, kDetail, kTextPrompt };
+	enum Kind { kNone, kMenu, kDetail, kTextPrompt, kCommand };
 	Kind kind = kNone;
 	uint16 instruction = 0;
 	uint16 event = 0;

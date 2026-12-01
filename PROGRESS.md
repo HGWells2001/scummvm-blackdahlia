@@ -315,3 +315,8 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - C12A/N0 mostra il filmato di sfondo e apre i menu AGES dall'area interattiva originale. Dopo la risposta, l'evento riproduce PM212B e C12W1 e apre N1 all'inquadratura dello script. N1 attiva i dettagli compatibili e la mappa numero 3.
 - Build Windows Release x64, rilevamento e modi 31, 7 e 28 passati. Il modo 31 esegue CD2A e segue la risposta PM212IA1 fino al panorama. Log in `%TEMP%/blackdahlia-tests-e6d40b77c2b04f019fb846298188b810`.
 - Riprendere dagli eventi C13A e C16A. Il ramo C13A a `0x1cc1` richiede CIN2D1B e BS213IB e assegna il flag 33 per C15A. CIN2D1B viene mostrato dal dettaglio delle ceneri di C16A a `0x1243`.
+
+## Checkpoint di ripresa dopo la chiave e la serratura di C16A
+
+- La prova 34 parte da C16A/N2 e verifica il pavimento, il prelievo della cassetta, l'apertura di INV18 e l'estrazione della chiave prima della serratura P15 e del dente. Il modo 33 parte con la chiave. Build Windows Release x64, rilevamento e modi 34, 33, 24, 17 e 7 passati. Log in `%TEMP%/blackdahlia-tests-3fe41c789a3a4daaaa619955e0e6d1ea`.
+- Riprendere dal percorso di ingresso C13A → C16A, dalla scena delle ceneri e dal ritorno a C13A per sbloccare C15A. Il collaudo dei dettagli di C16A parte dal panorama della camera. Rimangono da verificare la visita intera, la seconda chiave e il percorso fino al finale.

@@ -192,3 +192,7 @@ L'INIT di start a `0x13ca` imposta la musica, riproduce CIN106A e W106A, imposta
 ### Ripetizione dei panorami Smacker
 
 Nel gruppo di risorse SMK panoramiche da almeno 1600 pixel di larghezza, 86 file su 88 nell'installazione analizzata impostano il bit 0 all'offset `0x14`. Il decodificatore Smacker di ScummVM include nella durata il fotogramma di raccordo. Il renderer del panorama riavvolge il decodificatore dopo quel fotogramma e preserva l'inquadratura. Il modo 28 verifica due cicli di C06S2A. Rimane il confronto con l'esecuzione originale, incluse le risorse che hanno il bit a zero.
+
+### Cassetta e serratura P15
+
+C16A assegna 118 a `0x110e`. La vista INV18 di INVENTOR.AEX a `0x1af8` presenta la cassetta e assegna 119 a `0x1bd0`. La voce 279 di GAMETEXT.TF contiene `~!112~dresser_lock`. Il segnale della serratura a `0x0d89` invoca il comando 15 con 224 e riprende la condizione successiva dopo il puzzle. Il PE passa da `0x407806` a `0x4205ec`. Le immagini e i tre suoni sono in P15. Le transizioni sono a `0x497aa0` e la sequenza verificata a `0x420945` usa il confronto con la tabella a `0x497a7c`. Con 224 impostato, il dettaglio a `0x0e0e` consente di prendere il dente e assegna 112 a `0x0eac`. La verifica visiva con l'eseguibile originale e il percorso della seconda chiave restano aperti.

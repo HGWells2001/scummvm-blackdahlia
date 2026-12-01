@@ -19,3 +19,5 @@
 - Il modo 29 verifica la sconfitta a tempo in N3B, un colpo valido nella maschera P9 di N2B e l'ingresso in C12A attraverso CD2A. Usa un timeout di almeno 320 secondi.
 - Il modo 30 verifica le varianti 3 e 4 di WMAP con le risorse WMAP2. Abbinalo ai modi 13 e 19 dopo cambiamenti alla mappa. Usa almeno 360 secondi per includere i filmati del modo 13.
 - Il modo 31 verifica l'ingresso di CD2A, il dialogo di C12A/N0 e il primo panorama di C12A. Usa un timeout di almeno 500 secondi.
+
+- I modi 33 e 34 verificano P15 e la raccolta del dente. Il modo 34 recupera prima la cassetta e la chiave attraverso l'inventario. Usa almeno 160 secondi.

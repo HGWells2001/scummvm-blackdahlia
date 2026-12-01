@@ -21,3 +21,5 @@
 - [ ] Implementare e verificare vittoria, sconfitta e game over, inclusa la possibilità di riprendere.
 - [ ] Verificare il rilevamento e l'avvio sui layout originali disponibili senza preparazione manuale, incluse varianti e immagini disco ove presenti.
 - [ ] Ripetere un collaudo completo dall'apertura ai titoli di coda e documentare la copertura dei rami, delle soluzioni degli enigmi e dei salvataggi. Correggere ogni bug bloccante emerso.
+
+- [ ] Verificare la seconda chiave della cassetta, il posizionamento originale dei controlli di P15, la ripresa dopo un tentativo interrotto e il percorso continuo fino all'uso del dente. Sono collaudati la chiave della cassettiera e il recupero del dente.
