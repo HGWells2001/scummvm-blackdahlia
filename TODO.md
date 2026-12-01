@@ -26,7 +26,7 @@
 
 - [ ] Collaudare da C12A a C15A tramite la mappa. Il modo 32 verifica le ceneri, il taccuino e lo sblocco di C15A. Completare la dissolvenza MUSIC=FADE e gli eventi DW215.
 
-- [ ] Ottenere durante il gioco tutti i prerequisiti di CD2B. Il modo 35 verifica il rientro di C15A con i tre dialoghi e i flag necessari predisposti e l'arrivo in C15B. Completare la cassaforte e lo studio di C15B.
+- [ ] Ottenere durante il gioco tutti i prerequisiti di CD2B. Il modo 35 verifica il rientro di C15A con i tre dialoghi e i flag necessari predisposti e l'arrivo in C15B. Il modo 40 verifica la cassaforte, il fascicolo e il passaggio a C12B. Restano gli altri dettagli dello studio, il confronto visivo e il percorso continuo.
 
 - [ ] Verificare insieme il percorso telefonico C17A, il carretto di C18A, il vaso e l'armadio di C19A. I modi 36–39 collaudano le singole sequenze, inclusi il numero errato e il trasferimento C17A → C18A.
 

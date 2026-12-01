@@ -33,3 +33,5 @@
 - Il modo 39 verifica entrambe le chiavi nella cassetta, l'apertura dell'armadio di C19A e i lati dell'invito. Abbinalo al modo 34 dopo modifiche alla cassetta.
 
 - Il modo 36 verifica il fiammifero, la telefonata di C17A e l'arrivo a C18A. Usa almeno 500 secondi e abbinalo ai modi 18 e 23 dopo modifiche al telefono.
+
+- Il modo 40 verifica la cassaforte P11, il fascicolo, il lasciapassare e il passaggio a C12B. Usa almeno 125 secondi. Dopo modifiche al runtime dei documenti esegui anche i modi 34 e 39.

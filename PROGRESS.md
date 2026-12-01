@@ -356,3 +356,9 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - Nell'edizione locale HC217A.SSK ha un primo blocco di lunghezza non allineata. La correzione in memoria ha consentito di riprodurre tutti i 666 fotogrammi. Il modo 36 predispone il solo possesso del fiammifero e verifica la sequenza fino a C18A.
 - Build Windows Release x64, rilevamento e modi 36, 39, 7, 18 e 23 passati. Log in `%TEMP%/blackdahlia-tests-72a56a062bad4577b6426f9a7d685b83`.
 - Riprendere dai dialoghi di ritorno in C13A e C15A, dalla cassaforte di C15B e dalla verifica della catena continua da C10B.
+
+## Checkpoint dopo la cassaforte di C15B
+
+- La cassaforte P11 usa il quadrante a 60 posizioni, la maschera della maniglia e i suoni originali. Il modo 40 verifica che una rotazione incompleta lasci chiusa la cassaforte, poi la apre e ispeziona il lasciapassare e tutte le sei pagine del fascicolo. L'evento AGES assegna i flag 222, 42 e 120, scrive nel taccuino e porta a C12B/N1.
+- Build Windows Release x64, rilevamento, modi 40, 7, 34, 39 e 20 e avvio da salvataggio passati. Log in `%TEMP%/blackdahlia-tests-743467eb0683472eaae5b3fcd0fbfc80`.
+- Riprendere da C12B e dai dialoghi C21B e C26B. Collaudare anche la resa visiva eseguibile della cassaforte e lo studio C15B in una partita continua.

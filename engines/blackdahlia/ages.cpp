@@ -782,8 +782,8 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 					return false;
 				if (media.hasSuffixIgnoreCase(".pcx"))
 					pending.actions.push_back({AgesEntryAction::kRestoreDetail, Common::move(media)});
-				else if (media.hasSuffixIgnoreCase(".smk"))
-					pending.actions.push_back({AgesEntryAction::kPlayMovie, Common::move(media)});
+				else if (media.hasSuffixIgnoreCase(".smk") || media.hasSuffixIgnoreCase(".tsh") || media.hasSuffixIgnoreCase(".ssk"))
+					pending.actions.push_back({AgesEntryAction::kPlayMovie, Common::move(media), 0, 0, {}, true});
 				else
 					return false;
 			} else if (media.hasSuffixIgnoreCase(".wav") && !x && !y)
@@ -895,8 +895,9 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 				pending.actions.push_back({AgesEntryAction::kDialTelephone, {}, command});
 			else if (command == 9 && (argument == 2 || argument == 3))
 				pending.actions.push_back({AgesEntryAction::kAimTimedMovie, {}, argument});
-			else if (command == 15 && argument > 0 && argument <= 0x7fff) {
-				pending.actions.push_back({AgesEntryAction::kTurnKey, {}, argument});
+			else if ((command == 11 || command == 15) && argument > 0 && argument <= 0x7fff) {
+				const auto kind = command == 11 ? AgesEntryAction::kSafeDial : AgesEntryAction::kTurnKey;
+				pending.actions.push_back({kind, {}, argument});
 				if (call)
 					suspend = {AgesCall::kCommand, pc->offset, init.offset, command, choiceEnd};
 			} else if (command == 110 && argument > 0)
