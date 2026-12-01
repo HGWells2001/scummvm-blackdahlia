@@ -63,6 +63,7 @@ public:
 	~ScriptMouse();
 	bool select(uint id);
 	bool showDefault();
+	bool loadCustom(uint id, Common::SeekableReadStream &file);
 	void advance(uint32 now);
 	uint resource() const { return _resource; }
 	uint frame() const { return _frame; }
@@ -71,8 +72,9 @@ private:
 	bool showResource(uint resource);
 	void present();
 	Common::FSDirectory &_data;
-	PanoramaMouse::CursorImage _images[24];
-	uint _resource = 24;
+	PanoramaMouse::CursorImage _images[25];
+	uint _resource = 0xffff;
+	uint _customId = 0xffff;
 	bool _pushed = false;
 	bool _wasVisible;
 	uint _frame = 0;

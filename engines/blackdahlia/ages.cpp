@@ -16,6 +16,7 @@ namespace {
 constexpr uint32 kHeaderSize = 0x79;
 constexpr uint32 kMaxScriptSize = 4 * 1024 * 1024;
 constexpr byte kDetailBlock = 0;
+constexpr byte kMovieViewBlock = 1;
 constexpr byte kNamedBlock = 2;
 constexpr byte kViewBlock = 3;
 constexpr byte kFixedViewBlock = 4;
@@ -215,7 +216,7 @@ bool readBlocks(const Common::Array<byte> &bytes, const StringTable &symbols, co
 		AgesBlock block = {kind, Common::String(), Common::String(), static_cast<uint16>(offset), 0, 0, {}};
 		if (!readString(bytes.data() + symbols.offset, symbols.textSize, symbol - symbols.offset, block.name))
 			return false;
-		if (kind == kViewBlock || kind == kFixedViewBlock || kind == kExternalBlock || kind == kDetailBlock) {
+		if (kind == kViewBlock || kind == kMovieViewBlock || kind == kFixedViewBlock || kind == kExternalBlock || kind == kDetailBlock) {
 			const uint16 resource = READ_LE_UINT16(record + 5);
 			if (resource < resources.offset ||
 			    !readString(bytes.data() + resources.offset, resources.textSize, resource - resources.offset, block.media))
@@ -679,6 +680,12 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 				if (!readLiteral(first, media) || media.empty())
 					return false;
 				pending.actions.push_back({AgesEntryAction::kSetMusic, Common::move(media)});
+			} else if (name.equalsIgnoreCase("toolbar") && record[5] == 1) {
+				pending.actions.push_back({AgesEntryAction::kSetToolbar, {}, first});
+			} else if (name.equalsIgnoreCase("cursor") && record[5] == 1) {
+				pending.actions.push_back({AgesEntryAction::kSetCursor, {}, first});
+			} else if (name.equalsIgnoreCase("EXIT_SAVE") && record[5] == 1 && first <= 1) {
+				pending.actions.push_back({AgesEntryAction::kSetExitSave, {}, first});
 			} else if (name.equalsIgnoreCase("subtitle") && record[5] == 1) {
 				pending.actions.push_back({AgesEntryAction::kSetSubtitle, {}, first});
 			} else if (name.equalsIgnoreCase("notebook") && record[5] == 1 && first != 0) {
@@ -765,7 +772,7 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 			const uint16 y = READ_LE_UINT16(record + 12);
 			const uint16 x = READ_LE_UINT16(record + 14);
 			if (record[9]) {
-				if ((block.kind != kDetailBlock && block.kind != kNamedBlock) || x || y)
+				if ((block.kind != kDetailBlock && block.kind != kNamedBlock && block.kind != kMovieViewBlock && block.kind != kViewBlock) || x || y)
 					return false;
 				if (media.hasSuffixIgnoreCase(".pcx"))
 					pending.actions.push_back({AgesEntryAction::kRestoreDetail, Common::move(media)});
@@ -779,7 +786,7 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 				pending.actions.push_back({AgesEntryAction::kDrawOverlay, Common::move(media), x, y});
 			else if (!x && !y)
 				pending.actions.push_back({AgesEntryAction::kPlayMovie, Common::move(media)});
-			else if (record[11] && (media.hasSuffixIgnoreCase(".smk") || media.hasSuffixIgnoreCase(".ssk")))
+			else if ((record[11] || (block.kind == kMovieViewBlock || block.kind == kDetailBlock)) && (media.hasSuffixIgnoreCase(".smk") || media.hasSuffixIgnoreCase(".ssk") || media.hasSuffixIgnoreCase(".tsh")))
 				pending.actions.push_back({AgesEntryAction::kPlayOverlayMovie, Common::move(media), x, y});
 			else
 				return false;
@@ -878,6 +885,10 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 				pending.actions.push_back({AgesEntryAction::kOpenWorldMap, {}});
 			else if ((command == 4 || command == 90) && !argument)
 				pending.actions.push_back({AgesEntryAction::kDialTelephone, {}, command});
+			else if (command == 9 && (argument == 2 || argument == 3))
+				pending.actions.push_back({AgesEntryAction::kAimTimedMovie, {}, argument});
+			else if (command == 110 && argument > 0)
+				pending.actions.push_back({AgesEntryAction::kUnloadCursor, {}, argument});
 			else if (command == 108 && !argument)
 				pending.actions.push_back({AgesEntryAction::kEmergencySave, {}});
 			else if (command == 8 && argument <= 1)
@@ -893,10 +904,19 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 			break;
 		}
 		case 0x2d: {
-			const byte empty[12] = {};
-			if (size != 15 || memcmp(record + 3, empty, sizeof(empty)) != 0)
+			if (size != 15 || READ_LE_UINT16(record + 13))
 				return false;
-			pending.actions.push_back({AgesEntryAction::kClearScreen, {}});
+			const uint16 color = READ_LE_UINT16(record + 3);
+			const int y = READ_LE_INT16(record + 5);
+			const int x = READ_LE_INT16(record + 7);
+			const int h = READ_LE_INT16(record + 9);
+			const int w = READ_LE_INT16(record + 11);
+			if (color > 255 || x + w > 0x7fff || y + h > 0x7fff)
+				return false;
+			if (w <= 0 || h <= 0)
+				pending.actions.push_back({AgesEntryAction::kClearScreen, {}, color});
+			else
+				pending.actions.push_back({AgesEntryAction::kFillRectangle, {}, color, 0, Common::Rect(x, y, x + w, y + h)});
 			break;
 		}
 		case 0x24: {
@@ -912,7 +932,7 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 				return false;
 			const uint16 target = READ_LE_UINT16(record + 3);
 			const auto *view = Common::find_if(blocks.begin(), blocks.end(), [target](const AgesBlock &candidate) {
-				return candidate.offset == target && (candidate.kind == kViewBlock || candidate.kind == kFixedViewBlock || candidate.kind == kDetailBlock);
+				return candidate.offset == target && candidate.kind != kExternalBlock;
 			});
 			if (view == blocks.end())
 				return false;

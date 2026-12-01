@@ -61,11 +61,12 @@ struct AgesEntryAction {
 	            kOpenDetail, kCloseDetail, kRestoreDetail, kSetEventCursor, kWait, kPlaySpeech, kOpenWorldMap,
 	            kRestorePalette, kAppendNotebook, kSetCurrentActive, kPlayLoop, kSetLoopVolume, kShowTaskList,
 	            kDialTelephone, kStopSample, kPlayOverlayMovie, kEmergencySave, kLightTable, kReturnToCaller, kCancelEvent, kPromptText,
-	            kOpenSatchel, kLoadCursor };
+	            kOpenSatchel, kLoadCursor, kUnloadCursor, kSetCursor, kSetExitSave, kAimTimedMovie, kFillRectangle, kSetToolbar };
 	Kind kind;
 	Common::String media;
 	uint16 first = 0;
 	uint16 second = 0;
+	Common::Rect bounds = {};
 };
 
 struct AgesEntryResult {

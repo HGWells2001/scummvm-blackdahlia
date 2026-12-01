@@ -165,11 +165,20 @@ ScriptMouse::~ScriptMouse() {
 
 bool ScriptMouse::select(uint id) {
 	// Native cursor slots 0 and 9 exchange the numbered bitmap names.
+	if (id == _customId && !_images[24].pixels.empty())
+		return showResource(24);
 	return id <= 22 && showResource(id == 0 ? 9 : id == 9 ? 0 : id);
 }
 
 bool ScriptMouse::showDefault() {
 	return showResource(23);
+}
+
+bool ScriptMouse::loadCustom(uint id, Common::SeekableReadStream &file) {
+	if (id < 24 || !_images[24].load(file))
+		return false;
+	_customId = id;
+	return true;
 }
 
 bool ScriptMouse::showResource(uint resource) {

@@ -297,3 +297,9 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - L'inventario usa la destinazione C07N2 della voce 266. Prima dell'identificazione Louie riproduce LF107PA e lascia riprovare. Dopo PM103ID il ramo riproduce LF107IB, CIN110A e C10W4 e arriva a C10B/N1 nel disco P1B.
 - Build Windows Release x64, rilevamento e modi 27, 7, 20 e 28 passati. Il modo 27 predispone la foto e abilita PM103ID dopo il rifiuto. Log in `%TEMP%/blackdahlia-tests-605dcfe689c244a6940bffc0dd404159`.
 - Riprendere da C10B/N1 a `0x0a0e`. Il comando 109 registra il cursore 24. Le camminate portano a N2 o N3, poi a N2B o N3B. Il comando 9 usa C10S2AM o C10S3AM da P9. Dopo il segnale di vittoria, CD2A trasferisce a C12A.
+
+## Checkpoint di ripresa dopo l'incontro di C10B
+
+- C10B abilita i gestori interattivi in N1 e presenta le stanze N2 e N3, il mirino originale e il contatore azionato dagli script. Le sequenze a tempo sincronizzano le maschere del pacchetto P9 con il fotogramma mostrato. Il ramo di sconfitta torna al menu dopo il filmato. Il ramo di vittoria passa a CD2A e riproduce CIN2D1A e PM212A fino a C12A/N0.
+- Build Windows Release x64, rilevamento, modi 7, 29 e 20 e caricamento da launcher passati. Il modo 29 parte dalle due sequenze a tempo e verifica la sconfitta di N3B e la vittoria di N2B. Log in `%TEMP%/blackdahlia-tests-d33645a8a4ee4132a06902a96f0b77dd`. Vanno collaudati i percorsi a partire dai clic originali di N1, l'esaurimento dei colpi e la resa visiva con il runtime originale.
+- Riprendere da C12A/N0 a `0x1daa`. Il punto interattivo a `0x1f29` apre il menu 0 e i sottomenu 1 e 2. Quando il menu 0 si svuota, il gestore riproduce PM212B e C12W1 e trasferisce a N1. L'azione `toolbar` viene decodificata. L'interfaccia originale richiede ancora implementazione.

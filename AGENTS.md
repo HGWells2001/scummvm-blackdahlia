@@ -16,3 +16,4 @@
 - Il modo 27 verifica il rifiuto di Louie, la possibilità di riprovare con la fotografia e il trasferimento a C10B con i filmati originali. Usa un timeout di almeno 340 secondi.
 - Dopo modifiche ai panorami esegui i modi 8, 9, 10 e 20 per la proiezione, l'inquadratura iniziale, le aree interattive e il ripristino della camera. Per il modo 9 usa 600 secondi per includere tutti i filmati dell'apertura.
 - Il modo 28 verifica due cicli dello stesso panorama animato. Eseguilo dopo modifiche alla riproduzione Smacker dei panorami.
+- Il modo 29 verifica la sconfitta a tempo in N3B, un colpo valido nella maschera P9 di N2B e l'ingresso in C12A attraverso CD2A. Usa un timeout di almeno 320 secondi.

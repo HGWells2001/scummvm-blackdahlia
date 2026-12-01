@@ -1,7 +1,8 @@
 # Sviluppo rimanente
 
 - [ ] Completare il runtime AGES per gli altri contesti di chiamata, gli eventi e i comandi ancora privi di semantica. Sono verificati l'apertura, gli ingressi della prima mappa, il trasferimento C02A → CD1B → C09B in presenza dei prerequisiti, la biblioteca, il telefono di C06B, il santino di C07B, il recupero della foto dalla valigia P7 e il ritorno da Louie. Proseguire dall'identificazione in C03B e dall'uso della foto per entrare in C10B.
-- [ ] Completare l'incontro C10B e l'arrivo a CD2A. L'uso della foto con Louie e l'ingresso in C10B/N1 sono verificati. Rimane il percorso continuo da C03B senza predisporre PM103ID.
+- [ ] Collaudare da N1 tutti i percorsi dell'incontro C10B, incluso l'esaurimento dei colpi, e confrontarne la presentazione con l'originale. Sono verificati l'ingresso da Louie, la sconfitta a tempo in N3B e la vittoria di N2B con arrivo a C12A/N0. Rimane il percorso continuo da C03B senza predisporre PM103ID.
+- [ ] Completare il dialogo di C12A/N0, i dettagli di N1, la terza mappa e i rami della seconda parte della storia.
 - [ ] Completare la presentazione dell'apertura. Applicare i sottotitoli e confrontare palette, audio e orientamento con l'originale. La proiezione ordinaria applica l'inquadratura verticale di `NEXTNODE`. Completare l'ispezione dei dettagli e gli eventi al ritorno in `C01A/N1`.
 - [ ] Ricostruire le condizioni e la progressione di tutti i capitoli, inclusi i percorsi alternativi, i blocchi e il finale.
 - [ ] Confrontare visivamente orientamento, proiezione ordinaria, camera, input, puntatori, aree interattive e transizioni con l'originale. I panorami Smacker con fotogramma di raccordo ripetono il ciclo. Verificare anche la resa delle due risorse osservate senza fotogramma di raccordo e implementare le varianti di proiezione e movimento ancora mancanti. Includere il ritaglio della vista fissa C06S6 e la posizione del telefono.
