@@ -219,6 +219,7 @@ private:
 	                        const AgesBlock &view, AgesPanorama &next,
 	                        const Common::Array<Common::Array<uint16>> &testChoices = {});
 	bool verifyC13Dialogue(Common::FSDirectory &data);
+	bool verifyC15Transfer(Common::FSDirectory &data);
 	bool visitEncounter(Common::FSDirectory &data, const AgesPanorama &current, const AgesScript &script,
 	                    const AgesBlock &view, AgesPanorama &next, int testShot = 0);
 	bool moveEncounter(Common::FSDirectory &data, const AgesPanorama &current, const AgesScript &script,
@@ -3359,7 +3360,8 @@ bool BlackDahliaEngine::supportsViewHotspot(const AgesScript &script, const Ages
 	    actions[actions.size() - 2].kind == Action::kRestorePalette && actions.back().kind == Action::kRefreshView)
 		return actions.size() == 3 || (actions[0].kind == Action::kBlackPalette &&
 		                              actions[1].kind == Action::kClearScreen && actions[2].kind == Action::kPlayMovie);
-	return actions.size() == 2 && actions[0].kind == Action::kSetSubtitle && actions[1].kind == Action::kPlayMovie;
+	return (actions.size() == 1 && actions[0].kind == Action::kPlayMovie) ||
+	       (actions.size() == 2 && actions[0].kind == Action::kSetSubtitle && actions[1].kind == Action::kPlayMovie);
 }
 
 bool BlackDahliaEngine::applyViewEvent(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
@@ -5517,6 +5519,56 @@ bool BlackDahliaEngine::verifyC13Dialogue(Common::FSDirectory &data) {
 	return true;
 }
 
+bool BlackDahliaEngine::verifyC15Transfer(Common::FSDirectory &data) {
+	const auto section = readDiscSection(data, 3);
+	const Common::Point photo(280, 360);
+	Common::String selected;
+	_flags[33] = true;
+	if (section.empty() || !showWorldMap(data, "c13a", selected, &photo) || !selected.equalsIgnoreCase("c15a.aex"))
+		return false;
+	const auto enter = [&](AgesPanorama &destination) {
+		Common::Array<Audio::SoundHandle> samples;
+		const bool ok = runScriptChain(data, selected, {}, "c13a", section, _flags, _sceneFlags, destination, samples);
+		for (auto &sample : samples)
+			_mixer->stopHandle(sample);
+		return ok;
+	};
+	AgesPanorama first;
+	AgesScript script;
+	if (!enter(first) || first.blockOffset != 0x1618 || !_sceneFlags.getValOrDefault("dw215a") ||
+	    !loadAgesScript(data, first.script, script))
+		return false;
+	const auto *view = findView(script, &first, first.media);
+	ViewInteractionState state;
+	bool display = true;
+	const uint interview = 1;
+	if (!view || !enterOfficeView(data, section, script, *view, state, display) || !supportsViewHotspot(script, *view, interview))
+		return false;
+	state.enabled[interview] = true;
+	if (!runViewCalls(data, section, script, *view, interview, state, {0x1633}) ||
+	    !_sceneFlags.getValOrDefault("dw215ia") || !supportsViewHotspot(script, *view, interview) ||
+	    !applyViewEvent(data, section, script, *view, interview, state) || !_sceneFlags.getValOrDefault("dw215pc"))
+		return false;
+
+	// Later investigations supply these prerequisites. Keep the last flag
+	// absent first so that the original entry must stay in C15A.
+	_sceneFlags["dw215ib"] = _sceneFlags["dw215ic"] = _sceneFlags["dw215id"] = true;
+	_flags[111] = _flags[38] = true;
+	AgesFlags flags = _flags;
+	AgesSceneFlags scenes = _sceneFlags;
+	AgesEntryResult locked;
+	if (!script.executeEntry({}, "c13a", flags, scenes, locked) || !locked.view || !locked.script.empty())
+		return false;
+	_flags[109] = true;
+	AgesPanorama next;
+	if (!enter(next) || !next.script.baseName().equalsIgnoreCase("c15b.aex") || next.blockOffset != 0x0d90 ||
+	    !_flags.getValOrDefault(3) || !_flags.getValOrDefault(40) || _flags.getValOrDefault(33) ||
+	    !previewScene(data, 19, &next))
+		return false;
+	debug(1, "Black Dahlia: verified C15A's first interview, exhausted reply and CD2B transfer");
+	return true;
+}
+
 bool BlackDahliaEngine::verifyLibrary(Common::FSDirectory &data) {
 	const Common::Path section = readDiscSection(data, 2);
 	const Common::Path scriptPath("BDAHLIA/SCRIPT/C09B.AEX");
@@ -6133,17 +6185,20 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	const bool ownOffice = scriptName.equalsIgnoreCase("C02A.AEX") || scriptName.equalsIgnoreCase("C02B.AEX");
 	const bool firstLocation = scriptName.equalsIgnoreCase("C01A.AEX") || scriptName.equalsIgnoreCase("C03A.AEX") ||
 	                           scriptName.equalsIgnoreCase("C03B.AEX") || scriptName.equalsIgnoreCase("C05A.AEX") ||
-	                           scriptName.equalsIgnoreCase("C13A.AEX");
+	                           scriptName.equalsIgnoreCase("C13A.AEX") || scriptName.equalsIgnoreCase("C15A.AEX");
 	const bool depot = scriptName.equalsIgnoreCase("C06A.AEX") || scriptName.equalsIgnoreCase("C06B.AEX");
 	const bool library = scriptName.equalsIgnoreCase("C09B.AEX");
 	const bool club = scriptName.equalsIgnoreCase("C07B.AEX");
 	const bool ernie = scriptName.equalsIgnoreCase("C08B.AEX");
 	const bool residence = scriptName.equalsIgnoreCase("C16A.AEX");
-	if (!singlePass && (ownOffice || firstLocation || depot || library || club || ernie || encounter || school || residence)) {
+	const bool office = scriptName.equalsIgnoreCase("C15B.AEX");
+	if (!singlePass && (ownOffice || firstLocation || depot || library || club || ernie || encounter || school || residence || office)) {
 		const auto *view = findView(sceneScript, panorama, media);
 		if (view && ((ownOffice && (view->name.equalsIgnoreCase("C02N1") || view->name.equalsIgnoreCase("N2"))) ||
 		             ((firstLocation || encounter || school) && view->name.equalsIgnoreCase("N1")) ||
 		             (residence && (view->name.equalsIgnoreCase("N1") || view->name.equalsIgnoreCase("N2"))) ||
+		             (office && (view->name.equalsIgnoreCase("N2") || view->name.equalsIgnoreCase("N3") ||
+		                         view->name.equalsIgnoreCase("N4"))) ||
 		             (club && (view->name.equalsIgnoreCase("N1") || view->name.equalsIgnoreCase("C07N2"))) ||
 		             (ernie && (view->name.equalsIgnoreCase("N1") || view->name.equalsIgnoreCase("N2") ||
 		                        view->name.equalsIgnoreCase("N3"))) ||
@@ -6699,6 +6754,9 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 32) {
 		if (!verifyC13Dialogue(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il dialogo di C13A.");
+	} else if (bootMode == 35) {
+		if (!verifyC15Transfer(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare il passaggio da C15A a CD2B.");
 	} else if (bootMode == 33 || bootMode == 34) {
 		if (!verifyDresserLock(data, bootMode == 34))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare la serratura di C16A.");

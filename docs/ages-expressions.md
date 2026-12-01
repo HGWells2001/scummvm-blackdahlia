@@ -200,3 +200,7 @@ C16A assegna 118 a `0x110e`. La vista INV18 di INVENTOR.AEX a `0x1af8` presenta 
 ### Ceneri di C16A e riapertura del dialogo di C13A
 
 Le assegnazioni CD passano da `0x419150` a `0x403fe9` e consultano DISKGEOG.DEF. Una chiave senza corrispondenza mantiene la sezione corrente. In C16A il filmato di camminata C16W12 usa le opzioni di presentazione del record `0x1b` a `0x0a23`. Il dettaglio delle ceneri usa `0x1c` a `0x1243` per CIN2D1B e annota la voce 322 dopo il dettaglio delle rune. La scelta a `0x1cc1` in C13A richiede CIN2D1B e BS213IB prima di impostare 33. Il modo 32 verifica questa catena. MUSIC=FADE imposta i valori letti a `0x412231` e `0x41224b`. La dissolvenza resta da implementare.
+
+### C15A e CD2B
+
+L'INIT di C15A controlla DW215ID, DW215IC, DW215IB e i flag 111, 38 e 109 prima del trasferimento a CD2B a `0x158d`. Il menu nel panorama apre il gestore a `0x171f`. Se il menu è vuoto, il ramo a `0x170c` riproduce DW215PC. CD2B imposta il flag 3, cambia le destinazioni della mappa da 31–38 a 39, 40, 41 e 45, quindi trasferisce a C15B a `0x054c`. Il modo 35 verifica il blocco se manca 109 e il trasferimento quando è attivo.

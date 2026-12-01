@@ -326,3 +326,8 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - Il modo 32 ha eseguito i primi dialoghi di C13A, la camminata C16A/N1 → N2, CIN2D1B dalle ceneri, l'annotazione e BS213IB1 al ritorno, sbloccando C15A. Log in `%TEMP%/blackdahlia-tests-dafb26b1fcbe453d83750a16e1d4e6f4`. La dissolvenza musicale delle ceneri è ancora da riprodurre.
 - Riprendere dall'ingresso di C15A sulla mappa 3. Analizzare DW215PC e lo sblocco seguente. Verificare anche la catena C12A → C13A → C16A → C13A → C15A attraverso la mappa, le due chiavi in INV18 e l'uso del dente. Il confronto visivo dei panorami con l'eseguibile originale e il collaudo fino al finale restano aperti.
 - La build integrata Windows Release x64 ha superato rilevamento, modi 7, 8, 10, 20, 28 e 34 e caricamento da launcher. Log in `%TEMP%/blackdahlia-tests-479f02eb415b41c6950268ef8ee69b02`.
+
+## Checkpoint dopo l'ingresso in C15A e il trasferimento a CD2B
+
+- C15A apre il dialogo dal panorama originale e riproduce DW215PC quando il menu è esaurito. C15B attiva le viste N2–N4. Il modo 35 seleziona C15A dalla terza mappa, riproduce il primo dialogo e il filmato di risposta, poi predispone i prerequisiti del ritorno. Verifica che il solo flag 109 mancante impedisca il trasferimento e che impostarlo porti a C15B/N2. Build Windows Release x64, rilevamento e modi 35, 7 e 30 passati. Log in `%TEMP%/blackdahlia-tests-e98e0a4886ca45eea405cfecab59af76`.
+- Riprendere da INV21, C17A e C19A per ottenere i prerequisiti senza predisporli. Collaudare integralmente le indagini dello studio C15B e la cassaforte.
