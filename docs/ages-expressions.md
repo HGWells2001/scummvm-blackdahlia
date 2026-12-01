@@ -204,3 +204,7 @@ Le assegnazioni CD passano da `0x419150` a `0x403fe9` e consultano DISKGEOG.DEF.
 ### C15A e CD2B
 
 L'INIT di C15A controlla DW215ID, DW215IC, DW215IB e i flag 111, 38 e 109 prima del trasferimento a CD2B a `0x158d`. Il menu nel panorama apre il gestore a `0x171f`. Se il menu è vuoto, il ramo a `0x170c` riproduce DW215PC. CD2B imposta il flag 3, cambia le destinazioni della mappa da 31–38 a 39, 40, 41 e 45, quindi trasferisce a C15B a `0x054c`. Il modo 35 verifica il blocco se manca 109 e il trasferimento quando è attivo.
+
+### C18A e il carretto
+
+Il dettaglio a `0x095a` usa il flag 108. Il clic a `0x09dc` riproduce JP218D, assegna 108 a `0x0a05` e disabilita il punto di raccolta. A `0x087d`, il ramo senza oggetto esegue JP218C. Il ramo con l'oggetto esegue JP218E, azzera 108 e trasferisce a `c19A`. Il modo 37 percorre i due rami. Nelle viste di dettaglio il motore dà precedenza al rettangolo più piccolo quando copre la stessa posizione di un'uscita più ampia.

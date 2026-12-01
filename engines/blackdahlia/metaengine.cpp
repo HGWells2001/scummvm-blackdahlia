@@ -220,6 +220,7 @@ private:
 	                        const Common::Array<Common::Array<uint16>> &testChoices = {});
 	bool verifyC13Dialogue(Common::FSDirectory &data);
 	bool verifyC15Transfer(Common::FSDirectory &data);
+	bool verifyC18Cart(Common::FSDirectory &data);
 	bool visitEncounter(Common::FSDirectory &data, const AgesPanorama &current, const AgesScript &script,
 	                    const AgesBlock &view, AgesPanorama &next, int testShot = 0);
 	bool moveEncounter(Common::FSDirectory &data, const AgesPanorama &current, const AgesScript &script,
@@ -2669,14 +2670,25 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 		_system->getPaletteManager()->grabPalette(pagePalette, 0, 256);
 		return true;
 	};
-	const auto updateCursor = [&](const Common::Point &position) {
+	const auto hotspotAt = [&](const Common::Point &position) {
+		int selected = -1;
+		int area = 0;
 		for (uint i = 0; i < document.events.size(); ++i) {
 			const uint index = orderedEvent(i);
-			if (enabled.getValOrDefault(index, true) &&
-			    script.getHotspotBounds(document.events[index], true).contains(position.x - origin.x, position.y - origin.y))
-				return mouse.select(cursors.getValOrDefault(index, 0xffff));
+			const auto bounds = script.getHotspotBounds(document.events[index], true);
+			if (!enabled.getValOrDefault(index, true) || !bounds.contains(position.x - origin.x, position.y - origin.y))
+				continue;
+			const int size = bounds.width() * bounds.height();
+			if (selected < 0 || size < area) {
+				selected = index;
+				area = size;
+			}
 		}
-		return mouse.showDefault();
+		return selected;
+	};
+	const auto updateCursor = [&](const Common::Point &position) {
+		const int index = hotspotAt(position);
+		return index < 0 ? mouse.showDefault() : mouse.select(cursors.getValOrDefault(index, 0xffff));
 	};
 	const auto apply = [&](const AgesEntryResult &result, bool &closed, AgesFlags &pending) {
 		Common::String filename;
@@ -2918,6 +2930,13 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 	} else if (verifyOnly && document.name.equalsIgnoreCase("ashes")) {
 		if (!execute(right) || !closed || !scenes.getValOrDefault("cin2d1b") || notes.size() != 1)
 			return false;
+	} else if (verifyOnly && document.name.equalsIgnoreCase("cart_closeup")) {
+		const auto bounds = script.getHotspotBounds(document.events[right], true);
+		const Common::Point statuette(origin.x + bounds.left + bounds.width() / 2,
+		                              origin.y + bounds.top + bounds.height() / 2);
+		if (hotspotAt(statuette) != int(right) || !execute(right) || !flags.getValOrDefault(108) ||
+		    enabled.getValOrDefault(right, true) || !execute(left) || !closed)
+			return false;
 	} else if (verifyOnly && document.name.equalsIgnoreCase("read_book1")) {
 		if (!flags.getValOrDefault(301))
 			return false;
@@ -2983,14 +3002,9 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 					closed = true;
 				if (event.type != Common::EVENT_LBUTTONUP)
 					continue;
-				for (uint i = 0; i < document.events.size(); ++i) {
-					const uint index = orderedEvent(i);
-					if (enabled.getValOrDefault(index, true) &&
-					    script.getHotspotBounds(document.events[index], true).contains(event.mouse.x - origin.x, event.mouse.y - origin.y)) {
-						execute(index);
-						break;
-					}
-				}
+				const int index = hotspotAt(event.mouse);
+				if (index >= 0)
+					execute(index);
 			}
 			_system->delayMillis(10);
 		}
@@ -3013,7 +3027,18 @@ static bool isPanoramaDocumentCall(const AgesScript &script, const AgesCall &cal
 	                  detail->name.equalsIgnoreCase("holy_card") || detail->name.equalsIgnoreCase("counter") ||
 	                  detail->name.equalsIgnoreCase("newspaper") || detail->name.equalsIgnoreCase("dresser_lock") ||
 	                  detail->name.equalsIgnoreCase("floorboard") ||
-	                  detail->name.equalsIgnoreCase("ashes") || isSinglePageDocument(*detail));
+	                  detail->name.equalsIgnoreCase("ashes") || detail->name.equalsIgnoreCase("cart_closeup") ||
+	                  isSinglePageDocument(*detail));
+}
+
+static bool supportsScriptTransfer(const AgesEntryResult &result) {
+	if (result.script.empty() || result.view)
+		return false;
+	for (const auto &action : result.actions) {
+		if (action.kind != AgesEntryAction::kPlayMovie && action.kind != AgesEntryAction::kSetSubtitle)
+			return false;
+	}
+	return true;
 }
 
 static Common::String inventorySignal(Common::FSDirectory &data, uint16 flag, const Common::String &viewName,
@@ -3101,8 +3126,8 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 			return false;
 	} else if (!state.enabled.getValOrDefault(index, false) ||
 	           !script.executeViewEvent(view, index, flags, scenes, result, &initial) ||
-	           (initial.kind != AgesCall::kMenu && !isPanoramaDocumentCall(script, initial)) ||
-	           result.view || !result.script.empty()) {
+	           (initial.kind != AgesCall::kMenu && !isPanoramaDocumentCall(script, initial) && !supportsScriptTransfer(result)) ||
+	           result.view) {
 		return false;
 	}
 
@@ -3332,8 +3357,10 @@ bool BlackDahliaEngine::supportsViewHotspot(const AgesScript &script, const Ages
 	AgesSceneFlags scenes = _sceneFlags;
 	AgesEntryResult plan;
 	AgesCall call;
-	if (!script.executeViewEvent(view, index, flags, scenes, plan, &call) || plan.view || !plan.script.empty())
+	if (!script.executeViewEvent(view, index, flags, scenes, plan, &call) || plan.view)
 		return false;
+	if (!plan.script.empty())
+		return supportsScriptTransfer(plan);
 	if (call.kind == AgesCall::kMenu)
 		return supportsMenuPrefix(plan);
 	if (isPanoramaDocumentCall(script, call))
@@ -5569,6 +5596,43 @@ bool BlackDahliaEngine::verifyC15Transfer(Common::FSDirectory &data) {
 	return true;
 }
 
+bool BlackDahliaEngine::verifyC18Cart(Common::FSDirectory &data) {
+	const auto section = readDiscSection(data, 3);
+	AgesPanorama market;
+	Common::Array<Audio::SoundHandle> samples;
+	const bool entered = !section.empty() && runScriptChain(data, "c18a", {}, "c17a", section, _flags, _sceneFlags, market, samples);
+	for (auto &sample : samples)
+		_mixer->stopHandle(sample);
+	AgesScript script;
+	Image::PCXDecoder backdrop;
+	if (!entered || market.blockOffset != 0x075f || !loadAgesScript(data, market.script, script) ||
+	    !loadSceneImage(data, market.media, backdrop, true))
+		return false;
+	const auto *street = findView(script, &market, market.media);
+	AgesPanorama cart;
+	ViewInteractionState state;
+	Common::Array<Common::String> labels;
+	Common::Array<PanoramaHotspot> regions;
+	const auto links = linkedPanoramas(data, script, &market, market.script, market.media, labels, regions, &_flags, &_sceneFlags);
+	const auto approach = Common::find_if(links.begin(), links.end(), [](const PanoramaLink &link) {
+		return link.view.blockOffset == 0x0845;
+	});
+	if (!street || approach == links.end() || !walkScriptView(data, section, script, *street, *approach, state, cart, backdrop.getSurface()))
+		return false;
+	const auto *view = findView(script, &cart, cart.media);
+	if (!view || !supportsViewHotspot(script, *view, 0) || !supportsViewHotspot(script, *view, 1))
+		return false;
+	state.enabled[0] = state.enabled[1] = true;
+	AgesPanorama next;
+	if (!applyViewEvent(data, section, script, *view, 1, state) || _flags.getValOrDefault(108) ||
+	    !runViewCalls(data, section, script, *view, 0, state, {}, true) || !_flags.getValOrDefault(108) ||
+	    !runViewCalls(data, section, script, *view, 1, state, {}, false, cart.script, &next) ||
+	    !next.script.baseName().equalsIgnoreCase("c19a.aex") || next.blockOffset != 0x0ebe || _flags.getValOrDefault(108))
+		return false;
+	debug(1, "Black Dahlia: verified C18A's cart and item-gated transfer to C19A");
+	return true;
+}
+
 bool BlackDahliaEngine::verifyLibrary(Common::FSDirectory &data) {
 	const Common::Path section = readDiscSection(data, 2);
 	const Common::Path scriptPath("BDAHLIA/SCRIPT/C09B.AEX");
@@ -6190,7 +6254,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	const bool library = scriptName.equalsIgnoreCase("C09B.AEX");
 	const bool club = scriptName.equalsIgnoreCase("C07B.AEX");
 	const bool ernie = scriptName.equalsIgnoreCase("C08B.AEX");
-	const bool residence = scriptName.equalsIgnoreCase("C16A.AEX");
+	const bool residence = scriptName.equalsIgnoreCase("C16A.AEX") || scriptName.equalsIgnoreCase("C18A.AEX");
 	const bool office = scriptName.equalsIgnoreCase("C15B.AEX");
 	if (!singlePass && (ownOffice || firstLocation || depot || library || club || ernie || encounter || school || residence || office)) {
 		const auto *view = findView(sceneScript, panorama, media);
@@ -6343,7 +6407,8 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 						}
 						AgesCall call;
 						if (index >= 0 && sceneScript.executeViewEvent(*interactiveView, index, mapFlags, mapScenes, mapPlan, &call) &&
-						    ((call.kind == AgesCall::kMenu && supportsMenuPrefix(mapPlan)) || isPanoramaDocumentCall(sceneScript, call))) {
+						    ((call.kind == AgesCall::kMenu && supportsMenuPrefix(mapPlan)) || isPanoramaDocumentCall(sceneScript, call) ||
+						     supportsScriptTransfer(mapPlan))) {
 							if (!stillImage)
 								decoder.pauseVideo(true);
 							const bool handled = runViewCalls(data, section, sceneScript, *interactiveView, index, interaction,
@@ -6757,6 +6822,9 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 35) {
 		if (!verifyC15Transfer(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il passaggio da C15A a CD2B.");
+	} else if (bootMode == 37) {
+		if (!verifyC18Cart(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare il carretto di C18A.");
 	} else if (bootMode == 33 || bootMode == 34) {
 		if (!verifyDresserLock(data, bootMode == 34))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare la serratura di C16A.");

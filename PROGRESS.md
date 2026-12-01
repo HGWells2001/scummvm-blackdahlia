@@ -331,3 +331,9 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 
 - C15A apre il dialogo dal panorama originale e riproduce DW215PC quando il menu è esaurito. C15B attiva le viste N2–N4. Il modo 35 seleziona C15A dalla terza mappa, riproduce il primo dialogo e il filmato di risposta, poi predispone i prerequisiti del ritorno. Verifica che il solo flag 109 mancante impedisca il trasferimento e che impostarlo porti a C15B/N2. Build Windows Release x64, rilevamento e modi 35, 7 e 30 passati. Log in `%TEMP%/blackdahlia-tests-e98e0a4886ca45eea405cfecab59af76`.
 - Riprendere da INV21, C17A e C19A per ottenere i prerequisiti senza predisporli. Collaudare integralmente le indagini dello studio C15B e la cassaforte.
+
+## Checkpoint dopo il carretto di C18A
+
+- C18A apre le due viste, l'ispezione del carretto e la raccolta della statuetta. La prova 37 verifica che l'area della statuetta abbia precedenza sull'uscita sovrapposta, poi esegue JP218E e raggiunge C19A. Il trasferimento consuma il flag 108 come da script.
+- Build Windows Release x64, rilevamento e modi 37, 34, 24, 17, 7 e 28 passati. Log in `%TEMP%/blackdahlia-tests-fd9391d392ea48e9a05f0f20511de91d`.
+- Riprendere dalle visite al vaso in C19A, poi dall'armadio e da C26A. Resta in collaudo la telefonata che conduce da C17A a C18A.
