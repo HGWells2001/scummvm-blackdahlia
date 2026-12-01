@@ -17,6 +17,7 @@
 #include "common/events.h"
 #include "common/file.h"
 #include "common/formats/iff_container.h"
+#include "common/formats/iff_container.h"
 #include "common/formats/ini-file.h"
 #include "common/fs.h"
 #include "common/hashmap.h"
@@ -213,6 +214,7 @@ private:
 	bool verifyDresserLock(Common::FSDirectory &data, bool takeKey = false);
 	bool showDresserLock(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
 	                    const AgesBlock &detail, bool verifyOnly, uint depth);
+	bool showSealLock(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags, uint16 flag, bool verifyOnly);
 	bool showSafeDial(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags, uint16 flag, bool verifyOnly);
 	bool showTurnKey(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags, uint16 flag, bool verifyOnly);
 	bool verifySchoolDialogue(Common::FSDirectory &data);
@@ -221,6 +223,7 @@ private:
 	                        const Common::Array<Common::Array<uint16>> &testChoices = {});
 	bool verifyC13Dialogue(Common::FSDirectory &data);
 	bool verifyC15Safe(Common::FSDirectory &data);
+	bool verifySeal(Common::FSDirectory &data);
 	bool verifyC21Visit(Common::FSDirectory &data, bool revisit);
 	bool verifyC15Transfer(Common::FSDirectory &data, bool revisit);
 	bool verifyC18Cart(Common::FSDirectory &data);
@@ -2502,6 +2505,7 @@ bool BlackDahliaEngine::showScriptDetail(Common::FSDirectory &data, const Common
 	                                          detail.name.equalsIgnoreCase("lockbox") ||
 	                                          detail.name.equalsIgnoreCase("vase_mid") ||
 	                                          detail.name.equalsIgnoreCase("safe") ||
+	                                          detail.name.equalsIgnoreCase("seal_puzzle") ||
 	                                          detail.name.equalsIgnoreCase("level_4_pass") ||
 	                                          detail.name.equalsIgnoreCase("armoir") ||
 	                                          detail.name.equalsIgnoreCase("armoir_handle") ||
@@ -2823,6 +2827,10 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 			case AgesEntryAction::kRestorePalette:
 			case AgesEntryAction::kRefreshInventory:
 				break;
+			case AgesEntryAction::kSealLock:
+				if (!showSealLock(data, section, pending, action.first, verifyOnly))
+					return false;
+				break;
 			case AgesEntryAction::kSafeDial:
 				if (!showSafeDial(data, section, pending, action.first, verifyOnly))
 					return false;
@@ -2946,7 +2954,7 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 			return false;
 		const uint noteCount = notes.size();
 		bool ok = apply(result, closed, pending);
-		if (ok && call.kind == AgesCall::kCommand && call.target == 11) {
+		if (ok && call.kind == AgesCall::kCommand && (call.target == 11 || call.target == 22)) {
 			AgesCall next;
 			ok = script.resumeCall(document, call, pending, pendingScenes, result, &next) &&
 			     !result.view && result.script.empty() && apply(result, closed, pending);
@@ -3061,6 +3069,9 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 			return false;
 	} else if (verifyOnly && armoireHandle) {
 		if (!execute(0, 114) || !flags.getValOrDefault(174) || !closed)
+			return false;
+	} else if (verifyOnly && document.name.equalsIgnoreCase("seal_puzzle")) {
+		if (!execute(right) || !flags.getValOrDefault(227) || !closed)
 			return false;
 	} else if (verifyOnly && document.name.equalsIgnoreCase("safe")) {
 		if (!execute(right) || !flags.getValOrDefault(42) || !execute(left) || !closed)
@@ -3228,7 +3239,7 @@ static bool isPanoramaDocumentCall(const AgesScript &script, const AgesCall &cal
 	                  detail->name.equalsIgnoreCase("floorboard") ||
 	                  detail->name.equalsIgnoreCase("ashes") || detail->name.equalsIgnoreCase("cart_closeup") ||
 	                  detail->name.equalsIgnoreCase("vase_mid") || detail->name.equalsIgnoreCase("armoir") ||
-	                  detail->name.equalsIgnoreCase("safe") ||
+	                  detail->name.equalsIgnoreCase("safe") || detail->name.equalsIgnoreCase("seal_puzzle") ||
 	                  isSinglePageDocument(*detail));
 }
 
@@ -4940,6 +4951,239 @@ bool BlackDahliaEngine::verifyPhotoHandoff(Common::FSDirectory &data) {
 }
 
 
+
+
+static bool loadSealSprite(Common::SeekableReadStream &stream, Graphics::ManagedSurface &sprite) {
+	if (stream.size() < 12 || stream.readUint32BE() != MKTAG('F', 'O', 'R', 'M') ||
+	    stream.readUint32BE() != stream.size() - 8 || stream.readUint32BE() != MKTAG('P', 'B', 'M', ' '))
+		return false;
+	uint16 width = 0, height = 0;
+	bool compressed = false;
+	while (stream.size() - stream.pos() >= 8) {
+		const uint32 type = stream.readUint32BE();
+		const uint32 length = stream.readUint32BE();
+		const int64 chunk = stream.pos();
+		if (int64(length) + (length & 1) > stream.size() - chunk)
+			return false;
+		if (type == MKTAG('B', 'M', 'H', 'D') && length == 20) {
+			width = stream.readUint16BE();
+			height = stream.readUint16BE();
+			stream.skip(4);
+			const byte planes = stream.readByte();
+			const byte masking = stream.readByte();
+			const byte compression = stream.readByte();
+			stream.skip(1);
+			if (!width || !height || width > kWidth || height > kHeight ||
+			    planes != 8 || masking != 2 || compression > 1 || stream.readUint16BE() != 255)
+				return false;
+			compressed = compression != 0;
+		} else if (type == MKTAG('B', 'O', 'D', 'Y') && width && height) {
+			// P22 PBMs align every row to two bytes, including ByteRun1 images.
+			const uint32 stride = (width + 1U) & ~1U;
+			Common::ScopedPtr<Common::SeekableReadStream> body(stream.readStream(length));
+			Common::Array<byte> pixels;
+			pixels.resize(stride * height);
+			if (!body)
+				return false;
+			if (compressed) {
+				Common::PackBitsReadStream decoded(*body);
+				if (decoded.read(pixels.data(), pixels.size()) != pixels.size())
+					return false;
+			} else if (length != pixels.size() || body->read(pixels.data(), pixels.size()) != pixels.size()) {
+				return false;
+			}
+			sprite.create(width, height, Graphics::PixelFormat::createFormatCLUT8());
+			for (uint y = 0; y < height; ++y)
+				memcpy(sprite.getBasePtr(0, y), pixels.data() + stride * y, width);
+			return true;
+		}
+		if (!stream.seek(chunk + length + (length & 1)))
+			return false;
+	}
+	return false;
+}
+
+bool BlackDahliaEngine::showSealLock(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
+                                    uint16 flag, bool verifyOnly) {
+	const auto package = section.join(Common::Path("PUZZLE/P22/PUZZLE.PL"));
+	Common::ScopedPtr<Common::SeekableReadStream> backgroundFile(openPuzzleMember(data, package, "P22_BG.PCX"));
+	Image::PCXDecoder background;
+	if (!backgroundFile || !loadSceneImage(*backgroundFile, background))
+		return false;
+	const auto *base = background.getSurface();
+	if (base->w != 600 || base->h != 452 || base->format.bytesPerPixel != 1)
+		return false;
+
+	const auto loadSprite = [&](const Common::String &name, Graphics::ManagedSurface &sprite) {
+		Common::ScopedPtr<Common::SeekableReadStream> stream(openPuzzleMember(data, package, name));
+		if (stream && loadSealSprite(*stream, sprite))
+			return true;
+		warning("Black Dahlia: could not load seal sprite %s", name.c_str());
+		return false;
+	};
+	Graphics::ManagedSurface open, slot, masks[5], rings[5][4], pieces[2][4][4];
+	if (!loadSprite("P22_OPEN.BBM", open) || !loadSprite("P22_SLOT.BBM", slot))
+		return false;
+	for (uint ring = 0; ring < ARRAYSIZE(rings); ++ring) {
+		if (!loadSprite(Common::String::format("P22_HS%u.BBM", ring), masks[ring]))
+			return false;
+		for (uint phase = 0; phase < 4; ++phase) {
+			if (!loadSprite(Common::String::format("P22_R%u%u.BBM", ring + 1, phase + 1), rings[ring][phase]))
+				return false;
+		}
+	}
+	for (uint type = 0; type < 2; ++type) {
+		for (uint color = 0; color < 4; ++color) {
+			for (uint side = 0; side < 4; ++side) {
+				if (!loadSprite(Common::String::format("P22_B%u%u%u.BBM", type + 1, color + 1, side + 1),
+				                pieces[type][color][side]))
+					return false;
+			}
+		}
+	}
+
+	const Common::Point maskOrigins[] = {{150, 99}, {162, 121}, {179, 145}, {193, 169}, {208, 196}};
+	const Common::Point ringOrigins[] = {{146, 94}, {163, 119}, {174, 137}, {189, 158}, {207, 185}};
+	const Common::Point pieceOrigins[] = {{297, 314}, {347, 313}, {337, 348}, {296, 358}};
+	const uint paintOrder[] = {2, 3, 1, 0};
+
+	// Columns store the front piece first. Ten through thirteen are the seal pieces.
+	Common::Array<int> columns[] = {{0, 10, 11}, {1, 12}, {2}, {3, 13}};
+	uint rotation = 0;
+	const auto targetAt = [&](const Common::Point &point) {
+		for (uint i = 0; i < ARRAYSIZE(masks); ++i) {
+			const auto local = point - maskOrigins[i];
+			if (Common::Rect(masks[i].w, masks[i].h).contains(local) &&
+			    *static_cast<const byte *>(masks[i].getBasePtr(local.x, local.y)) != 255)
+				return int(i);
+		}
+		return -1;
+	};
+
+	ScriptMouse mouse(data);
+	if (!mouse.showDefault())
+		return false;
+	Graphics::ManagedSurface surface(kWidth, kHeight, Graphics::PixelFormat::createFormatCLUT8());
+	const auto draw = [&](int dragged = -1, int distance = 0) {
+		surface.clear(0);
+		surface.blitFrom(*base, Common::Point(20, 14));
+		if (dragged >= 0 && distance) {
+			const int phase = CLIP(distance / 20 + (distance < 0 ? 3 : 0), 0, 3);
+			surface.transBlitFrom(rings[dragged][phase], ringOrigins[dragged], 255);
+		}
+		surface.transBlitFrom(open, Common::Point(291, 313), 255);
+		surface.transBlitFrom(slot, Common::Point(268, 229), 255);
+		for (int row = 4; row >= 0; --row) {
+			for (uint side : paintOrder) {
+				const auto &column = columns[(side + rotation) % 4];
+				if (uint(row) >= column.size() || column[row] < 0)
+					continue;
+				const int piece = column[row];
+				const Common::Point origin = pieceOrigins[side] - Common::Point(13 * row, 16 * row);
+				surface.transBlitFrom(pieces[piece / 10][piece % 10][side], origin, 255);
+			}
+		}
+		_system->getPaletteManager()->setPalette(background.getPalette());
+		_system->copyRectToScreen(surface.getPixels(), surface.pitch, 0, 0, surface.w, surface.h);
+		_system->updateScreen();
+	};
+	Audio::SoundHandle movement;
+	const auto operate = [&](int control, int distance) {
+		if (control < 0 || ABS(distance) < 40)
+			return true;
+		const char *sound;
+		if (control == 0) {
+			const uint step = distance > 0 ? 3 : 1;
+			const int front[] = {columns[0][0], columns[1][0], columns[2][0], columns[3][0]};
+			for (uint i = 0; i < 4; ++i)
+				columns[i][0] = front[(i + 4 - step) % 4];
+			rotation = (rotation + step) % 4;
+			sound = "P22_ROT.WAV";
+		} else {
+			auto &column = columns[(rotation + control - 1) % 4];
+			if (distance > 0 && column.front() >= 0)
+				column.insert_at(0, -1);
+			else if (distance < 0 && column.front() < 0 && column.size() > 1)
+				column.remove_at(0);
+			else
+				return true;
+			sound = "P22_SLID.WAV";
+		}
+		_mixer->stopHandle(movement);
+		auto *stream = openPuzzleMember(data, package, sound);
+		auto *wave = stream ? Audio::makeWAVStream(stream, DisposeAfterUse::YES) : nullptr;
+		if (!wave)
+			return false;
+		_mixer->playStream(Audio::Mixer::kSFXSoundType, &movement, wave);
+		const int first = columns[0][0];
+		if (first >= 10 && first <= 13 && columns[1][0] == 10 + (first - 9) % 4 &&
+		    columns[2][0] == 10 + (first - 8) % 4 && columns[3][0] == 10 + (first - 7) % 4)
+			flags[flag] = true;
+		return true;
+	};
+	draw();
+	if (verifyOnly) {
+		Common::Point hit[5];
+		for (uint i = 0; i < ARRAYSIZE(hit); ++i) {
+			hit[i] = Common::Point(-1, -1);
+			for (int y = 0; y < masks[i].h && hit[i].x < 0; ++y) {
+				for (int x = 0; x < masks[i].w; ++x) {
+					const auto point = maskOrigins[i] + Common::Point(x, y);
+					if (targetAt(point) == int(i)) {
+						hit[i] = point;
+						break;
+					}
+				}
+			}
+			if (hit[i].x < 0)
+				return false;
+		}
+		if (!operate(targetAt(hit[0]), 30) || rotation != 0 || flags.getValOrDefault(flag))
+			return false;
+		const Common::Point moves[] = {
+			{3, 50}, {0, 50}, {4, 50}, {0, 50}, {1, 50}, {0, 50},
+			{2, 50}, {3, -50}, {4, -50}, {0, 50}, {1, -50}, {2, -50}
+		};
+		for (uint i = 0; i < ARRAYSIZE(moves); ++i) {
+			if (!operate(targetAt(hit[moves[i].x]), moves[i].y) ||
+			    flags.getValOrDefault(flag) != (i == ARRAYSIZE(moves) - 1))
+				return false;
+			draw();
+		}
+		debug(1, "Black Dahlia: verified the P22 seal through its original ring controls");
+		return true;
+	}
+
+	int dragged = -1;
+	int startX = 0;
+	while (!flags.getValOrDefault(flag) && !shouldQuit()) {
+		updateSceneMusic();
+		const int hover = targetAt(_eventMan->getMousePos());
+		if (hover < 0 && dragged < 0)
+			mouse.showDefault();
+		else if (!mouse.select(9))
+			return false;
+		Common::Event event;
+		while (_eventMan->pollEvent(event)) {
+			if (event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE)
+				return true;
+			if (event.type == Common::EVENT_LBUTTONDOWN) {
+				dragged = targetAt(event.mouse);
+				startX = event.mouse.x;
+			} else if (event.type == Common::EVENT_MOUSEMOVE && dragged >= 0) {
+				draw(dragged, event.mouse.x - startX);
+			} else if (event.type == Common::EVENT_LBUTTONUP && dragged >= 0) {
+				if (!operate(dragged, event.mouse.x - startX))
+					return false;
+				dragged = -1;
+				draw();
+			}
+		}
+		_system->delayMillis(10);
+	}
+	return !shouldQuit();
+}
+
 bool BlackDahliaEngine::showSafeDial(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
                                     uint16 flag, bool verifyOnly) {
 	const auto package = section.join(Common::Path("PUZZLE/P11/PUZZLE.PL"));
@@ -5958,6 +6202,33 @@ bool BlackDahliaEngine::verifyC15Safe(Common::FSDirectory &data) {
 	return false;
 }
 
+bool BlackDahliaEngine::verifySeal(Common::FSDirectory &data) {
+	const auto section = readDiscSection(data, 3);
+	AgesPanorama entrance, next;
+	Common::Array<Audio::SoundHandle> samples;
+	_flags[116] = true; // Mode 43 delivers the invitation in C26B.
+	const bool entered = !section.empty() &&
+	                     runScriptChain(data, "c24b", {}, "c21b", section, _flags, _sceneFlags, entrance, samples);
+	for (auto &sample : samples)
+		_mixer->stopHandle(sample);
+	AgesScript script;
+	if (!entered || entrance.blockOffset != 0x0984 || !loadAgesScript(data, entrance.script, script))
+		return false;
+	const auto *room = findView(script, &entrance, entrance.media);
+	ViewInteractionState state;
+	const uint seal = 3;
+	state.enabled[seal] = true;
+	if (!room || !supportsViewHotspot(script, *room, seal) ||
+	    !runViewCalls(data, section, script, *room, seal, state, {}, true, entrance.script, &next) ||
+	    !_flags.getValOrDefault(227) || !_flags.getValOrDefault(43) || !_flags.getValOrDefault(117) ||
+	    _flags.getValOrDefault(116) || !next.script.baseName().equalsIgnoreCase("c22b.aex")) {
+		warning("Black Dahlia: the P22 solution did not complete the original C24B event");
+		return false;
+	}
+	debug(1, "Black Dahlia: verified C24B's seal and transfer to C22B");
+	return true;
+}
+
 bool BlackDahliaEngine::verifyC21Visit(Common::FSDirectory &data, bool revisit) {
 	const auto section = readDiscSection(data, 3);
 	AgesPanorama school, temple;
@@ -6912,7 +7183,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	const bool firstLocation = scriptName.equalsIgnoreCase("C01A.AEX") || scriptName.equalsIgnoreCase("C03A.AEX") ||
 	                           scriptName.equalsIgnoreCase("C03B.AEX") || scriptName.equalsIgnoreCase("C05A.AEX") ||
 	                           scriptName.equalsIgnoreCase("C13A.AEX") || scriptName.equalsIgnoreCase("C15A.AEX") ||
-	                           scriptName.equalsIgnoreCase("C21B.AEX");
+	                           scriptName.equalsIgnoreCase("C21B.AEX") || scriptName.equalsIgnoreCase("C24B.AEX");
 	const bool depot = scriptName.equalsIgnoreCase("C06A.AEX") || scriptName.equalsIgnoreCase("C06B.AEX");
 	const bool library = scriptName.equalsIgnoreCase("C09B.AEX");
 	const bool club = scriptName.equalsIgnoreCase("C07B.AEX");
@@ -7500,6 +7771,9 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 40) {
 		if (!verifyC15Safe(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare la cassaforte di C15B.");
+	} else if (bootMode == 44) {
+		if (!verifySeal(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare il sigillo di C24B.");
 	} else if (bootMode == 42 || bootMode == 43) {
 		if (!verifyC21Visit(data, bootMode == 43))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare l'arrivo e i dialoghi di C21B.");

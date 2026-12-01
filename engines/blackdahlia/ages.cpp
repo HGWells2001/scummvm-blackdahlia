@@ -897,8 +897,9 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 				pending.actions.push_back({AgesEntryAction::kDialTelephone, {}, command});
 			else if (command == 9 && (argument == 2 || argument == 3))
 				pending.actions.push_back({AgesEntryAction::kAimTimedMovie, {}, argument});
-			else if ((command == 11 || command == 15) && argument > 0 && argument <= 0x7fff) {
-				const auto kind = command == 11 ? AgesEntryAction::kSafeDial : AgesEntryAction::kTurnKey;
+			else if ((command == 11 || command == 15 || command == 22) && argument > 0 && argument <= 0x7fff) {
+				const auto kind = command == 22 ? AgesEntryAction::kSealLock :
+				                  command == 11 ? AgesEntryAction::kSafeDial : AgesEntryAction::kTurnKey;
 				pending.actions.push_back({kind, {}, argument});
 				if (call)
 					suspend = {AgesCall::kCommand, pc->offset, init.offset, command, choiceEnd};

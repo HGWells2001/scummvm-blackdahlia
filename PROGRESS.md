@@ -374,3 +374,10 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - C12B, C21B e C26B usano la navigazione e le interazioni AGES. I due colloqui iniziali di C21B sono verificati nel modo 42. Il modo 43 riprende da quei colloqui, raggiunge C26B, consegna l'invito con l'inventario e torna a C21B per sbloccare C24B. Predispone l'invito, acquisito nella prova 39.
 - Build Windows Release x64, rilevamento e modi 42, 43, 7, 20 e 30 passati. Log in `%TEMP%/blackdahlia-tests-cc85838822284872ba52fac8f96aaa09`, `%TEMP%/blackdahlia-tests-22600a439e0f4b3daf7129b340613766` e `%TEMP%/blackdahlia-tests-0cef58ac90be4ee79a672a7a7c4cb0c3`.
 - MUSIC=FADE programma il ritardo e la dissolvenza senza sospendere la scena. Il confronto uditivo con l'originale resta aperto. Riprendere dal sigillo di C24B, dal passaggio a C22B e dall'indizio legato al dente.
+
+## Checkpoint al 5% residuo
+
+- In C24B il sigillo P22 usa le cinque maschere originali. I trascinamenti ruotano le quattro colonne o fanno scorrere i pezzi. Il modo 44 verifica un movimento insufficiente, completa la combinazione, consuma il flag 116, imposta 117 e 43 e raggiunge C22B/C22N0. Predispone l'invito accettato, già verificato nel modo 43.
+- I PBM di P22 hanno righe allineate a due byte. Il decoder locale preserva il passo della bitmap per immagini compresse e non compresse.
+- Build Windows Release x64, rilevamento e modo 44 passati. Log in `%TEMP%/blackdahlia-tests-87dce5f2924d45c79f5f5cd5a20024d9`. Il movimento intermedio delle sfere e il confronto visivo con l'originale restano aperti.
+- Riprendere dai prerequisiti di CD2C. C22B verifica i flag 112 e 113 a `0x04c1`. Il primo viene dal dente di C16A. Il secondo viene dalla piuma di C12B dopo il colloquio WP221ID. Quando manca un prerequisito, C22N0 deve restare accessibile, eseguire il filmato dopo due secondi e permettere di tornare sulla mappa. Lo stesso meccanismo serve al filmato differito di C26A. Il modo 45 è in collaudo.

@@ -32,4 +32,6 @@
 
 - [ ] Completare il percorso di C26A e il ritorno a C13A. I modi 38 e 39 verificano le tre visite al vaso, le due chiavi, l'apertura dell'armadio e l'invito.
 
-- [ ] Collaudare integralmente C12B → C21B → C26B → C24B. I modi 42 e 43 coprono i dialoghi e l'uso dell'invito. Restano da verificare la dissolvenza rispetto all'originale, le risposte alternative e il sigillo di C24B.
+- [ ] Collaudare integralmente C12B → C21B → C26B → C24B. I modi 42 e 43 coprono i dialoghi e l'uso dell'invito. Restano da verificare la dissolvenza rispetto all'originale, le risposte alternative e la resa visiva del sigillo. Il modo 44 verifica la soluzione di P22 e il trasferimento a C22B.
+
+- [ ] Collaudare dal ramo C22B con un indizio mancante fino a CD2C. Abilitare il ritorno alla mappa in C22N0 e il suo filmato differito. Verificare anche la scena differita di C26A.
