@@ -381,3 +381,9 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - I PBM di P22 hanno righe allineate a due byte. Il decoder locale preserva il passo della bitmap per immagini compresse e non compresse.
 - Build Windows Release x64, rilevamento e modo 44 passati. Log in `%TEMP%/blackdahlia-tests-87dce5f2924d45c79f5f5cd5a20024d9`. Il movimento intermedio delle sfere e il confronto visivo con l'originale restano aperti.
 - Riprendere dai prerequisiti di CD2C. C22B verifica i flag 112 e 113 a `0x04c1`. Il primo viene dal dente di C16A. Il secondo viene dalla piuma di C12B dopo il colloquio WP221ID. Quando manca un prerequisito, C22N0 deve restare accessibile, eseguire il filmato dopo due secondi e permettere di tornare sulla mappa. Lo stesso meccanismo serve al filmato differito di C26A. Il modo 45 è in collaudo.
+
+## Ripresa all'1% residuo
+
+- Ultimo percorso collaudato su main: sigillo P22 e trasferimento C24B → C22B. I dati originali sono rimasti in sola lettura.
+- La modifica in collaudo è conservata nel ramo locale `codex/blackdahlia-cd2c-checkpoint`. Il modo 45 ha acquisito la piuma dal libro di C12B, scelto C22B dalla mappa e iniziato la sequenza CD2C. Il collaudo di arrivo a C22C/N1 è in corso. Controllare `%TEMP%/blackdahlia-tests-156b54a611474f15a2debac25a2a95ca/mode-45.log` prima di integrare il ramo su main. La prova predispone il dente e WP221ID.
+- Riprendere dal ramo locale. Verificare il modo 45 e ricompilare dopo l'integrazione con P22. Poi abilitare il filmato differito e il ritorno alla mappa in C22B/C22N0, il ramo C26A e le interazioni di C22C. Proseguire con i capitoli successivi e il collaudo continuo dall'apertura al finale.
