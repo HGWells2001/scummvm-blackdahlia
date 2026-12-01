@@ -13,5 +13,6 @@
 - Il modo 24 verifica l'arrivo a C07B, il prelievo del santino, le due facce nell'inventario e lo sblocco di C08B. Usa un timeout di almeno 100 secondi.
 - Il modo 25 verifica il dialogo di Ernie, il recupero della fotografia dalla valigia P7 e il ritorno a Louie in C07N2. Usa un timeout di 600 secondi.
 - Il modo 26 verifica l'identificazione della fotografia con Merylo e il conseguente ramo dello script di Louie. Usa un timeout di almeno 120 secondi.
+- Il modo 27 verifica il rifiuto di Louie, la possibilità di riprovare con la fotografia e il trasferimento a C10B con i filmati originali. Usa un timeout di almeno 340 secondi.
 - Dopo modifiche ai panorami esegui i modi 8, 9, 10 e 20 per la proiezione, l'inquadratura iniziale, le aree interattive e il ripristino della camera. Per il modo 9 usa 600 secondi per includere tutti i filmati dell'apertura.
 - Il modo 28 verifica due cicli dello stesso panorama animato. Eseguilo dopo modifiche alla riproduzione Smacker dei panorami.

@@ -291,3 +291,9 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - I panorami Smacker con il fotogramma di raccordo ripartono dopo l'ultimo fotogramma. Il modo 28 ha proiettato i 32 fotogrammi di due cicli di C06S2A sullo stesso panorama.
 - Build Windows Release x64, rilevamento, modi 28, 8, 10, 20 e 9 e caricamento da launcher passati. L'apertura completa arriva a C02N1. Log in `%TEMP%/blackdahlia-tests-eb595d468997466882a63ae415ea494c`.
 - Il confronto visivo con il runtime originale resta aperto. Riprendere dall'uso della foto con Louie e dal trasferimento in C10B, come descritto nel checkpoint precedente.
+
+## Checkpoint di ripresa dopo la consegna della foto a Louie
+
+- L'inventario usa la destinazione C07N2 della voce 266. Prima dell'identificazione Louie riproduce LF107PA e lascia riprovare. Dopo PM103ID il ramo riproduce LF107IB, CIN110A e C10W4 e arriva a C10B/N1 nel disco P1B.
+- Build Windows Release x64, rilevamento e modi 27, 7, 20 e 28 passati. Il modo 27 predispone la foto e abilita PM103ID dopo il rifiuto. Log in `%TEMP%/blackdahlia-tests-605dcfe689c244a6940bffc0dd404159`.
+- Riprendere da C10B/N1 a `0x0a0e`. Il comando 109 registra il cursore 24. Le camminate portano a N2 o N3, poi a N2B o N3B. Il comando 9 usa C10S2AM o C10S3AM da P9. Dopo il segnale di vittoria, CD2A trasferisce a C12A.
