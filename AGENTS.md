@@ -17,3 +17,4 @@
 - Dopo modifiche ai panorami esegui i modi 8, 9, 10 e 20 per la proiezione, l'inquadratura iniziale, le aree interattive e il ripristino della camera. Per il modo 9 usa 600 secondi per includere tutti i filmati dell'apertura.
 - Il modo 28 verifica due cicli dello stesso panorama animato. Eseguilo dopo modifiche alla riproduzione Smacker dei panorami.
 - Il modo 29 verifica la sconfitta a tempo in N3B, un colpo valido nella maschera P9 di N2B e l'ingresso in C12A attraverso CD2A. Usa un timeout di almeno 320 secondi.
+- Il modo 30 verifica le varianti 3 e 4 di WMAP con le risorse WMAP2. Abbinalo ai modi 13 e 19 dopo cambiamenti alla mappa. Usa almeno 360 secondi per includere i filmati del modo 13.

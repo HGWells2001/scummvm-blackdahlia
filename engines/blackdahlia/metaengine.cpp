@@ -194,6 +194,7 @@ private:
 	bool showWorldMap(Common::FSDirectory &data, const Common::String &current, Common::String &selected,
 	                  const Common::Point *testClick = nullptr);
 	bool verifyWorldMap(Common::FSDirectory &data);
+	bool verifySecondCityMaps(Common::FSDirectory &data);
 	bool verifyC06Walks(Common::FSDirectory &data);
 	bool verifyC06Dialogue(Common::FSDirectory &data);
 	bool verifyTaskList(Common::FSDirectory &data);
@@ -3724,19 +3725,45 @@ bool BlackDahliaEngine::showWorldMap(Common::FSDirectory &data, const Common::St
 		{"c07b", 381, 93, 28}, {"c08b", 0, 52, 29}, {"c09b", 181, 210, 30}
 	};
 	static const Location secondPhotos[] = {{"c07b1", 378, 91, 28}, {"c08b1", 0, 51, 29}};
+	static const Location thirdMap[] = {
+		{"c12a", 11, 89, 31}, {"c13a", 271, 169, 32}, {"c15a", 175, 253, 33},
+		{"c16a", 5, 214, 34}, {"c17a", 149, 107, 35}, {"c26a", 415, 225, 38}
+	};
+	static const Location thirdPhotos[] = {{"c15a1", 175, 253, 33}, {"c17a1", 148, 108, 35}, {"c26a1", 416, 226, 38}};
+	static const Location fourthMap[] = {
+		{"c12b", 11, 89, 39}, {"c15b", 175, 253, 40}, {"c16b", 5, 214, 41}, {"c21b", 149, 107, 42},
+		{"c22b", 319, 50, 43}, {"c24b", 415, 225, 44}, {"c26b", 271, 168, 45}
+	};
+	static const Location fourthPhotos[] = {
+		{"c15b1", 175, 253, 40}, {"c21b1", 148, 108, 42}, {"c22b1", 318, 49, 43}, {"c24b1", 416, 225, 44}
+	};
+	struct MapLayout {
+		const char *image;
+		const Location *locations;
+		uint locationCount;
+		const Location *photos;
+		uint photoCount;
+	};
+	static const MapLayout layouts[] = {
+		{"WMAP1A.PCX", firstMap, ARRAYSIZE(firstMap), firstPhotos, ARRAYSIZE(firstPhotos)},
+		{"WMAP1B.PCX", secondMap, ARRAYSIZE(secondMap), secondPhotos, ARRAYSIZE(secondPhotos)},
+		{"WMAP2A.PCX", thirdMap, ARRAYSIZE(thirdMap), thirdPhotos, ARRAYSIZE(thirdPhotos)},
+		{"WMAP2B.PCX", fourthMap, ARRAYSIZE(fourthMap), fourthPhotos, ARRAYSIZE(fourthPhotos)}
+	};
 	const int geography = readScriptGeography(data, current);
 	const int mapNumber = geography % 100;
-	if (mapNumber != 1 && mapNumber != 2)
+	if (mapNumber < 1 || mapNumber > int(ARRAYSIZE(layouts)))
 		return false;
-	const bool second = mapNumber == 2;
-	const Location *locations = second ? secondMap : firstMap;
-	const Location *photos = second ? secondPhotos : firstPhotos;
-	const uint locationCount = second ? ARRAYSIZE(secondMap) : ARRAYSIZE(firstMap);
-	const uint photoCount = second ? ARRAYSIZE(secondPhotos) : ARRAYSIZE(firstPhotos);
+	const auto &layout = layouts[mapNumber - 1];
+	const auto *locations = layout.locations;
+	const auto *photos = layout.photos;
+	const uint locationCount = layout.locationCount;
+	const uint photoCount = layout.photoCount;
+	const char *lightingBase = mapNumber <= 2 ? "WMAP1" : "WMAP2";
 	const Common::Path folder("BDAHLIA/INTERFAC/WMAP");
 	Image::PCXDecoder image;
 	if (_flags.getValOrDefault(256) || _flags.getValOrDefault(257) ||
-	    !loadSceneImage(data, folder.appendComponent(second ? "WMAP1B.PCX" : "WMAP1A.PCX"), image) ||
+	    !loadSceneImage(data, folder.appendComponent(layout.image), image) ||
 	    image.getSurface()->w != 600 || image.getSurface()->h != 450)
 		return false;
 	Graphics::ManagedSurface background;
@@ -3745,9 +3772,10 @@ bool BlackDahliaEngine::showWorldMap(Common::FSDirectory &data, const Common::St
 	Common::Array<byte> lightMap;
 	lightMap.resize(32 * 256);
 	Video::SmackerDecoder lighting;
-	if (!lightingTable.open(folder.appendComponent("WMAP1.LTB"), data) || lightingTable.size() != lightMap.size() ||
+	const Common::String lightingName(lightingBase);
+	if (!lightingTable.open(folder.appendComponent(lightingName + ".LTB"), data) || lightingTable.size() != lightMap.size() ||
 	    lightingTable.read(lightMap.data(), lightMap.size()) != lightMap.size() ||
-	    !openSmacker(data, folder.appendComponent("WMAP1.SMK"), lighting) ||
+	    !openSmacker(data, folder.appendComponent(lightingName + ".SMK"), lighting) ||
 	    lighting.getWidth() != 300 || lighting.getHeight() != 224)
 		return false;
 	const Graphics::Surface *illumination = nullptr;
@@ -4076,6 +4104,28 @@ bool BlackDahliaEngine::verifyWorldMap(Common::FSDirectory &data) {
 	_sceneMusic.close();
 	_sceneMusicPath = Common::Path();
 	return ok;
+}
+
+bool BlackDahliaEngine::verifySecondCityMaps(Common::FSDirectory &data) {
+	const Common::Point currentPhoto(108, 180);
+	const Common::Point thirdDestination(392, 276);
+	const Common::Point lockedPhoto(280, 360);
+	Common::String selected;
+	_flags[31] = true;
+	_flags[32] = true;
+	_flags[34] = true;
+	if (!showWorldMap(data, "c12a", selected, &currentPhoto) || !selected.empty() ||
+	    !showWorldMap(data, "c12a", selected, &lockedPhoto) || !selected.empty() ||
+	    !showWorldMap(data, "c12a", selected, &thirdDestination) || !selected.equalsIgnoreCase("c13a.aex"))
+		return false;
+	_flags[39] = true;
+	if (!showWorldMap(data, "c12b", selected, &thirdDestination) || !selected.empty())
+		return false;
+	_flags[45] = true;
+	if (!showWorldMap(data, "c12b", selected, &thirdDestination) || !selected.equalsIgnoreCase("c26b.aex"))
+		return false;
+	debug(1, "Black Dahlia: verified both WMAP2 layouts and their independent AGES flags");
+	return true;
 }
 
 bool BlackDahliaEngine::verifyC06Walks(Common::FSDirectory &data) {
@@ -6126,6 +6176,9 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 29) {
 		if (!verifyEncounter(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare l'incontro di C10B.");
+	} else if (bootMode == 30) {
+		if (!verifySecondCityMaps(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare le mappe WMAP2.");
 	} else {
 		if (!bootMode && ConfMan.hasKey("save_slot")) {
 			AgesPanorama saved;

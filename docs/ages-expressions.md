@@ -139,6 +139,8 @@ Il blocco fisso di C02A usa TRN102A.TSH, conserva il fotogramma finale e continu
 
 La seconda mappa del PE comincia a `0x49688c`. Usa WMAP1B.PCX con la stessa animazione WMAP1.SMK e tabella WMAP1.LTB della prima. Le sei foto selezionabili sono C02B (x356, y218, flag 25), C03B (0,195,26), C06B (179,66,27), C07B (381,93,28), C08B (0,52,29) e C09B (181,210,30). Le sovrimpressioni a +0x114 sono C07B1 (378,91,28) e C08B1 (0,51,29). L'INIT di CD1B attiva 25, 26, 27 e 30 e disattiva 20–24. In C09B, INIT a `0x306d` conduce a C09N1 a `0x30e1`; il comando mappa nella vista è a `0x3484`.
 
+Le due varianti successive iniziano a `0x496a00` e `0x496b74`. Condividono WMAP2.SMK e WMAP2.LTB e usano WMAP2A.PCX e WMAP2B.PCX. Le sei foto della variante 3 usano i flag 31–35 e 38. Le sette foto della variante 4 usano 39–45. WMAP3 e WMAP4 si limitano al ritorno con il comando 999 a `0x042a`. Il modo 30 collauda entrambe le presentazioni e la disponibilità indipendente dei luoghi.
+
 La scelta di una foto diversa dal luogo corrente imposta il risultato −3 a `0x41b6b5`. Il comando 100 controlla quel risultato a `0x407a78`, costruisce `wmap%d.aex` con il numero della sezione disco a `0x4a0560` e chiama `0x41179e` prima del trasferimento. Il comando 999 restituisce −4 da `0x407c97`, terminando lo script ausiliario a `0x4117fb`. WMAP1 si limita al ritorno. In WMAP2, GF106IA e HS109IC controllano due gruppi indipendenti di flag. Ogni trasferimento imposta il primo flag mancante dei gruppi 320–322 e 323–325 per cui la scena richiesta è stata vista. Il ramo di HS109IC inizia a `0x04d2`, assegna 325 a `0x0536` e raggiunge il ritorno a `0x0552`. Restare nel luogo corrente o chiudere la mappa lascia i flag invariati.
 
 ### Biblioteca C09B
