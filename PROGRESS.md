@@ -343,3 +343,9 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - C19A attiva N1–N3 e i dettagli del vaso, con gli eventi originali su tre visite. La seconda riproduce CIN219B e sposta il giocatore a N2. Alla terza viene acquisito l'oggetto con flag 111. Il modo 38 verifica tutte le visite e le camminate senza predisporre i flag.
 - Build Windows Release x64, rilevamento e modi 38 e 7 passati. Log in `%TEMP%/blackdahlia-tests-e14efba6959f479e9986760e953304e4`.
 - Riprendere dall'armadio C19A e dall'invito con flag 109, poi dalla visita C26A e dal ritorno a C13A.
+
+## Checkpoint dopo l'armadio di C19A
+
+- Il modo 39 apre la cassetta nell'inventario, estrae le due chiavi e usa il sigillo per aprire l'armadio. Il dettaglio interno assegna il flag 109 quando viene esaminato l'invito. La prova predispone il solo possesso della cassetta e verifica entrambi i lati dell'invito.
+- Build Windows Release x64, rilevamento e modi 39, 34 e 7 passati. Log in `%TEMP%/blackdahlia-tests-f3abbd1fe4b4447e81496ec7e70f33e6`.
+- Riprendere dal collaudo congiunto della telefonata in C17A, dall'ultimo dialogo di C13A e dalla cassaforte di C15B.

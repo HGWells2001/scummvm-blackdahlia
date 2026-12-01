@@ -29,3 +29,5 @@
 - Il modo 37 verifica C18A, la statuetta nel carretto e il passaggio a C19A. Usa almeno 230 secondi.
 
 - Il modo 38 verifica la camminata e le tre visite al vaso in C19A. Usa almeno 310 secondi.
+
+- Il modo 39 verifica entrambe le chiavi nella cassetta, l'apertura dell'armadio di C19A e i lati dell'invito. Abbinalo al modo 34 dopo modifiche alla cassetta.

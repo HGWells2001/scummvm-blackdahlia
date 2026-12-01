@@ -222,6 +222,7 @@ private:
 	bool verifyC15Transfer(Common::FSDirectory &data);
 	bool verifyC18Cart(Common::FSDirectory &data);
 	bool verifyC19Vase(Common::FSDirectory &data);
+	bool verifyC19Armoire(Common::FSDirectory &data);
 	bool visitEncounter(Common::FSDirectory &data, const AgesPanorama &current, const AgesScript &script,
 	                    const AgesBlock &view, AgesPanorama &next, int testShot = 0);
 	bool moveEncounter(Common::FSDirectory &data, const AgesPanorama &current, const AgesScript &script,
@@ -2421,6 +2422,10 @@ bool BlackDahliaEngine::showScriptDetail(Common::FSDirectory &data, const Common
 	                                          detail.name.equalsIgnoreCase("floorboard") ||
 	                                          detail.name.equalsIgnoreCase("lockbox") ||
 	                                          detail.name.equalsIgnoreCase("vase_mid") ||
+	                                          detail.name.equalsIgnoreCase("armoir") ||
+	                                          detail.name.equalsIgnoreCase("armoir_handle") ||
+	                                          detail.name.equalsIgnoreCase("armoir_inside") ||
+	                                          detail.name.equalsIgnoreCase("armoir_mid1_2") ||
 	                                          detail.name.equalsIgnoreCase("ashes"))))
 		return showPagedDocument(data, section, script, detail, testClick != nullptr, depth);
 	const bool still = isLocalName(detail.media, ".pcx");
@@ -2619,6 +2624,10 @@ static bool isSinglePageDocument(const AgesBlock &document) {
 	       document.events[1].instructions.size() == 2 && document.events[1].instructions.front().opcode == 0x2f;
 }
 
+static Common::String inventorySignal(Common::FSDirectory &data, uint16 flag, const Common::String &viewName,
+                                      const AgesFlags &flags);
+static uint16 chooseInventoryItem(Common::FSDirectory &data, const AgesFlags &flags);
+
 bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
                                          const AgesBlock &document, bool verifyOnly, uint depth) {
 	AgesFlags flags = _flags;
@@ -2647,6 +2656,7 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 	const bool collectible = document.name.equalsIgnoreCase("holy_card");
 	const bool counter = document.name.equalsIgnoreCase("counter");
 	const bool lockboxInventory = document.name.equalsIgnoreCase("inv18");
+	const bool armoireHandle = document.name.equalsIgnoreCase("armoir_handle");
 	const auto orderedEvent = [&](uint i) { return collectible || counter ? document.events.size() - i - 1 : i; };
 	const auto drawPage = [&]() {
 		if (page.empty())
@@ -2696,6 +2706,12 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 		Common::String filename;
 		for (const auto &action : result.actions) {
 			switch (action.kind) {
+			case AgesEntryAction::kBlackPalette:
+				fadePaletteToBlack(action.first);
+				break;
+			case AgesEntryAction::kClearScreen:
+				_system->fillScreen(action.first);
+				break;
 			case AgesEntryAction::kSetMusic:
 				// The native fade is scheduled by the media player.
 				if (!action.media.equalsIgnoreCase("fade"))
@@ -2800,7 +2816,7 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 		return false;
 	if (document.kind == 0 || document.name.equalsIgnoreCase("todo_list_drawer")) {
 		AgesEntryResult background;
-		if (document.name.equalsIgnoreCase("wolf_tooth")) {
+		if (document.name.equalsIgnoreCase("wolf_tooth") || document.name.equalsIgnoreCase("armoir_inside")) {
 			const auto opening = resolveDiscFile(data, section, listDiscSections(data), document.media, true);
 			Common::Point topLeft(-1, -1);
 			if (opening.empty() || !playSceneMovie(data, opening, &topLeft) || !grabOpening(topLeft))
@@ -2814,19 +2830,31 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 	}
 	if (!apply(init, closed, flags))
 		return false;
-	const auto execute = [&](uint index) {
-		if (!enabled.getValOrDefault(index, true))
-			return false;
+	const auto execute = [&](uint index, uint16 item = 0) {
 		AgesEntryResult result;
 		AgesFlags pending = flags;
 		AgesSceneFlags pendingScenes = scenes;
 		AgesCall call;
-		if (!script.executeViewEvent(document, index, pending, pendingScenes, result, &call) ||
-		    result.view || !result.script.empty())
+		if (item) {
+			const auto name = inventorySignal(data, item, document.name, pending);
+			if (name.empty() || !pending.getValOrDefault(item) || pending.getValOrDefault(item + 60))
+				return false;
+			pending[item + 60] = true;
+			if (!script.executeSignal(document, name, 0, pending, pendingScenes, result, &call))
+				return false;
+		} else if (!enabled.getValOrDefault(index, true) ||
+		           !script.executeViewEvent(document, index, pending, pendingScenes, result, &call)) {
+			return false;
+		}
+		if (result.view || !result.script.empty())
 			return false;
 		const uint noteCount = notes.size();
 		bool ok = apply(result, closed, pending);
-		if (ok && call.kind == AgesCall::kDetail) {
+		for (uint calls = 0; ok && call.kind == AgesCall::kDetail; ++calls) {
+			if (calls >= 16) {
+				ok = false;
+				break;
+			}
 			const auto *child = script.findDetail(call.target);
 			const uint originalNotes = _notebook.size();
 			AgesFlags originalFlags = Common::move(_flags);
@@ -2842,8 +2870,10 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 			for (uint i = originalNotes; ok && i < _notebook.size(); ++i)
 				notes.push_back(Common::move(_notebook[i]));
 			_notebook.resize(originalNotes);
-			ok = ok && script.resumeCall(document, call, pending, pendingScenes, result) &&
+			AgesCall next;
+			ok = ok && script.resumeCall(document, call, pending, pendingScenes, result, &next) &&
 			     !result.view && result.script.empty() && apply(result, closed, pending);
+			call = next;
 		}
 		if (ok && call.kind == AgesCall::kMenu) {
 			Common::Array<AgesMenuChoice> choices;
@@ -2924,7 +2954,22 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 		if (!execute(right) || !flags.getValOrDefault(301) || !execute(right) || !closed)
 			return false;
 	} else if (verifyOnly && lockboxInventory) {
-		if (!execute(left) || !flags.getValOrDefault(119))
+		if (!execute(left) || !flags.getValOrDefault(119) || !execute(right) || !flags.getValOrDefault(114))
+			return false;
+	} else if (verifyOnly && armoireHandle) {
+		if (!execute(0, 114) || !flags.getValOrDefault(174) || !closed)
+			return false;
+	} else if (verifyOnly && document.name.equalsIgnoreCase("armoir")) {
+		if (!execute(right) || !flags.getValOrDefault(109) || !closed)
+			return false;
+	} else if (verifyOnly && document.name.equalsIgnoreCase("armoir_inside")) {
+		if (!execute(1) || !flags.getValOrDefault(109) || !execute(0) || !closed)
+			return false;
+	} else if (verifyOnly && document.name.equalsIgnoreCase("armoir_mid1")) {
+		if (!execute(3) || !flags.getValOrDefault(109) || !execute(1) || !closed)
+			return false;
+	} else if (verifyOnly && document.name.equalsIgnoreCase("armoir_mid1_2")) {
+		if (!flags.getValOrDefault(109) || !execute(right) || !execute(left) || !closed)
 			return false;
 	} else if (verifyOnly && document.name.equalsIgnoreCase("wolf_tooth")) {
 		if (!execute(right) || !flags.getValOrDefault(112) || !execute(left) || (!closed && !execute(left)) || !closed)
@@ -3011,6 +3056,16 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 			while (_eventMan->pollEvent(event)) {
 				if (event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE)
 					closed = true;
+				if (armoireHandle && event.type == Common::EVENT_KEYDOWN && !event.kbdRepeat &&
+				    event.kbd.keycode == Common::KEYCODE_i) {
+					const uint16 item = chooseInventoryItem(data, flags);
+					if (item && !execute(0, item) && !shouldQuit()) {
+						GUI::MessageDialog notice("L'oggetto non si può usare qui.");
+						notice.runModal();
+					}
+					if (!closed)
+						drawPage();
+				}
 				if (event.type != Common::EVENT_LBUTTONUP)
 					continue;
 				const int index = hotspotAt(event.mouse);
@@ -3039,7 +3094,7 @@ static bool isPanoramaDocumentCall(const AgesScript &script, const AgesCall &cal
 	                  detail->name.equalsIgnoreCase("newspaper") || detail->name.equalsIgnoreCase("dresser_lock") ||
 	                  detail->name.equalsIgnoreCase("floorboard") ||
 	                  detail->name.equalsIgnoreCase("ashes") || detail->name.equalsIgnoreCase("cart_closeup") ||
-	                  detail->name.equalsIgnoreCase("vase_mid") ||
+	                  detail->name.equalsIgnoreCase("vase_mid") || detail->name.equalsIgnoreCase("armoir") ||
 	                  isSinglePageDocument(*detail));
 }
 
@@ -3061,7 +3116,9 @@ static Common::String inventorySignal(Common::FSDirectory &data, uint16 flag, co
 	if (!readGameText(data, flag + 160, targets))
 		return {};
 
-	if (targets.hasPrefix("~!")) {
+	if (targets.hasPrefix("~~")) {
+		targets = targets.substr(2);
+	} else if (targets.hasPrefix("~!")) {
 		uint id = 0;
 		uint index = 2;
 		for (; index < targets.size() && Common::isDigit(targets[index]); ++index) {
@@ -5690,6 +5747,29 @@ bool BlackDahliaEngine::verifyC19Vase(Common::FSDirectory &data) {
 	return true;
 }
 
+bool BlackDahliaEngine::verifyC19Armoire(Common::FSDirectory &data) {
+	const auto section = readDiscSection(data, 3);
+	const Common::Path path("BDAHLIA/SCRIPT/C19A.AEX");
+	AgesScript script;
+	_flags[118] = true; // Awarded by the floorboard in C16A.
+	if (section.empty() || !inspectInventoryDocument(data, 118, true) || !_flags.getValOrDefault(114) ||
+	    !loadAgesScript(data, path, script))
+		return false;
+	const AgesPanorama current{path, section.appendComponent("C19S1.PCX"), 0x0ebe};
+	const auto *room = findView(script, &current, current.media);
+	const uint armoire = 4;
+	ViewInteractionState state;
+	state.enabled[armoire] = true;
+	if (!room || !supportsViewHotspot(script, *room, armoire) ||
+	    !runViewCalls(data, section, script, *room, armoire, state, {}, true) ||
+	    !_flags.getValOrDefault(109) || !_sceneFlags.getValOrDefault("cin2d1c")) {
+		warning("Black Dahlia: could not open the armoire and recover the invitation");
+		return false;
+	}
+	debug(1, "Black Dahlia: verified the ring's inventory route and the C19A invitation");
+	return true;
+}
+
 bool BlackDahliaEngine::verifyLibrary(Common::FSDirectory &data) {
 	const Common::Path section = readDiscSection(data, 2);
 	const Common::Path scriptPath("BDAHLIA/SCRIPT/C09B.AEX");
@@ -6888,6 +6968,9 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 38) {
 		if (!verifyC19Vase(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il vaso di C19A.");
+	} else if (bootMode == 39) {
+		if (!verifyC19Armoire(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare l'armadio di C19A.");
 	} else if (bootMode == 33 || bootMode == 34) {
 		if (!verifyDresserLock(data, bootMode == 34))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare la serratura di C16A.");

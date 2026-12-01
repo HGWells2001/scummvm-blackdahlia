@@ -22,7 +22,7 @@
 - [ ] Verificare il rilevamento e l'avvio sui layout originali disponibili senza preparazione manuale, incluse varianti e immagini disco ove presenti.
 - [ ] Ripetere un collaudo completo dall'apertura ai titoli di coda e documentare la copertura dei rami, delle soluzioni degli enigmi e dei salvataggi. Correggere ogni bug bloccante emerso.
 
-- [ ] Verificare la seconda chiave della cassetta, il posizionamento originale dei controlli di P15, la ripresa dopo un tentativo interrotto e il percorso continuo fino all'uso del dente. Sono collaudati la chiave della cassettiera e il recupero del dente.
+- [ ] Verificare il posizionamento originale dei controlli di P15, la ripresa dopo un tentativo interrotto e il percorso continuo fino all'uso del dente. Sono collaudati la chiave della cassettiera e il recupero del dente.
 
 - [ ] Collaudare da C12A a C15A tramite la mappa. Il modo 32 verifica le ceneri, il taccuino e lo sblocco di C15A. Completare la dissolvenza MUSIC=FADE e gli eventi DW215.
 
@@ -30,4 +30,4 @@
 
 - [ ] Verificare insieme il percorso telefonico C17A, il carretto di C18A, il vaso e l'armadio di C19A. Il carretto e il passaggio a C19A sono collaudati nel modo 37.
 
-- [ ] Completare l'invito dall'armadio C19A e il percorso di C26A. Le tre visite al vaso e il flag 111 sono collaudati nel modo 38.
+- [ ] Completare il percorso di C26A e il ritorno a C13A. I modi 38 e 39 verificano le tre visite al vaso, le due chiavi, l'apertura dell'armadio e l'invito.

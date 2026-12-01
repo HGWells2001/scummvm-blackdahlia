@@ -212,3 +212,7 @@ Il dettaglio a `0x095a` usa il flag 108. Il clic a `0x09dc` riproduce JP218D, as
 ### Visite al vaso in C19A
 
 Il gestore a `0x1245` apre vase_mid, vase e vase_stuff. La prima visita imposta 110 e 37 a `0x1575` e `0x1591`. La seconda chiama CIN219B a `0x1541`, imposta 315 e riprende il chiamante fino al trasferimento in N2 a `0x129f`. La terza acquisisce la foto con 111 a `0x14f8`. Il modo 38 percorre le tre visite e verifica che la foto si aggiunga soltanto nell'ultima.
+
+### Armadio e invito di C19A
+
+La voce 274 di GAMETEXT.TF contiene `~~armoir_handle`. INVENTOR.AEX assegna il sigillo con il flag 114. La vista del manico invia il segnale `use_inventory`, verifica il sigillo e imposta 174. La chiamata riprende nell'armadio, apre `armoir_inside` e conduce all'invito `armoir_mid1_2`, che assegna 109 nella sua inizializzazione. Il modo 39 verifica il percorso e i due lati dell'invito.
