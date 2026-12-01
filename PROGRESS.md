@@ -320,3 +320,9 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 
 - La prova 34 parte da C16A/N2 e verifica il pavimento, il prelievo della cassetta, l'apertura di INV18 e l'estrazione della chiave prima della serratura P15 e del dente. Il modo 33 parte con la chiave. Build Windows Release x64, rilevamento e modi 34, 33, 24, 17 e 7 passati. Log in `%TEMP%/blackdahlia-tests-3fe41c789a3a4daaaa619955e0e6d1ea`.
 - Riprendere dal percorso di ingresso C13A → C16A, dalla scena delle ceneri e dal ritorno a C13A per sbloccare C15A. Il collaudo dei dettagli di C16A parte dal panorama della camera. Rimangono da verificare la visita intera, la seconda chiave e il percorso fino al finale.
+
+## Ripresa al limite dell'1% residuo
+
+- Il modo 32 ha eseguito i primi dialoghi di C13A, la camminata C16A/N1 → N2, CIN2D1B dalle ceneri, l'annotazione e BS213IB1 al ritorno, sbloccando C15A. Log in `%TEMP%/blackdahlia-tests-dafb26b1fcbe453d83750a16e1d4e6f4`. La dissolvenza musicale delle ceneri è ancora da riprodurre.
+- Riprendere dall'ingresso di C15A sulla mappa 3. Analizzare DW215PC e lo sblocco seguente. Verificare anche la catena C12A → C13A → C16A → C13A → C15A attraverso la mappa, le due chiavi in INV18 e l'uso del dente. Il confronto visivo dei panorami con l'eseguibile originale e il collaudo fino al finale restano aperti.
+- La build integrata Windows Release x64 ha superato rilevamento, modi 7, 8, 10, 20, 28 e 34 e caricamento da launcher. Log in `%TEMP%/blackdahlia-tests-479f02eb415b41c6950268ef8ee69b02`.

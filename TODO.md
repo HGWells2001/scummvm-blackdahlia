@@ -23,3 +23,5 @@
 - [ ] Ripetere un collaudo completo dall'apertura ai titoli di coda e documentare la copertura dei rami, delle soluzioni degli enigmi e dei salvataggi. Correggere ogni bug bloccante emerso.
 
 - [ ] Verificare la seconda chiave della cassetta, il posizionamento originale dei controlli di P15, la ripresa dopo un tentativo interrotto e il percorso continuo fino all'uso del dente. Sono collaudati la chiave della cassettiera e il recupero del dente.
+
+- [ ] Collaudare da C12A a C15A tramite la mappa. Il modo 32 verifica le ceneri, il taccuino e lo sblocco di C15A. Completare la dissolvenza MUSIC=FADE e gli eventi DW215.

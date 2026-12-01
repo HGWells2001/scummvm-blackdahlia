@@ -21,3 +21,5 @@
 - Il modo 31 verifica l'ingresso di CD2A, il dialogo di C12A/N0 e il primo panorama di C12A. Usa un timeout di almeno 500 secondi.
 
 - I modi 33 e 34 verificano P15 e la raccolta del dente. Il modo 34 recupera prima la cassetta e la chiave attraverso l'inventario. Usa almeno 160 secondi.
+
+- Il modo 32 verifica C13A, la visita a C16A, le ceneri, il taccuino e lo sblocco di C15A. Usa un timeout di 600 secondi.

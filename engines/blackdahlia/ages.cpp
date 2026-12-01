@@ -681,6 +681,11 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 				if (!readLiteral(first, media) || media.empty())
 					return false;
 				pending.actions.push_back({AgesEntryAction::kSetMusic, Common::move(media)});
+			} else if (name.equalsIgnoreCase("cd") && record[5] == 2) {
+				Common::String location;
+				if (!readLiteral(first, location) || location.empty())
+					return false;
+				pending.actions.push_back({AgesEntryAction::kSelectDisc, Common::move(location)});
 			} else if (name.equalsIgnoreCase("toolbar") && record[5] == 1) {
 				pending.actions.push_back({AgesEntryAction::kSetToolbar, {}, first});
 			} else if (name.equalsIgnoreCase("cursor") && record[5] == 1) {
@@ -731,7 +736,7 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 			break;
 		}
 		case 0x1c: {
-			if (size != 16 || record[9] || record[10] || record[11] || READ_LE_UINT32(record + 12))
+			if (size != 16 || record[9] || record[10] > 1 || record[11] > 1 || READ_LE_UINT32(record + 12))
 				return false;
 			Common::String name, media;
 			if (!readSymbol(READ_LE_UINT16(record + 3), name) ||
@@ -1081,7 +1086,7 @@ Common::Array<AgesViewLink> AgesScript::getLinkedViews(const AgesBlock &view, co
 				if (const auto *external = findExternalMovie(READ_LE_UINT16(record + 3)))
 					movie = external->media;
 			} else if (instruction.opcode == kMovieRecord && size == 16 &&
-			           !READ_LE_UINT32(record + 9) && !READ_LE_UINT16(record + 13) && !record[15]) {
+			           !record[9] && record[10] <= 1 && record[11] <= 1 && !READ_LE_UINT32(record + 12)) {
 				readMedia(READ_LE_UINT16(record + 5), movie);
 			}
 			if (movie.empty()) {

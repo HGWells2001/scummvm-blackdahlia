@@ -218,6 +218,7 @@ private:
 	bool visitMovieDialogue(Common::FSDirectory &data, const AgesPanorama &current, const AgesScript &script,
 	                        const AgesBlock &view, AgesPanorama &next,
 	                        const Common::Array<Common::Array<uint16>> &testChoices = {});
+	bool verifyC13Dialogue(Common::FSDirectory &data);
 	bool visitEncounter(Common::FSDirectory &data, const AgesPanorama &current, const AgesScript &script,
 	                    const AgesBlock &view, AgesPanorama &next, int testShot = 0);
 	bool moveEncounter(Common::FSDirectory &data, const AgesPanorama &current, const AgesScript &script,
@@ -2415,7 +2416,8 @@ bool BlackDahliaEngine::showScriptDetail(Common::FSDirectory &data, const Common
 	                                          detail.name.equalsIgnoreCase("counter") ||
 	                                          detail.name.equalsIgnoreCase("wolf_tooth") ||
 	                                          detail.name.equalsIgnoreCase("floorboard") ||
-	                                          detail.name.equalsIgnoreCase("lockbox"))))
+	                                          detail.name.equalsIgnoreCase("lockbox") ||
+                                           detail.name.equalsIgnoreCase("ashes"))))
 		return showPagedDocument(data, section, script, detail, testClick != nullptr, depth);
 	const bool still = isLocalName(detail.media, ".pcx");
 	if (!still && !isLocalName(detail.media, ".ssk") && !isLocalName(detail.media, ".smk"))
@@ -2679,6 +2681,11 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 		Common::String filename;
 		for (const auto &action : result.actions) {
 			switch (action.kind) {
+			case AgesEntryAction::kSetMusic:
+				// The native fade is scheduled by the media player.
+				if (!action.media.equalsIgnoreCase("fade"))
+					return false;
+				break;
 			case AgesEntryAction::kSetSubtitle:
 				// Subtitle rendering for original movies is handled separately.
 				break;
@@ -2907,6 +2914,9 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 	} else if (verifyOnly && document.name.equalsIgnoreCase("wolf_tooth")) {
 		if (!execute(right) || !flags.getValOrDefault(112) || !execute(left) || (!closed && !execute(left)) || !closed)
 			return false;
+	} else if (verifyOnly && document.name.equalsIgnoreCase("ashes")) {
+		if (!execute(right) || !closed || !scenes.getValOrDefault("cin2d1b") || notes.size() != 1)
+			return false;
 	} else if (verifyOnly && document.name.equalsIgnoreCase("read_book1")) {
 		if (!flags.getValOrDefault(301))
 			return false;
@@ -3001,7 +3011,8 @@ static bool isPanoramaDocumentCall(const AgesScript &script, const AgesCall &cal
 	                  detail->name.equalsIgnoreCase("mug_book") || detail->name.equalsIgnoreCase("phone") ||
 	                  detail->name.equalsIgnoreCase("holy_card") || detail->name.equalsIgnoreCase("counter") ||
 	                  detail->name.equalsIgnoreCase("newspaper") || detail->name.equalsIgnoreCase("dresser_lock") ||
-	                  detail->name.equalsIgnoreCase("floorboard") || isSinglePageDocument(*detail));
+	                  detail->name.equalsIgnoreCase("floorboard") ||
+	                  detail->name.equalsIgnoreCase("ashes") || isSinglePageDocument(*detail));
 }
 
 static Common::String inventorySignal(Common::FSDirectory &data, uint16 flag, const Common::String &viewName,
@@ -5430,6 +5441,82 @@ bool BlackDahliaEngine::verifySchoolDialogue(Common::FSDirectory &data) {
 	return true;
 }
 
+bool BlackDahliaEngine::verifyC13Dialogue(Common::FSDirectory &data) {
+	const auto section = readDiscSection(data, 3);
+	if (section.empty())
+		return false;
+	const auto arrive = [&](const char *name, const char *from, AgesPanorama &current) {
+		Common::Array<Audio::SoundHandle> samples;
+		const bool entered = runScriptChain(data, name, {}, from, section, _flags, _sceneFlags, current, samples);
+		for (auto &sample : samples)
+			_mixer->stopHandle(sample);
+		return entered;
+	};
+	const auto dialogue = [&](const AgesPanorama &current, const Common::Array<uint16> &choices, bool unlocked) {
+		AgesScript script;
+		if (current.blockOffset != 0x1c39 || current.verticalOffset != 156 || !loadAgesScript(data, current.script, script))
+			return false;
+		const auto *view = findView(script, &current, current.media);
+		ViewInteractionState state;
+		const uint interview = 2;
+		bool display = true;
+		if (!view || !enterOfficeView(data, section, script, *view, state, display) ||
+		    !supportsViewHotspot(script, *view, interview) || state.enabled.contains(interview))
+			return false;
+		state.enabled[interview] = true;
+		Common::Array<AgesMenuChoice> available;
+		if (!script.getMenuChoices(*view, 1, _flags, _sceneFlags, available) ||
+		    (Common::find_if(available.begin(), available.end(), [](const AgesMenuChoice &choice) {
+			    return choice.offset == 0x1cc1;
+		    }) != available.end()) != unlocked)
+			return false;
+		for (uint16 choice : choices) {
+			if (!runViewCalls(data, section, script, *view, interview, state, {choice}))
+				return false;
+		}
+		return true;
+	};
+	AgesPanorama current, residence, returned;
+	if (!arrive("c13a.aex", "c12a", current) || !dialogue(current, {0x1c85, 0x1ca3}, false) ||
+	    !_sceneFlags.getValOrDefault("bs213ia") || !_sceneFlags.getValOrDefault("bs213ib") || _flags.getValOrDefault(33) ||
+	    !arrive("c16a.aex", "c13a", residence) || _sceneFlags.getValOrDefault("cin2d1b"))
+		return false;
+
+	AgesScript house;
+	if (!loadAgesScript(data, residence.script, house))
+		return false;
+	const auto *outside = findView(house, &residence, residence.media);
+	Common::Array<Common::String> labels;
+	Common::Array<PanoramaHotspot> regions;
+	const auto links = linkedPanoramas(data, house, &residence, residence.script, residence.media, labels, regions, &_flags, &_sceneFlags);
+	const auto link = Common::find_if(links.begin(), links.end(), [](const PanoramaLink &candidate) {
+		return candidate.view.blockOffset == 0x0b90;
+	});
+	bool display = true;
+	ViewInteractionState exterior;
+	AgesPanorama bedroom;
+	if (!outside || link == links.end() || !enterOfficeView(data, section, house, *outside, exterior, display) ||
+	    !walkScriptView(data, section, house, *outside, *link, exterior, bedroom))
+		return false;
+	const auto *inside = findView(house, &bedroom, bedroom.media);
+	ViewInteractionState interior;
+	const uint ashes = 3;
+	const uint notesBefore = _notebook.size();
+	if (!inside || !enterOfficeView(data, section, house, *inside, interior, display) ||
+	    !supportsViewHotspot(house, *inside, ashes))
+		return false;
+	interior.enabled[ashes] = true;
+	if (!runViewCalls(data, section, house, *inside, ashes, interior, {}, true) ||
+	    !_sceneFlags.getValOrDefault("cin2d1b") || _notebook.size() != notesBefore + 1 ||
+	    !arrive("c13a.aex", "c16a", returned) || !dialogue(returned, {0x1cc1}, true) ||
+	    !_sceneFlags.getValOrDefault("bs213ib1") || !_flags.getValOrDefault(33)) {
+		warning("Black Dahlia: C13A did not unlock C15A after the original C16A ashes scene");
+		return false;
+	}
+	debug(1, "Black Dahlia: verified C13A interviews, C16A's ashes and the C15A unlock");
+	return true;
+}
+
 bool BlackDahliaEngine::verifyLibrary(Common::FSDirectory &data) {
 	const Common::Path section = readDiscSection(data, 2);
 	const Common::Path scriptPath("BDAHLIA/SCRIPT/C09B.AEX");
@@ -5776,6 +5863,16 @@ bool BlackDahliaEngine::runScriptChain(Common::FSDirectory &data, Common::String
 				ambientVolume = action.first;
 				_mixer->setChannelVolume(ambient.handle, action.first * Audio::Mixer::kMaxChannelVolume / 100);
 				break;
+			case AgesEntryAction::kSelectDisc: {
+				const int target = readScriptGeography(data, action.media) / 100;
+				if (target > 0) {
+					const auto requested = readDiscSection(data, target);
+					if (requested.empty())
+						return false;
+					section = requested;
+				}
+				break;
+			}
 			case AgesEntryAction::kSetMusic: {
 				if (action.media.equalsIgnoreCase("stop")) {
 					_sceneMusic.close();
@@ -6035,15 +6132,18 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	const auto scriptName = scriptPath.baseName();
 	const bool ownOffice = scriptName.equalsIgnoreCase("C02A.AEX") || scriptName.equalsIgnoreCase("C02B.AEX");
 	const bool firstLocation = scriptName.equalsIgnoreCase("C01A.AEX") || scriptName.equalsIgnoreCase("C03A.AEX") ||
-	                           scriptName.equalsIgnoreCase("C03B.AEX") || scriptName.equalsIgnoreCase("C05A.AEX");
+	                           scriptName.equalsIgnoreCase("C03B.AEX") || scriptName.equalsIgnoreCase("C05A.AEX") ||
+	                           scriptName.equalsIgnoreCase("C13A.AEX");
 	const bool depot = scriptName.equalsIgnoreCase("C06A.AEX") || scriptName.equalsIgnoreCase("C06B.AEX");
 	const bool library = scriptName.equalsIgnoreCase("C09B.AEX");
 	const bool club = scriptName.equalsIgnoreCase("C07B.AEX");
 	const bool ernie = scriptName.equalsIgnoreCase("C08B.AEX");
-	if (!singlePass && (ownOffice || firstLocation || depot || library || club || ernie || encounter || school)) {
+	const bool residence = scriptName.equalsIgnoreCase("C16A.AEX");
+	if (!singlePass && (ownOffice || firstLocation || depot || library || club || ernie || encounter || school || residence)) {
 		const auto *view = findView(sceneScript, panorama, media);
 		if (view && ((ownOffice && (view->name.equalsIgnoreCase("C02N1") || view->name.equalsIgnoreCase("N2"))) ||
 		             ((firstLocation || encounter || school) && view->name.equalsIgnoreCase("N1")) ||
+		             (residence && (view->name.equalsIgnoreCase("N1") || view->name.equalsIgnoreCase("N2"))) ||
 		             (club && (view->name.equalsIgnoreCase("N1") || view->name.equalsIgnoreCase("C07N2"))) ||
 		             (ernie && (view->name.equalsIgnoreCase("N1") || view->name.equalsIgnoreCase("N2") ||
 		                        view->name.equalsIgnoreCase("N3"))) ||
@@ -6596,6 +6696,9 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 31) {
 		if (!verifySchoolDialogue(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il dialogo di C12A.");
+	} else if (bootMode == 32) {
+		if (!verifyC13Dialogue(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare il dialogo di C13A.");
 	} else if (bootMode == 33 || bootMode == 34) {
 		if (!verifyDresserLock(data, bootMode == 34))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare la serratura di C16A.");

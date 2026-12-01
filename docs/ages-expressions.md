@@ -196,3 +196,7 @@ Nel gruppo di risorse SMK panoramiche da almeno 1600 pixel di larghezza, 86 file
 ### Cassetta e serratura P15
 
 C16A assegna 118 a `0x110e`. La vista INV18 di INVENTOR.AEX a `0x1af8` presenta la cassetta e assegna 119 a `0x1bd0`. La voce 279 di GAMETEXT.TF contiene `~!112~dresser_lock`. Il segnale della serratura a `0x0d89` invoca il comando 15 con 224 e riprende la condizione successiva dopo il puzzle. Il PE passa da `0x407806` a `0x4205ec`. Le immagini e i tre suoni sono in P15. Le transizioni sono a `0x497aa0` e la sequenza verificata a `0x420945` usa il confronto con la tabella a `0x497a7c`. Con 224 impostato, il dettaglio a `0x0e0e` consente di prendere il dente e assegna 112 a `0x0eac`. La verifica visiva con l'eseguibile originale e il percorso della seconda chiave restano aperti.
+
+### Ceneri di C16A e riapertura del dialogo di C13A
+
+Le assegnazioni CD passano da `0x419150` a `0x403fe9` e consultano DISKGEOG.DEF. Una chiave senza corrispondenza mantiene la sezione corrente. In C16A il filmato di camminata C16W12 usa le opzioni di presentazione del record `0x1b` a `0x0a23`. Il dettaglio delle ceneri usa `0x1c` a `0x1243` per CIN2D1B e annota la voce 322 dopo il dettaglio delle rune. La scelta a `0x1cc1` in C13A richiede CIN2D1B e BS213IB prima di impostare 33. Il modo 32 verifica questa catena. MUSIC=FADE imposta i valori letti a `0x412231` e `0x41224b`. La dissolvenza resta da implementare.
