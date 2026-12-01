@@ -28,6 +28,6 @@
 
 - [ ] Ottenere durante il gioco tutti i prerequisiti di CD2B. Il modo 35 verifica il rientro di C15A con i tre dialoghi e i flag necessari predisposti e l'arrivo in C15B. Completare la cassaforte e lo studio di C15B.
 
-- [ ] Verificare insieme il percorso telefonico C17A, il carretto di C18A, il vaso e l'armadio di C19A. Il carretto e il passaggio a C19A sono collaudati nel modo 37.
+- [ ] Verificare insieme il percorso telefonico C17A, il carretto di C18A, il vaso e l'armadio di C19A. I modi 36–39 collaudano le singole sequenze, inclusi il numero errato e il trasferimento C17A → C18A.
 
 - [ ] Completare il percorso di C26A e il ritorno a C13A. I modi 38 e 39 verificano le tre visite al vaso, le due chiavi, l'apertura dell'armadio e l'invito.

@@ -223,6 +223,7 @@ private:
 	bool verifyC18Cart(Common::FSDirectory &data);
 	bool verifyC19Vase(Common::FSDirectory &data);
 	bool verifyC19Armoire(Common::FSDirectory &data);
+	bool verifyC17Phone(Common::FSDirectory &data);
 	bool visitEncounter(Common::FSDirectory &data, const AgesPanorama &current, const AgesScript &script,
 	                    const AgesBlock &view, AgesPanorama &next, int testShot = 0);
 	bool moveEncounter(Common::FSDirectory &data, const AgesPanorama &current, const AgesScript &script,
@@ -511,6 +512,41 @@ static Common::Array<Common::Path> resolveSceneResources(Common::FSDirectory &da
 	return paths;
 }
 
+static Common::SeekableReadStream *alignConvertedSmackerFrame(Common::SeekableReadStream &file) {
+	// This conversion has a first frame whose byte count includes the low
+	// size bits. ScummVM's decoder expects a four-byte aligned payload.
+	file.seek(12);
+	const uint32 frames = file.readUint32LE();
+	file.seek(20);
+	const uint32 flags = file.readUint32LE();
+	file.seek(52);
+	const uint32 trees = file.readUint32LE();
+	if (!frames || frames > 10000 || (flags & 1) || file.size() > 32 * 1024 * 1024)
+		return nullptr;
+	file.seek(104);
+	const uint32 first = file.readUint32LE();
+	if ((first & 3) != 2)
+		return nullptr;
+	const uint64 firstEnd = 104 + 5ULL * frames + trees + first;
+	uint64 end = firstEnd;
+	for (uint32 i = 1; i < frames; ++i)
+		end += file.readUint32LE() & ~3U;
+	if (file.err() || end != uint64(file.size()) || firstEnd >= end)
+		return nullptr;
+
+	byte *buffer = static_cast<byte *>(malloc(end + 2));
+	if (!buffer)
+		return nullptr;
+	file.seek(0);
+	if (file.read(buffer, firstEnd) != firstEnd || file.read(buffer + firstEnd + 2, end - firstEnd) != end - firstEnd) {
+		free(buffer);
+		return nullptr;
+	}
+	buffer[firstEnd] = buffer[firstEnd + 1] = 0;
+	WRITE_LE_UINT32(buffer + 104, first + 2);
+	return new Common::MemoryReadStream(buffer, end + 2, DisposeAfterUse::YES);
+}
+
 static bool openSmacker(Common::FSDirectory &data, const Common::Path &path, Video::SmackerDecoder &decoder,
                         bool *hasRingFrame = nullptr) {
 	Common::File *clip = new Common::File();
@@ -526,6 +562,12 @@ static bool openSmacker(Common::FSDirectory &data, const Common::Path &path, Vid
 	if (hasRingFrame) {
 		clip->seek(20);
 		*hasRingFrame = (clip->readUint32LE() & 1) != 0;
+	}
+	if (path.baseName().equalsIgnoreCase("hc217a.ssk")) {
+		if (auto *aligned = alignConvertedSmackerFrame(*clip)) {
+			delete clip;
+			return decoder.loadStream(aligned);
+		}
 	}
 	clip->seek(0);
 	return decoder.loadStream(clip);
@@ -2094,7 +2136,8 @@ bool BlackDahliaEngine::showTelephone(Common::FSDirectory &data, const Common::P
 		          (plan.actions.size() == 2 && plan.actions[0].kind == Action::kSetNextNode)))
 			exits.push_back(i);
 		else if (event.kind == 9 && plan.actions.size() == 2 &&
-		         plan.actions[0].kind == Action::kStopSample && plan.actions[1].kind == Action::kPlayOverlayMovie)
+		         plan.actions[0].kind == Action::kStopSample &&
+		         (plan.actions[1].kind == Action::kPlayOverlayMovie || plan.actions[1].kind == Action::kPlayMovie))
 			keys.push_back(i);
 		else
 			return false;
@@ -2191,6 +2234,9 @@ bool BlackDahliaEngine::showTelephone(Common::FSDirectory &data, const Common::P
 				draw();
 				break;
 			}
+			case Action::kSetSubtitle:
+				// Subtitle rendering for original movies is handled separately.
+				break;
 			case Action::kSetNextNode:
 				// The containing fixed view selects the next panorama after returning.
 				break;
@@ -2257,8 +2303,9 @@ bool BlackDahliaEngine::showTelephone(Common::FSDirectory &data, const Common::P
 			return false;
 		digits += char('0' + digit);
 		if (digits.size() == 6) {
-			// The native handler uses tables at 0x497474 (4) and 0x4974a4 (90).
-			const bool connected = digits == (dialCommand == 4 ? "267259" : "267404");
+			// The native handler selects one of the three six-digit tables at 0x497474.
+			const char *number = dialCommand == 4 ? "267259" : dialCommand == 16 ? "425637" : "267404";
+			const bool connected = digits == number;
 			if (dialCommand == 90 && digits == "267401")
 				flags[301] = true;
 			AgesCall prompt;
@@ -2657,6 +2704,7 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 	const bool counter = document.name.equalsIgnoreCase("counter");
 	const bool lockboxInventory = document.name.equalsIgnoreCase("inv18");
 	const bool armoireHandle = document.name.equalsIgnoreCase("armoir_handle");
+	const bool matchbook = document.name.equalsIgnoreCase("inv21");
 	const auto orderedEvent = [&](uint i) { return collectible || counter ? document.events.size() - i - 1 : i; };
 	const auto drawPage = [&]() {
 		if (page.empty())
@@ -2722,7 +2770,7 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 				break;
 			case AgesEntryAction::kPlayMovie: {
 				const auto path = resolveDiscFile(data, section, listDiscSections(data), action.media, true);
-				const bool grab = lockboxInventory && page.empty();
+				const bool grab = matchbook || (lockboxInventory && page.empty());
 				Common::Point topLeft(-1, -1);
 				if (path.empty() || !playSceneMovie(data, path, grab ? &topLeft : nullptr) || (grab && !grabOpening(topLeft)))
 					return false;
@@ -2971,6 +3019,16 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 	} else if (verifyOnly && document.name.equalsIgnoreCase("armoir_mid1_2")) {
 		if (!flags.getValOrDefault(109) || !execute(right) || !execute(left) || !closed)
 			return false;
+	} else if (verifyOnly && matchbook) {
+		const uint flip = 2, open = 4;
+		if (document.events.size() <= open || document.events[flip].offset != 0x1d58 ||
+		    document.events[open].offset != 0x1e03 || !flags.getValOrDefault(35))
+			return false;
+		if (!execute(open) || !scenes.getValOrDefault("inv21b1") || !execute(right) || !execute(flip)) {
+			warning("Black Dahlia: matchbook opening failed (flipped %d, open enabled %d, opened %d)",
+			        flags.getValOrDefault(331), enabled.getValOrDefault(open, true), scenes.getValOrDefault("inv21b1"));
+			return false;
+		}
 	} else if (verifyOnly && document.name.equalsIgnoreCase("wolf_tooth")) {
 		if (!execute(right) || !flags.getValOrDefault(112) || !execute(left) || (!closed && !execute(left)) || !closed)
 			return false;
@@ -3371,7 +3429,7 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 
 bool BlackDahliaEngine::inspectInventoryDocument(Common::FSDirectory &data, uint16 item, bool verifyOnly) {
 	AgesScript inventory;
-	if ((item != 103 && item != 118) || !_flags.getValOrDefault(item) ||
+	if ((item != 103 && item != 118 && item != 121) || !_flags.getValOrDefault(item) ||
 	    !loadAgesScript(data, Common::Path("BDAHLIA/SCRIPT/INVENTOR.AEX"), inventory))
 		return false;
 	const auto name = Common::String::format("inv%u", item - 100);
@@ -3409,7 +3467,7 @@ bool BlackDahliaEngine::showInventory(Common::FSDirectory &data, const Common::P
 	const uint16 item = chooseInventoryItem(data, _flags);
 	if (!item || shouldQuit())
 		return false;
-	if ((item == 103 || item == 118) ? inspectInventoryDocument(data, item) : runViewCalls(data, section, script, view, 0, state, {}, false, scriptPath, &next, item))
+	if ((item == 103 || item == 118 || item == 121) ? inspectInventoryDocument(data, item) : runViewCalls(data, section, script, view, 0, state, {}, false, scriptPath, &next, item))
 		return true;
 	GUI::MessageDialog notice("L'oggetto non si può usare qui.");
 	notice.runModal();
@@ -3457,7 +3515,8 @@ bool BlackDahliaEngine::supportsViewHotspot(const AgesScript &script, const Ages
 		return actions.size() == 3 || (actions[0].kind == Action::kBlackPalette &&
 		                              actions[1].kind == Action::kClearScreen && actions[2].kind == Action::kPlayMovie);
 	return (actions.size() == 1 && actions[0].kind == Action::kPlayMovie) ||
-	       (actions.size() == 2 && actions[0].kind == Action::kSetSubtitle && actions[1].kind == Action::kPlayMovie);
+	       (actions.size() >= 2 && actions.size() <= 3 && actions[0].kind == Action::kSetSubtitle &&
+	       actions[1].kind == Action::kPlayMovie && (actions.size() == 2 || actions[2].kind == Action::kSetInteraction));
 }
 
 bool BlackDahliaEngine::applyViewEvent(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
@@ -5770,6 +5829,64 @@ bool BlackDahliaEngine::verifyC19Armoire(Common::FSDirectory &data) {
 	return true;
 }
 
+bool BlackDahliaEngine::verifyC17Phone(Common::FSDirectory &data) {
+	const auto section = readDiscSection(data, 3);
+	_flags[121] = true; // Awarded by the winning C10B script.
+	const Common::Point photo(230, 160);
+	Common::String selected;
+	if (section.empty() || !inspectInventoryDocument(data, 121, true) ||
+	    !showWorldMap(data, "c15a", selected, &photo) || !selected.equalsIgnoreCase("c17a.aex"))
+		return false;
+	AgesPanorama outside;
+	Common::Array<Audio::SoundHandle> samples;
+	const bool entered = runScriptChain(data, selected, {}, "c15a", section, _flags, _sceneFlags, outside, samples);
+	for (auto &sample : samples)
+		_mixer->stopHandle(sample);
+	AgesScript script;
+	if (!entered || outside.blockOffset != 0x130e || !loadAgesScript(data, outside.script, script))
+		return false;
+	const auto *foyer = findView(script, &outside, outside.media);
+	ViewInteractionState foyerState;
+	bool display = true;
+	const uint guide = 3, card = 4;
+	if (!foyer || !enterOfficeView(data, section, script, *foyer, foyerState, display) ||
+	    !supportsViewHotspot(script, *foyer, card) || !applyViewEvent(data, section, script, *foyer, card, foyerState))
+		return false;
+	foyerState.enabled[guide] = true;
+	if (!runViewCalls(data, section, script, *foyer, guide, foyerState, {0x1370}) ||
+	    !runViewCalls(data, section, script, *foyer, guide, foyerState, {0x138e}) ||
+	    !_sceneFlags.getValOrDefault("hc217ia") || !_sceneFlags.getValOrDefault("hc217ib"))
+		return false;
+
+	Video::SmackerDecoder entrance;
+	AgesPanorama landing;
+	Common::Array<Common::String> labels;
+	Common::Array<PanoramaHotspot> regions;
+	const auto links = linkedPanoramas(data, script, &outside, outside.script, outside.media, labels, regions, &_flags, &_sceneFlags);
+	const auto link = Common::find_if(links.begin(), links.end(), [](const PanoramaLink &candidate) {
+		return candidate.view.blockOffset == 0x15b4;
+	});
+	if (link == links.end() || !openSmacker(data, outside.media, entrance) ||
+	    !walkScriptView(data, section, script, *foyer, *link, foyerState, landing, entrance.decodeNextFrame()))
+		return false;
+	const auto *view = findView(script, &landing, landing.media);
+	const auto *phone = script.findDetail(0x167c);
+	if (!view || !phone || !showTelephone(data, section, script, *phone, "012345") ||
+	    _sceneFlags.getValOrDefault("cin217b") || !showTelephone(data, section, script, *phone, "425637") ||
+	    !_sceneFlags.getValOrDefault("cin217b"))
+		return false;
+
+	ViewInteractionState phoneState;
+	const uint call = 1;
+	phoneState.enabled[call] = true;
+	AgesPanorama next;
+	if (!runViewCalls(data, section, script, *view, call, phoneState, {}, true, landing.script, &next) ||
+	    !next.script.baseName().equalsIgnoreCase("c18a.aex") || next.blockOffset != 0x075f || !_flags.getValOrDefault(36))
+		return false;
+	debug(1, "Black Dahlia: verified the matchbook reveal, C17A telephone and transfer to C18A");
+	return true;
+}
+
 bool BlackDahliaEngine::verifyLibrary(Common::FSDirectory &data) {
 	const Common::Path section = readDiscSection(data, 2);
 	const Common::Path scriptPath("BDAHLIA/SCRIPT/C09B.AEX");
@@ -6391,7 +6508,8 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	const bool library = scriptName.equalsIgnoreCase("C09B.AEX");
 	const bool club = scriptName.equalsIgnoreCase("C07B.AEX");
 	const bool ernie = scriptName.equalsIgnoreCase("C08B.AEX");
-	const bool residence = scriptName.equalsIgnoreCase("C16A.AEX") || scriptName.equalsIgnoreCase("C18A.AEX");
+	const bool residence = scriptName.equalsIgnoreCase("C16A.AEX") || scriptName.equalsIgnoreCase("C17A.AEX") ||
+	                       scriptName.equalsIgnoreCase("C18A.AEX");
 	const bool office = scriptName.equalsIgnoreCase("C15B.AEX");
 	const bool apartment = scriptName.equalsIgnoreCase("C19A.AEX");
 	if (!singlePass && (ownOffice || firstLocation || depot || library || club || ernie || encounter || school ||
@@ -6971,6 +7089,9 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 39) {
 		if (!verifyC19Armoire(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare l'armadio di C19A.");
+	} else if (bootMode == 36) {
+		if (!verifyC17Phone(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare il telefono di C17A.");
 	} else if (bootMode == 33 || bootMode == 34) {
 		if (!verifyDresserLock(data, bootMode == 34))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare la serratura di C16A.");

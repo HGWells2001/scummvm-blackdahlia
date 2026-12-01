@@ -891,7 +891,7 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 				pending.actions.push_back({AgesEntryAction::kOpenWorldMap, {}});
 			else if (command == 101 && !argument)
 				pending.actions.push_back({AgesEntryAction::kRefreshInventory, {}});
-			else if ((command == 4 || command == 90) && !argument)
+			else if ((command == 4 || command == 16 || command == 90) && !argument)
 				pending.actions.push_back({AgesEntryAction::kDialTelephone, {}, command});
 			else if (command == 9 && (argument == 2 || argument == 3))
 				pending.actions.push_back({AgesEntryAction::kAimTimedMovie, {}, argument});

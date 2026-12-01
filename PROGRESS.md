@@ -349,3 +349,10 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - Il modo 39 apre la cassetta nell'inventario, estrae le due chiavi e usa il sigillo per aprire l'armadio. Il dettaglio interno assegna il flag 109 quando viene esaminato l'invito. La prova predispone il solo possesso della cassetta e verifica entrambi i lati dell'invito.
 - Build Windows Release x64, rilevamento e modi 39, 34 e 7 passati. Log in `%TEMP%/blackdahlia-tests-f3abbd1fe4b4447e81496ec7e70f33e6`.
 - Riprendere dal collaudo congiunto della telefonata in C17A, dall'ultimo dialogo di C13A e dalla cassaforte di C15B.
+
+## Checkpoint dopo il telefono di C17A
+
+- Dall'inventario il fiammifero di C10B può essere aperto, richiuso e girato. Lo script abilita C17A. I dialoghi e i tasti del telefono usano le risorse originali. Una chiamata errata resta in C17A, quella corretta riproduce CIN217B e trasferisce a C18A.
+- Nell'edizione locale HC217A.SSK ha un primo blocco di lunghezza non allineata. La correzione in memoria ha consentito di riprodurre tutti i 666 fotogrammi. Il modo 36 predispone il solo possesso del fiammifero e verifica la sequenza fino a C18A.
+- Build Windows Release x64, rilevamento e modi 36, 39, 7, 18 e 23 passati. Log in `%TEMP%/blackdahlia-tests-72a56a062bad4577b6426f9a7d685b83`.
+- Riprendere dai dialoghi di ritorno in C13A e C15A, dalla cassaforte di C15B e dalla verifica della catena continua da C10B.

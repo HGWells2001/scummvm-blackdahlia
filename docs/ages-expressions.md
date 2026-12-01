@@ -216,3 +216,7 @@ Il gestore a `0x1245` apre vase_mid, vase e vase_stuff. La prima visita imposta 
 ### Armadio e invito di C19A
 
 La voce 274 di GAMETEXT.TF contiene `~~armoir_handle`. INVENTOR.AEX assegna il sigillo con il flag 114. La vista del manico invia il segnale `use_inventory`, verifica il sigillo e imposta 174. La chiamata riprende nell'armadio, apre `armoir_inside` e conduce all'invito `armoir_mid1_2`, che assegna 109 nella sua inizializzazione. Il modo 39 verifica il percorso e i due lati dell'invito.
+
+### Fiammifero e telefono di C17A
+
+L'INIT di INV21 imposta il flag 35. Aprire il fiammifero riproduce INV21B1, richiuderlo consente di girarlo. C17A usa il comando 16. La sequenza numerica si trova a `0x49748c` nel PE locale. Le azioni dei tasti usano filmati a schermo intero, con risposta diversa per un numero errato. La chiamata corretta dopo HC217IA esegue CIN217B, poi il chiamante imposta 36 e trasferisce in C18A. Nel file locale HC217A.SSK il primo pacchetto misura `0x6e2e` byte, mentre la dimensione Smacker standard riserva due bit bassi per i flag. La somma dichiarata dei pacchetti successivi corrisponde al file solo conservando quei due byte. Il motore ricostruisce un flusso allineato in memoria e il modo 36 verifica la riproduzione.
