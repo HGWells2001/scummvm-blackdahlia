@@ -362,3 +362,9 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - La cassaforte P11 usa il quadrante a 60 posizioni, la maschera della maniglia e i suoni originali. Il modo 40 verifica che una rotazione incompleta lasci chiusa la cassaforte, poi la apre e ispeziona il lasciapassare e tutte le sei pagine del fascicolo. L'evento AGES assegna i flag 222, 42 e 120, scrive nel taccuino e porta a C12B/N1.
 - Build Windows Release x64, rilevamento, modi 40, 7, 34, 39 e 20 e avvio da salvataggio passati. Log in `%TEMP%/blackdahlia-tests-743467eb0683472eaae5b3fcd0fbfc80`.
 - Riprendere da C12B e dai dialoghi C21B e C26B. Collaudare anche la resa visiva eseguibile della cassaforte e lo studio C15B in una partita continua.
+
+## Checkpoint dopo i dialoghi di ritorno in C13A e C15A
+
+- Il modo 41 seleziona i due dialoghi aggiuntivi di C13A, ottiene il flag 38 e riproduce DW215IB, DW215IC e DW215ID dalle scelte di C15A. Verifica che il solo invito mancante impedisca il passaggio a CD2B. Predispone gli esiti delle indagini precedenti e l'invito, acquisiti separatamente nei modi 32, 36, 38 e 39.
+- Build Windows Release x64, rilevamento e modi 41 e 7 passati. Log in `%TEMP%/blackdahlia-tests-da8b7edbbf7a46969b2be48fb3281304` e `%TEMP%/blackdahlia-tests-78b0ec95005f4d65a8265240671b4dc1`.
+- Riprendere da C21B e C26B e collaudare un percorso continuo dalla raccolta dei prerequisiti a CD2B.

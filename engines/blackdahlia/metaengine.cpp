@@ -221,7 +221,7 @@ private:
 	                        const Common::Array<Common::Array<uint16>> &testChoices = {});
 	bool verifyC13Dialogue(Common::FSDirectory &data);
 	bool verifyC15Safe(Common::FSDirectory &data);
-	bool verifyC15Transfer(Common::FSDirectory &data);
+	bool verifyC15Transfer(Common::FSDirectory &data, bool revisit);
 	bool verifyC18Cart(Common::FSDirectory &data);
 	bool verifyC19Vase(Common::FSDirectory &data);
 	bool verifyC19Armoire(Common::FSDirectory &data);
@@ -5923,7 +5923,7 @@ bool BlackDahliaEngine::verifyC15Safe(Common::FSDirectory &data) {
 	return false;
 }
 
-bool BlackDahliaEngine::verifyC15Transfer(Common::FSDirectory &data) {
+bool BlackDahliaEngine::verifyC15Transfer(Common::FSDirectory &data, bool revisit) {
 	const auto section = readDiscSection(data, 3);
 	const Common::Point photo(280, 360);
 	Common::String selected;
@@ -5954,10 +5954,43 @@ bool BlackDahliaEngine::verifyC15Transfer(Common::FSDirectory &data) {
 	    !applyViewEvent(data, section, script, *view, interview, state) || !_sceneFlags.getValOrDefault("dw215pc"))
 		return false;
 
-	// Later investigations supply these prerequisites. Keep the last flag
-	// absent first so that the original entry must stay in C15A.
-	_sceneFlags["dw215ib"] = _sceneFlags["dw215ic"] = _sceneFlags["dw215id"] = true;
-	_flags[111] = _flags[38] = true;
+	if (revisit) {
+		// Modes 36 and 38 cover the acquisition of these two scene flags and the photograph.
+		_sceneFlags["hc217ib"] = _sceneFlags["cin219b"] = true;
+		_flags[111] = true;
+		AgesPanorama newsOffice;
+		Common::Array<Audio::SoundHandle> samples;
+		const bool arrived = runScriptChain(data, "c13a", {}, "c19a", section, _flags, _sceneFlags, newsOffice, samples);
+		for (auto &sample : samples)
+			_mixer->stopHandle(sample);
+		AgesScript news;
+		if (!arrived || !loadAgesScript(data, newsOffice.script, news))
+			return false;
+		const auto *interviewView = findView(news, &newsOffice, newsOffice.media);
+		ViewInteractionState newsState;
+		newsState.enabled[2] = true;
+		if (!interviewView || _flags.getValOrDefault(38) ||
+		    !runViewCalls(data, section, news, *interviewView, 2, newsState, {0x1d29}) ||
+		    !_sceneFlags.getValOrDefault("bs213id") || _flags.getValOrDefault(38) ||
+		    !runViewCalls(data, section, news, *interviewView, 2, newsState, {0x1d51}) ||
+		    !_sceneFlags.getValOrDefault("bs213ie") || !_flags.getValOrDefault(38))
+			return false;
+		debug(1, "Black Dahlia: verified C13A's two follow-up choices and the flag for C26A");
+
+		// Mode 32 covers the earlier talk unlocked by the ashes.
+		_sceneFlags["bs213ib1"] = true;
+		for (uint16 choice : {0x1651, 0x1687, 0x16af}) {
+			if (!runViewCalls(data, section, script, *view, interview, state, {choice}))
+				return false;
+		}
+		if (!_sceneFlags.getValOrDefault("dw215ib") || !_sceneFlags.getValOrDefault("dw215ic") ||
+		    !_sceneFlags.getValOrDefault("dw215id"))
+			return false;
+	} else {
+		_sceneFlags["dw215ib"] = _sceneFlags["dw215ic"] = _sceneFlags["dw215id"] = true;
+		_flags[111] = _flags[38] = true;
+	}
+	// The missing invitation must keep C15A active when reentered.
 	AgesFlags flags = _flags;
 	AgesSceneFlags scenes = _sceneFlags;
 	AgesEntryResult locked;
@@ -7326,8 +7359,8 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 32) {
 		if (!verifyC13Dialogue(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il dialogo di C13A.");
-	} else if (bootMode == 35) {
-		if (!verifyC15Transfer(data))
+	} else if (bootMode == 35 || bootMode == 41) {
+		if (!verifyC15Transfer(data, bootMode == 41))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il passaggio da C15A a CD2B.");
 	} else if (bootMode == 37) {
 		if (!verifyC18Cart(data))

@@ -224,3 +224,7 @@ L'INIT di INV21 imposta il flag 35. Aprire il fiammifero riproduce INV21B1, rich
 ### Cassaforte P11 e fascicolo di Pensky
 
 C15B invoca il comando 11 con il flag 222 a `0x16f9`. Il PE passa da `0x4077fc` a `0x41eb00`. Il controllo della combinazione a `0x41f13e` confronta tre posizioni a base zero con la tabella a `0x497768`. Il ramo centrale accetta esattamente un passaggio sul primo numero e l'ultimo ramo rifiuta un nuovo passaggio sul secondo numero. I rettangoli sono definiti a `0x41ec9f`, `0x41ecdd` e `0x41ed1b`. Il quadrante Smacker di 60 fotogrammi combacia con lo sfondo PCX all'origine dello schermo (466, 173), con sfondo a (15, 20). Il ramo a `0x1714` apre `safe_open` e impedisce l'uscita ordinaria finché la sesta pagina del fascicolo non viene mostrata. Al ritorno prosegue con DW215B, assegna 42 e 120, aggiunge la nota 320 e passa a C12B attraverso `0x114e`.
+
+### Colloqui di ritorno prima di CD2B
+
+C13A apre BS213ID a `0x1d29` dopo CIN219B. La scelta a `0x1d51` richiede la foto (111) e BS213ID, avvia BS213IE e assegna 38. C15A offre DW215IB a `0x1651` dopo HC217IB, DW215IC a `0x1687` dopo CIN219B e DW215ID a `0x16af` dopo BS213IB1. Il modo 41 esegue questi rami e verifica l'ingresso di CD2B dopo l'aggiunta dell'invito.
