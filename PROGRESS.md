@@ -279,3 +279,9 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - Build Windows Release x64, rilevamento e modi 25, 8, 17 e 24 passati. Log in `%TEMP%/blackdahlia-tests-22bc2ab9ef1d439e96c168278c26f93e`.
 - Una copia temporanea dell'eseguibile Windows originale ha aperto una finestra e si è chiusa con eccezione `c0000005` prima di raggiungere l'ufficio. Il confronto visivo con l'originale resta aperto. I dati originali sono stati usati in sola lettura.
 - Riprendere dall'identificazione da Merylo in C03B, quindi dall'uso della foto con Louie e dal trasferimento C07B → C10B. Ricostruire poi l'incontro di C10B e il passaggio a CD2A.
+
+## Checkpoint di ripresa dopo l'identificazione di Merylo
+
+- C03B rende interattivo il panorama N1. L'originale abilita Merylo dopo la raccolta della fotografia e il dialogo PM103ID chiude la scelta quando è stato visto. Il modo 26 raggiunge C03B dalla mappa con il flag 26 predisposto, verifica il blocco prima della foto e riproduce il dialogo dopo aver impostato 106. Verifica inoltre la destinazione C10B restituita dall'interprete per il segnale di Louie.
+- Build Windows Release x64, rilevamento e modi 26 e 7 passati. Log in `%TEMP%/blackdahlia-tests-b25a2bbe95a246708eecd60ecfe7a16a`.
+- Riprendere dall'uso della foto in C07N2 attraverso l'inventario. La voce 266 di GAMETEXT.TF contiene il solo nome del nodo. Collegare il segnale generico agli effetti, al trasferimento effettivo in C10B e al relativo incontro. Il collaudo attuale interpreta quel ramo senza eseguire il trasferimento.

@@ -159,6 +159,8 @@ C07B assegna l'oggetto 3 a `0x1a5e` nella vista C07Z2. Il chiamante a `0x17da` a
 
 Il percorso verso C07N2 passa dalla verifica di EE108IA e del flag 123 a `0x1648`. Il segnale `use_inventory` a `0x1c97` può trasferire a C10B da `0x1cbe`. La destinazione originale della foto di Ernie è definita nella voce 266 di GAMETEXT.TF. Il trasferimento verso CD2A è a `0x10fd` in C10B. Questi passaggi richiedono ancora implementazione e collaudo.
 
+In C03B N1 a `0x0c80`, l'INIT controlla il possesso della foto P7. Il gestore interattivo a `0x0d10` apre il menu, con scelta a `0x0cd6` che riproduce PM103ID. Il modo 26 verifica che Merylo sia bloccato senza foto, che il dialogo lo esaurisca e che PM103ID permetta a `use_inventory` in C07N2 di restituire la destinazione C10B con LF107IB. L'esecuzione di quel trasferimento rimane da implementare.
+
 P7 usa il pacchetto PL con indice a `0x75284`, lo sfondo SATCHEL.PCX, nove oggetti P7_B0–8 e il primo piano MOB_PIC.PCX. B8 è la fotografia. Il ciclo a `0x41cb42` compone gli oggetti a partire da B8, sotto gli altri fogli, con coppie iniziali lette da `0x4974ce–0x4974f6`. La prima tinta di ogni bitmap è il trasparente nella tabella inizializzata a `0x41c95d`. Il controllo degli oggetti sovrapposti passa da `0x41cdf5`. Una selezione della foto imposta il flag passato in AGES a `0x41ce94` e apre MOB_PIC a `0x41cfd7`.
 
 Nel motore, C08B usa il comando 7 a `0x1921` dopo l'animazione del bancone. Il modo 25 usa le scelte di Ernie, verifica che B8 parta coperto, sposta i fogli attraverso il gestore di gioco e conferma che la foto si apra e non compaia più alla riapertura. Il confronto visivo con il runtime originale resta aperto.

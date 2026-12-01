@@ -196,6 +196,7 @@ private:
 	bool verifyHolyCard(Common::FSDirectory &data);
 	bool inspectHolyCard(Common::FSDirectory &data, bool verifyOnly = false);
 	bool verifyErnieSatchel(Common::FSDirectory &data);
+	bool verifyPhotoIdentification(Common::FSDirectory &data);
 	bool showSatchel(Common::FSDirectory &data, const Common::Path &section, uint16 photoFlag,
 	                 AgesFlags &flags, bool verifyOnly);
 	bool verifyLightTable(Common::FSDirectory &data);
@@ -4457,6 +4458,53 @@ bool BlackDahliaEngine::verifyErnieSatchel(Common::FSDirectory &data) {
 	return true;
 }
 
+bool BlackDahliaEngine::verifyPhotoIdentification(Common::FSDirectory &data) {
+	const auto section = readDiscSection(data, 2);
+	const Common::Point meryloPhoto(85, 260);
+	_flags[26] = true;
+	Common::String selected;
+	if (section.empty() || !showWorldMap(data, "c08b", selected, &meryloPhoto) || !selected.equalsIgnoreCase("c03b.aex"))
+		return false;
+	AgesPanorama current;
+	Common::Array<Audio::SoundHandle> samples;
+	const bool arrived = runScriptChain(data, selected, {}, "c08b", section, _flags, _sceneFlags, current, samples);
+	for (auto &sample : samples)
+		_mixer->stopHandle(sample);
+	AgesScript script;
+	if (!arrived || current.blockOffset != 0xc80 || !loadAgesScript(data, current.script, script))
+		return false;
+	const auto *view = findView(script, &current, current.media);
+	const uint merylo = 2;
+	ViewInteractionState initial;
+	bool display = true;
+	if (!view || view->events.size() <= merylo || view->events[merylo].offset != 0x0d10 ||
+	    !enterOfficeView(data, section, script, *view, initial, display) || initial.enabled.getValOrDefault(merylo, true))
+		return false;
+	_flags[106] = true;
+	ViewInteractionState withPhoto;
+	if (!enterOfficeView(data, section, script, *view, withPhoto, display) || withPhoto.enabled.contains(merylo) ||
+	    !supportsViewHotspot(script, *view, merylo))
+		return false;
+	withPhoto.enabled[merylo] = true;
+	if (!runViewCalls(data, section, script, *view, merylo, withPhoto, {0x0cd6}) ||
+	    !_sceneFlags.getValOrDefault("pm103id") || withPhoto.enabled.getValOrDefault(merylo, true)) {
+		warning("Black Dahlia: could not complete the photograph identification with Merylo");
+		return false;
+	}
+
+	AgesScript club;
+	const AgesPanorama clubView{Common::Path("BDAHLIA/SCRIPT/C07B.AEX"), section.appendComponent("C07S1B.SMK"), 0x1bd2};
+	if (!loadAgesScript(data, clubView.script, club))
+		return false;
+	const auto *louie = findView(club, &clubView, clubView.media);
+	AgesEntryResult result;
+	if (!louie || !club.executeSignal(*louie, "use_inventory", 0, _flags, _sceneFlags, result) ||
+	    !result.script.equalsIgnoreCase("c10b.aex") || !_sceneFlags.getValOrDefault("lf107ib"))
+		return false;
+	debug(1, "Black Dahlia: verified Merylo's identification and the resulting Louie script branch");
+	return true;
+}
+
 bool BlackDahliaEngine::verifyLibrary(Common::FSDirectory &data) {
 	const Common::Path section = readDiscSection(data, 2);
 	const Common::Path scriptPath("BDAHLIA/SCRIPT/C09B.AEX");
@@ -5035,7 +5083,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	const auto scriptName = scriptPath.baseName();
 	const bool ownOffice = scriptName.equalsIgnoreCase("C02A.AEX") || scriptName.equalsIgnoreCase("C02B.AEX");
 	const bool firstLocation = scriptName.equalsIgnoreCase("C01A.AEX") || scriptName.equalsIgnoreCase("C03A.AEX") ||
-	                           scriptName.equalsIgnoreCase("C05A.AEX");
+	                           scriptName.equalsIgnoreCase("C03B.AEX") || scriptName.equalsIgnoreCase("C05A.AEX");
 	const bool depot = scriptName.equalsIgnoreCase("C06A.AEX") || scriptName.equalsIgnoreCase("C06B.AEX");
 	const bool library = scriptName.equalsIgnoreCase("C09B.AEX");
 	const bool club = scriptName.equalsIgnoreCase("C07B.AEX");
@@ -5553,6 +5601,9 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 25) {
 		if (!verifyErnieSatchel(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare la valigia di Ernie.");
+	} else if (bootMode == 26) {
+		if (!verifyPhotoIdentification(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare l'identificazione della fotografia.");
 	} else {
 		if (!bootMode && ConfMan.hasKey("save_slot")) {
 			AgesPanorama saved;
