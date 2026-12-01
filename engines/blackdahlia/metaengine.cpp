@@ -210,6 +210,10 @@ private:
 	bool verifyPhotoIdentification(Common::FSDirectory &data);
 	bool verifyPhotoHandoff(Common::FSDirectory &data);
 	bool verifyEncounter(Common::FSDirectory &data);
+	bool verifySchoolDialogue(Common::FSDirectory &data);
+	bool visitMovieDialogue(Common::FSDirectory &data, const AgesPanorama &current, const AgesScript &script,
+	                        const AgesBlock &view, AgesPanorama &next,
+	                        const Common::Array<Common::Array<uint16>> &testChoices = {});
 	bool visitEncounter(Common::FSDirectory &data, const AgesPanorama &current, const AgesScript &script,
 	                    const AgesBlock &view, AgesPanorama &next, int testShot = 0);
 	bool moveEncounter(Common::FSDirectory &data, const AgesPanorama &current, const AgesScript &script,
@@ -2960,7 +2964,7 @@ static bool isPanoramaDocumentCall(const AgesScript &script, const AgesCall &cal
 	return detail && (detail->name.equalsIgnoreCase("gun_drawer") || detail->name.equalsIgnoreCase("todo_list_drawer") ||
 	                  detail->name.equalsIgnoreCase("mug_book") || detail->name.equalsIgnoreCase("phone") ||
 	                  detail->name.equalsIgnoreCase("holy_card") || detail->name.equalsIgnoreCase("counter") ||
-	                  isSinglePageDocument(*detail));
+	                  detail->name.equalsIgnoreCase("newspaper") || isSinglePageDocument(*detail));
 }
 
 static Common::String inventorySignal(Common::FSDirectory &data, uint16 flag, const Common::String &viewName) {
@@ -3103,6 +3107,7 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 				_system->fillScreen(0);
 				break;
 			case AgesEntryAction::kSetSubtitle:
+			case AgesEntryAction::kSetToolbar:
 			case AgesEntryAction::kSetPage:
 			case AgesEntryAction::kRestorePalette:
 			case AgesEntryAction::kRefreshView:
@@ -5022,6 +5027,115 @@ bool BlackDahliaEngine::verifyEncounter(Common::FSDirectory &data) {
 	return true;
 }
 
+bool BlackDahliaEngine::visitMovieDialogue(Common::FSDirectory &data, const AgesPanorama &current, const AgesScript &script,
+                                            const AgesBlock &view, AgesPanorama &next,
+                                            const Common::Array<Common::Array<uint16>> &testChoices) {
+	const auto section = current.media.getParent();
+	ViewInteractionState state;
+	bool display = true;
+	if (!enterOfficeView(data, section, script, view, state, display))
+		return false;
+	Common::Array<uint> hotspots;
+	for (uint i = 0; i < view.events.size(); ++i) {
+		if (!script.getHotspotBounds(view.events[i], true).isEmpty() && state.enabled.getValOrDefault(i, true) &&
+		    supportsViewHotspot(script, view, i)) {
+			state.enabled[i] = true;
+			hotspots.push_back(i);
+		}
+	}
+	Video::SmackerDecoder movie;
+	bool loop = false;
+	if (hotspots.empty() || !openSmacker(data, current.media, movie, &loop) ||
+	    movie.getWidth() > kWidth || movie.getHeight() > kHeight)
+		return false;
+	const Common::Point origin((kWidth - movie.getWidth()) / 2, (kHeight - movie.getHeight()) / 2);
+	const auto hotspotAt = [&](const Common::Point &point) -> int {
+		for (uint index : hotspots) {
+			if (script.getHotspotBounds(view.events[index], true).contains(point.x - origin.x, point.y - origin.y))
+				return index;
+		}
+		return -1;
+	};
+
+	ScriptMouse mouse(data);
+	if (!mouse.showDefault())
+		return false;
+	_system->fillScreen(0);
+	movie.start();
+	const Graphics::Surface *frame = nullptr;
+	uint testIndex = 0;
+	while (!shouldQuit()) {
+		updateSceneMusic();
+		if (loop && movie.endOfVideo() && !movie.rewind())
+			return false;
+		if (movie.needsUpdate()) {
+			frame = movie.decodeNextFrame();
+			if (!frame)
+				return false;
+			present(movie, *frame);
+		}
+		const int hover = hotspotAt(_eventMan->getMousePos());
+		if (hover < 0)
+			mouse.showDefault();
+		else if (!mouse.select(script.getHotspotCursor(view.events[hover])))
+			return false;
+
+		int clicked = -1;
+		Common::Event event;
+		while (_eventMan->pollEvent(event)) {
+			if (event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE)
+				return testChoices.empty();
+			if (event.type == Common::EVENT_LBUTTONUP && testChoices.empty())
+				clicked = hotspotAt(event.mouse);
+		}
+		Common::Array<uint16> choices;
+		if (frame && !testChoices.empty()) {
+			if (testIndex >= testChoices.size())
+				return false;
+			clicked = hotspots.front();
+			choices = testChoices[testIndex++];
+		}
+		if (frame && clicked >= 0) {
+			movie.pauseVideo(true);
+			const bool handled = runViewCalls(data, section, script, view, clicked, state, choices, false, current.script, &next);
+			if (!handled)
+				return shouldQuit();
+			if (!next.script.empty())
+				return testChoices.empty() || testIndex == testChoices.size();
+			movie.pauseVideo(false);
+			_system->fillScreen(0);
+			_system->getPaletteManager()->setPalette(movie.getPalette(), 0, 256);
+			present(movie, *frame);
+		}
+		_system->delayMillis(10);
+	}
+	return true;
+}
+
+bool BlackDahliaEngine::verifySchoolDialogue(Common::FSDirectory &data) {
+	const auto section = readDiscSection(data, 2);
+	AgesPanorama current;
+	Common::Array<Audio::SoundHandle> samples;
+	const bool entered = runScriptChain(data, "cd2a", {}, "c10b", section, _flags, _sceneFlags, current, samples);
+	for (auto &sample : samples)
+		_mixer->stopHandle(sample);
+	AgesScript script;
+	if (!entered || current.blockOffset != 0x1daa || !loadAgesScript(data, current.script, script))
+		return false;
+	const auto *view = findView(script, &current, current.media);
+	const Common::Array<Common::Array<uint16>> choices{{0x1dc4, 0x1e48}};
+	AgesPanorama next;
+	if (!view || !visitMovieDialogue(data, current, script, *view, next, choices) || next.blockOffset != 0x1fca ||
+	    next.horizontalOffset != 2550 - kWidth / 2 || next.verticalOffset != 106 ||
+	    !_sceneFlags.getValOrDefault("pm212ia1") || _sceneFlags.getValOrDefault("pm212ib1") ||
+	    !_sceneFlags.getValOrDefault("pm212b") || !previewScene(data, 19, &next)) {
+		warning("Black Dahlia: could not complete the school dialogue and reach C12A/N1");
+		return false;
+	}
+	debug(1, "Black Dahlia: verified C12A's opening, nested movie dialogue and first panorama");
+	return true;
+}
+
 bool BlackDahliaEngine::verifyLibrary(Common::FSDirectory &data) {
 	const Common::Path section = readDiscSection(data, 2);
 	const Common::Path scriptPath("BDAHLIA/SCRIPT/C09B.AEX");
@@ -5544,6 +5658,12 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	}
 
 	const Common::Path media = panorama ? panorama->media : section.appendComponent(viewFile);
+	const bool school = scriptPath.baseName().equalsIgnoreCase("C12A.AEX");
+	if (panorama && !singlePass && school) {
+		const auto *view = findView(sceneScript, panorama, media);
+		if (view && view->kind == 1)
+			return visitMovieDialogue(data, *panorama, sceneScript, *view, next);
+	}
 	const bool encounter = scriptPath.baseName().equalsIgnoreCase("C10B.AEX");
 	if (panorama && !singlePass && encounter) {
 		const auto *view = findView(sceneScript, panorama, media);
@@ -5626,10 +5746,10 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	const bool library = scriptName.equalsIgnoreCase("C09B.AEX");
 	const bool club = scriptName.equalsIgnoreCase("C07B.AEX");
 	const bool ernie = scriptName.equalsIgnoreCase("C08B.AEX");
-	if (!singlePass && (ownOffice || firstLocation || depot || library || club || ernie || encounter)) {
+	if (!singlePass && (ownOffice || firstLocation || depot || library || club || ernie || encounter || school)) {
 		const auto *view = findView(sceneScript, panorama, media);
 		if (view && ((ownOffice && (view->name.equalsIgnoreCase("C02N1") || view->name.equalsIgnoreCase("N2"))) ||
-		             ((firstLocation || encounter) && view->name.equalsIgnoreCase("N1")) ||
+		             ((firstLocation || encounter || school) && view->name.equalsIgnoreCase("N1")) ||
 		             (club && (view->name.equalsIgnoreCase("N1") || view->name.equalsIgnoreCase("C07N2"))) ||
 		             (ernie && (view->name.equalsIgnoreCase("N1") || view->name.equalsIgnoreCase("N2") ||
 		                        view->name.equalsIgnoreCase("N3"))) ||
@@ -6179,6 +6299,9 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 30) {
 		if (!verifySecondCityMaps(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare le mappe WMAP2.");
+	} else if (bootMode == 31) {
+		if (!verifySchoolDialogue(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare il dialogo di C12A.");
 	} else {
 		if (!bootMode && ConfMan.hasKey("save_slot")) {
 			AgesPanorama saved;

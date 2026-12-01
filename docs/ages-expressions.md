@@ -169,6 +169,10 @@ In C10B i blocchi di tipo 1 portano il nome di una risorsa Smacker. N2B a `0x0ce
 
 I gestori `shoot` chiamano `bullets` a `0x1113`, che imposta in ordine 301–306 e cancella i rettangoli con il comando `0x2d`. Questo comando legge colore, y, x, altezza e larghezza nel ramo a `0x41a67f`. Il ramo `loose` usa `EXIT_SAVE = 0`, letto dal PE a `0x41940f`, e restituisce il controllo. `win` a `0x1099` imposta 121 e trasferisce a CD2A con un nome senza estensione. CD2A toglie le vecchie destinazioni e porta in C12A. Il PE scrive `toolbar` nel contesto a `0x418ed8`. Il modo 29 esegue la scadenza senza clic e un colpo trovato nella maschera originale, fino alla scena C12A/N0. Rimane il confronto visivo e il collaudo di tutti i rami di navigazione e sconfitta.
 
+### Dialogo e primo panorama di C12A
+
+Il blocco di tipo 1 a `0x1daa` mostra C12S0.SMK. L'area a `0x1f29` richiama il menu 0. Le due scelte verificano la disponibilità dei sottomenu 1 e 2. La risoluzione di uno dei sottomenu può svuotare il menu 0, perché entrambe le scelte superiori richiedono entrambi i sottomenu. Il ramo a `0x1f47` prosegue allora con PM212B una tantum, C12W1 e NEXTNODE (106, 2550) verso N1. Il modo 31 esegue il primo percorso del dialogo con PM212IA1. La seconda risposta, gli altri dettagli e la barra originale restano da collaudare.
+
 P7 usa il pacchetto PL con indice a `0x75284`, lo sfondo SATCHEL.PCX, nove oggetti P7_B0–8 e il primo piano MOB_PIC.PCX. B8 è la fotografia. Il ciclo a `0x41cb42` compone gli oggetti a partire da B8, sotto gli altri fogli, con coppie iniziali lette da `0x4974ce–0x4974f6`. La prima tinta di ogni bitmap è il trasparente nella tabella inizializzata a `0x41c95d`. Il controllo degli oggetti sovrapposti passa da `0x41cdf5`. Una selezione della foto imposta il flag passato in AGES a `0x41ce94` e apre MOB_PIC a `0x41cfd7`.
 
 Nel motore, C08B usa il comando 7 a `0x1921` dopo l'animazione del bancone. Il modo 25 usa le scelte di Ernie, verifica che B8 parta coperto, sposta i fogli attraverso il gestore di gioco e conferma che la foto si apra e non compaia più alla riapertura. Il confronto visivo con il runtime originale resta aperto.

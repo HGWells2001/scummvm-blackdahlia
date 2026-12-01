@@ -309,3 +309,9 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - Composizione con le immagini WMAP2A/WMAP2B, i fotogrammi di illuminazione originali e i flag di disponibilità indipendenti. Il modo 30 verifica entrambe le immagini, i 30 fotogrammi per ogni apertura, il luogo corrente, i luoghi bloccati, C13A e C26B. Il test predispone i flag delle due sezioni.
 - Build Windows Release x64, rilevamento e modi 30, 13 e 19 passati. Log in `%TEMP%/blackdahlia-tests-443c62f57d374a778995e82520410592` e `%TEMP%/blackdahlia-tests-f20a3fdc36284f4e985ba5dfafba7db3`. Il primo tentativo del modo 13 era scaduto durante i filmati. Il tentativo con timeout di 360 secondi ha completato la sequenza.
 - Riprendere da C12A/N0 e dagli eventi in C13A e C16A. Le mappe usano DISKGEOG.DEF e gli script WMAP3/4. Restano da verificare la resa delle foto con l'originale e il trasferimento effettivo in tutti i luoghi.
+
+## Checkpoint di ripresa dopo il dialogo di C12A
+
+- C12A/N0 mostra il filmato di sfondo e apre i menu AGES dall'area interattiva originale. Dopo la risposta, l'evento riproduce PM212B e C12W1 e apre N1 all'inquadratura dello script. N1 attiva i dettagli compatibili e la mappa numero 3.
+- Build Windows Release x64, rilevamento e modi 31, 7 e 28 passati. Il modo 31 esegue CD2A e segue la risposta PM212IA1 fino al panorama. Log in `%TEMP%/blackdahlia-tests-e6d40b77c2b04f019fb846298188b810`.
+- Riprendere dagli eventi C13A e C16A. Il ramo C13A a `0x1cc1` richiede CIN2D1B e BS213IB e assegna il flag 33 per C15A. CIN2D1B viene mostrato dal dettaglio delle ceneri di C16A a `0x1243`.
