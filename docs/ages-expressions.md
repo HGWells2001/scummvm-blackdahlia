@@ -256,3 +256,9 @@ Nel PE Windows della variante documentata, i comandi AGES 102, 103, 104 e 106 pa
 Le varianti 5 e 6 sono a `0x496ce8` e `0x496e5c`. Caricano WMAP3A/B.PCX da 600×452, poi WMAP3.SMK da 140×160. Il filmato è composto sulle coordinate (460, 0) relative all'immagine a 10 fotogrammi al secondo. A `0x41b543` il tipo 2 evita di caricare la LTB. La variante 5 abilita le foto con 49–55 e la 6 con 56–59. Il ramo di WMAP6 a `0x042f` azzera HELP prima del ritorno. Il motore riconosce l'istruzione del gestore della mappa. La finestra originale di aiuto contestuale resta da implementare.
 
 Il comando 100 a `0x41ae41` dà precedenza a 256, poi a 257. Imposta rispettivamente C30A o C30B con nome di ingresso exit_dreams. Il modo 50 verifica la selezione di quel nome e il gestore WMAP prima del trasferimento. La riproduzione dei sogni e il ritorno completo a C30 restano da collaudare.
+
+### Cassetti P21 e cartolina CD3A
+
+C23C/N2 chiama il comando 21 a `0x0f90` per il flag 115. Nel PE Windows il dispatcher `0x40781c` chiama `0x420ab0`. L'ordine nell'array `0x497ae8` viene confrontato a `0x4216ef`. La chiusura azzera l'ordine a `0x421719`. L'array `0x497b40` contiene le coordinate delle quattro viste. Il primo accesso al cassetto 10 riproduce JP223B e imposta 360.
+
+CD3A riproduce CIN328A, sostituisce la pagina con C28Z1 a `0x0900` e attende un secondo prima di VO328B. Il blocco nominato start contiene direttamente l'area cliccabile a `0x0956`. La scelta imposta il flag 136, riproduce CIN328A2 e passa a C30A. Nell'edizione locale il filmato CIN328A2 è in formato SSK.

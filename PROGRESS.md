@@ -420,3 +420,10 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - Le mappe di CD3A e CD3B usano WMAP3A/B.PCX, l'animazione WMAP3.SMK e i flag dei luoghi originali. I flag 256 e 257 danno a C30A e C30B l'ingresso exit_dreams attraverso il comando mappa.
 - Build Windows Release x64, rilevamento e modi 50, 30, 7, 13 e 19 passati. Log in `%TEMP%/blackdahlia-tests-2665bbb01ba44a05aac1f171a71a2ddc` e `%TEMP%/blackdahlia-tests-a5df590f2f094435a198d8717755d40b`.
 - Collaudare i percorsi dei sogni e i trasferimenti naturali da C30A. Estendere la mappa alle tre varianti finali.
+
+## Checkpoint dopo il museo e la cartolina di CD3A
+
+- In C23C si può camminare fino ai cassetti, aprirli nelle quattro viste e completare P21. Una chiusura prima della soluzione richiede di ricominciare la sequenza. La soluzione registra l'indizio nel taccuino, spegne la torcia e passa per C21C.
+- L'ingresso di CD3A mostra la cartolina con la voce originale. Il clic conduce a C30A/N1 dopo CIN328A2 e il colloquio introduttivo. Il modo 49 riproduce questi passaggi e il primo panorama.
+- Build Windows Release x64, rilevamento, modo 49 sulla modifica al museo e regressioni 50, 7, 20, 44 e avvio da salvataggio sulla build integrata. Log in `%TEMP%/blackdahlia-tests-33aa3c56898c43de8fd425495dfa6e59` e `%TEMP%/blackdahlia-tests-b73ae78986404f20a7bc8dbc83619200`.
+- Riprendere dalle scelte di Cassandra, dal suo libro, dal passaggio a C29A e dai sogni. Resta il confronto visivo delle quattro viste di P21 e della cartolina.

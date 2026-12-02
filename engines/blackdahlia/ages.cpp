@@ -529,7 +529,10 @@ bool AgesScript::executeEntry(const Common::String &entry, const Common::String 
 		if (block.kind != kNamedBlock || !block.name.equalsIgnoreCase(entry.empty() ? "start" : entry))
 			continue;
 		const auto *init = findInit(block);
-		return init && executeEvent(block, *init, previousScript, false, flags, sceneFlags, result);
+		const bool hasHotspots = Common::find_if(block.events.begin(), block.events.end(), [](const AgesEvent &event) {
+			return event.kind == 8 || event.kind == 9;
+		}) != block.events.end();
+		return init && executeEvent(block, *init, previousScript, hasHotspots, flags, sceneFlags, result);
 	}
 	return false;
 }
@@ -914,8 +917,9 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 				pending.actions.push_back({AgesEntryAction::kDialTelephone, {}, command});
 			else if (command == 9 && (argument == 2 || argument == 3))
 				pending.actions.push_back({AgesEntryAction::kAimTimedMovie, {}, argument});
-			else if ((command == 11 || command == 15 || command == 22) && argument > 0 && argument <= 0x7fff) {
-				const auto kind = command == 22 ? AgesEntryAction::kSealLock :
+			else if ((command == 11 || command == 15 || command == 21 || command == 22) && argument > 0 && argument <= 0x7fff) {
+				const auto kind = command == 21 ? AgesEntryAction::kMuseumDrawers :
+				                  command == 22 ? AgesEntryAction::kSealLock :
 				                  command == 11 ? AgesEntryAction::kSafeDial : AgesEntryAction::kTurnKey;
 				pending.actions.push_back({kind, {}, argument});
 				if (call)

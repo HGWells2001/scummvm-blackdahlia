@@ -224,6 +224,7 @@ private:
 	bool verifyDresserLock(Common::FSDirectory &data, bool takeKey = false);
 	bool showDresserLock(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
 	                    const AgesBlock &detail, bool verifyOnly, uint depth);
+	bool showMuseumDrawers(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags, uint16 flag, bool verifyOnly);
 	bool showSealLock(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags, uint16 flag, bool verifyOnly);
 	bool showSafeDial(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags, uint16 flag, bool verifyOnly);
 	bool showTurnKey(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags, uint16 flag, bool verifyOnly);
@@ -236,6 +237,7 @@ private:
 	bool verifySeal(Common::FSDirectory &data);
 	bool verifyCD2C(Common::FSDirectory &data);
 	bool verifyC22C(Common::FSDirectory &data);
+	bool verifyMuseum(Common::FSDirectory &data);
 	bool verifyDelayedViewEvents(Common::FSDirectory &data);
 	bool verifyC21Visit(Common::FSDirectory &data, bool revisit);
 	bool verifyC15Transfer(Common::FSDirectory &data, bool revisit);
@@ -279,6 +281,9 @@ private:
 	bool visitDepotPhone(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
 	                    const AgesBlock &view, const AgesPanorama &current, AgesPanorama &next,
 	                    const char *testDial = nullptr, const char *testReply = nullptr);
+	bool pollTransferHotspots(Common::FSDirectory &data, const AgesScript &script, const AgesBlock &view,
+	                           const Common::Point &origin, AgesFlags &flags, AgesSceneFlags &scenes,
+	                           AgesEntryResult &result, const Common::Point *testClick);
 	bool showTransferView(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
 	                      const AgesBlock &view, AgesFlags &flags, AgesSceneFlags &scenes, AgesEntryResult &result,
 	                      const Common::Point *testClick);
@@ -3506,6 +3511,10 @@ static bool isPanoramaDocumentCall(const AgesScript &script, const AgesCall &cal
 	                  isSinglePageDocument(*detail));
 }
 
+static bool isMuseumCommand(const AgesCall &call) {
+	return call.kind == AgesCall::kCommand && call.target == 21;
+}
+
 static bool supportsScriptTransfer(const AgesEntryResult &result) {
 	if (result.script.empty() || result.view)
 		return false;
@@ -3605,7 +3614,8 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 			return false;
 	} else if (!state.enabled.getValOrDefault(index, false) ||
 	           !script.executeViewEvent(view, index, flags, scenes, result, &initial) ||
-	           (initial.kind != AgesCall::kMenu && !isPanoramaDocumentCall(script, initial) && !supportsScriptTransfer(result)) ||
+	           (initial.kind != AgesCall::kMenu && !isPanoramaDocumentCall(script, initial) && !isMuseumCommand(initial) &&
+	            !supportsScriptTransfer(result)) ||
 	           result.view) {
 		return false;
 	}
@@ -3682,6 +3692,24 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 				} else {
 					return false;
 				}
+				break;
+			case AgesEntryAction::kAppendNotebook: {
+				Common::String text;
+				if (!readGameText(data, action.first, text))
+					return false;
+				_notebook.push_back(Common::move(text));
+				break;
+			}
+			case AgesEntryAction::kMuseumDrawers:
+				if (!showMuseumDrawers(data, section, flags, action.first, testDetail))
+					return false;
+				break;
+			case AgesEntryAction::kLoadLightingTable:
+			case AgesEntryAction::kClearLightingTable:
+			case AgesEntryAction::kEnableFlashlight:
+			case AgesEntryAction::kDisableFlashlight:
+				if (!applyLightingAction(data, section, action))
+					return false;
 				break;
 			case AgesEntryAction::kStopSample:
 				if (_sceneAmbientPath.baseName().equalsIgnoreCase(action.media)) {
@@ -3777,7 +3805,7 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 						ok = script.executeMenuChoice(view, frame.call.target, selected, flags, scenes, result, &next) && apply(result);
 				}
 			} else {
-				ok = frame.call.kind == AgesCall::kDetail && openDetail(frame.call);
+				ok = isMuseumCommand(frame.call) || (frame.call.kind == AgesCall::kDetail && openDetail(frame.call));
 			}
 		}
 		if (ok && (!destination.script.empty() || !nextScript.empty()))
@@ -3792,8 +3820,10 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 	if (!nextScript.empty()) {
 		const auto current = scriptPath.baseName();
 		Common::Array<Audio::SoundHandle> samples;
+		const Common::Point testClick(kWidth / 2, kHeight / 2);
 		const bool transferred = runScriptChain(data, nextScript, nextEntry, current.substr(0, current.size() - 4),
-		                                       section, flags, scenes, *nextView, samples);
+		                                       section, flags, scenes, *nextView, samples,
+		                                       testDetail && nextScript.equalsIgnoreCase("c21c.aex") ? &testClick : nullptr);
 		if (!transferred) {
 			for (auto &sample : samples)
 				_mixer->stopHandle(sample);
@@ -3874,7 +3904,7 @@ bool BlackDahliaEngine::supportsViewHotspot(const AgesScript &script, const Ages
 		return supportsScriptTransfer(plan);
 	if (call.kind == AgesCall::kMenu)
 		return supportsMenuPrefix(plan);
-	if (isPanoramaDocumentCall(script, call))
+	if (isPanoramaDocumentCall(script, call) || isMuseumCommand(call))
 		return true;
 	if (call.kind == AgesCall::kDetail) {
 		// The detail handler still uses the flattened event plan.
@@ -5385,7 +5415,7 @@ bool BlackDahliaEngine::verifyPhotoHandoff(Common::FSDirectory &data) {
 
 
 
-static bool loadSealSprite(Common::SeekableReadStream &stream, Graphics::ManagedSurface &sprite) {
+static bool loadPaddedPbm(Common::SeekableReadStream &stream, Graphics::ManagedSurface &sprite) {
 	if (stream.size() < 12 || stream.readUint32BE() != MKTAG('F', 'O', 'R', 'M') ||
 	    stream.readUint32BE() != stream.size() - 8 || stream.readUint32BE() != MKTAG('P', 'B', 'M', ' '))
 		return false;
@@ -5435,6 +5465,223 @@ static bool loadSealSprite(Common::SeekableReadStream &stream, Graphics::Managed
 	return false;
 }
 
+
+bool BlackDahliaEngine::showMuseumDrawers(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
+                                         uint16 flag, bool verifyOnly) {
+	const auto package = section.join(Common::Path("PUZZLE/P21/PUZZLE.PL"));
+	constexpr uint kDrawers = 11;
+	constexpr uint kSides = 4;
+	Image::PCXDecoder backgrounds[kSides], centre;
+	Graphics::ManagedSurface doors[kSides][kDrawers + 1];
+	const auto loadPcx = [&](const Common::String &name, Image::PCXDecoder &image) {
+		Common::ScopedPtr<Common::SeekableReadStream> stream(openPuzzleMember(data, package, name));
+		return stream && loadSceneImage(*stream, image) && image.getSurface()->w == 600 &&
+		       image.getSurface()->h <= 452 && image.getSurface()->format.bytesPerPixel == 1;
+	};
+	if (!loadPcx("P21_CNTR.PCX", centre))
+		return false;
+	for (uint side = 0; side < kSides; ++side) {
+		if (!loadPcx(Common::String::format("P21_V%u.PCX", side), backgrounds[side]))
+			return false;
+		for (uint drawer = 0; drawer <= kDrawers; ++drawer) {
+			const auto name = Common::String::format("P21_V%u%u.BBM", side, drawer);
+			Common::ScopedPtr<Common::SeekableReadStream> stream(openPuzzleMember(data, package, name));
+			if (!stream || !loadPaddedPbm(*stream, doors[side][drawer]))
+				return false;
+		}
+	}
+	// The native table at 0x497b40 stores y then x for each face of the case.
+	static const Common::Point origins[kSides][kDrawers + 1] = {
+		{{355, 179}, {324, 197}, {240, 203}, {103, 196}, {61, 175}, {77, 149},
+		 {130, 120}, {198, 101}, {269, 96}, {318, 100}, {347, 121}, {268, 157}},
+		{{313, 116}, {340, 130}, {355, 155}, {354, 187}, {322, 203}, {242, 211},
+		 {110, 204}, {59, 187}, {75, 159}, {125, 133}, {198, 113}, {263, 166}},
+		{{136, 126}, {202, 109}, {271, 104}, {319, 107}, {347, 127}, {364, 153},
+		 {362, 185}, {325, 203}, {242, 210}, {104, 202}, {60, 182}, {269, 162}},
+		{{102, 203}, {64, 190}, {78, 160}, {132, 132}, {203, 114}, {267, 111},
+		 {315, 115}, {344, 133}, {359, 156}, {354, 189}, {323, 205}, {264, 166}}
+	};
+	const Common::Point pictureOrigin(15, 20);
+	const Common::Rect clockwise(15, 384, 315, 470);
+	const Common::Rect counterclockwise(316, 384, 616, 470);
+	const Common::Rect drawerFront(15, 20, 614, 396);
+	const Common::Rect drawerExit(15, 397, 614, 480);
+	constexpr int kNoControl = -1, kNextSide = 12, kPreviousSide = 13;
+	uint side = 3;
+	int closeup = -1;
+	bool opened[kDrawers] = {};
+	bool recordOrder = true;
+	Common::Array<byte> order;
+	Graphics::ManagedSurface frame(kWidth, kHeight, Graphics::PixelFormat::createFormatCLUT8());
+	ScriptMouse mouse(data);
+	if (!mouse.showDefault())
+		return false;
+
+	const auto draw = [&](const Image::PCXDecoder &image, bool displayDrawers) {
+		frame.clear(0);
+		frame.blitFrom(*image.getSurface(), pictureOrigin);
+		if (displayDrawers) {
+			for (uint drawer = 0; drawer < kDrawers; ++drawer) {
+				if (opened[drawer])
+					frame.transBlitFrom(doors[side][drawer], origins[side][drawer] + pictureOrigin, 255);
+			}
+		}
+		_system->getPaletteManager()->setPalette(image.getPalette());
+		_system->copyRectToScreen(frame.getPixels(), frame.pitch, 0, 0, frame.w, frame.h);
+		_system->updateScreen();
+	};
+	const auto targetAt = [&](const Common::Point &pos) {
+		if (clockwise.contains(pos))
+			return kNextSide;
+		if (counterclockwise.contains(pos))
+			return kPreviousSide;
+		for (int drawer = kDrawers; drawer >= 0; --drawer) {
+			const auto &mask = doors[side][drawer];
+			const auto local = pos - origins[side][drawer] - pictureOrigin;
+			if (Common::Rect(mask.w, mask.h).contains(local) &&
+			    *static_cast<const byte *>(mask.getBasePtr(local.x, local.y)) != 255)
+				return drawer;
+		}
+		return kNoControl;
+	};
+	const auto displayClip = [&](int drawer, bool opening, bool animated) {
+		const auto name = Common::String::format("P21_%c%d.SMK", opening ? 'O' : 'C', drawer);
+		auto *stream = openPuzzleMember(data, package, name);
+		Video::SmackerDecoder decoder;
+		if (!stream || !decoder.loadStream(stream) || decoder.getWidth() != 600 || decoder.getHeight() != 452)
+			return false;
+		if (!animated) {
+			const auto *picture = decoder.decodeNextFrame();
+			if (!picture)
+				return false;
+			_system->getPaletteManager()->setPalette(decoder.getPalette(), 0, 256);
+			_system->copyRectToScreen(picture->getPixels(), picture->pitch, pictureOrigin.x, pictureOrigin.y, picture->w, picture->h);
+			_system->updateScreen();
+			return true;
+		}
+		auto *audioFile = openPuzzleMember(data, package, opening ? "P21_OPEN.WAV" : "P21_CLSE.WAV");
+		auto *sound = audioFile ? Audio::makeWAVStream(audioFile, DisposeAfterUse::YES) : nullptr;
+		if (!sound)
+			return false;
+		_mixer->playStream(Audio::Mixer::kSFXSoundType, nullptr, sound);
+		decoder.start();
+		while (!decoder.endOfVideo() && !shouldQuit()) {
+			updateSceneMusic();
+			Common::Event event;
+			while (_eventMan->pollEvent(event)) {}
+			if (decoder.needsUpdate()) {
+				const auto *picture = decoder.decodeNextFrame();
+				if (!picture)
+					return false;
+				_system->getPaletteManager()->setPalette(decoder.getPalette(), 0, 256);
+				_system->copyRectToScreen(picture->getPixels(), picture->pitch, pictureOrigin.x, pictureOrigin.y, picture->w, picture->h);
+				_system->updateScreen();
+			}
+			_system->delayMillis(5);
+		}
+		return !shouldQuit();
+	};
+	const auto toggleDrawer = [&](uint drawer) {
+		if (!opened[drawer] && drawer == 10 && !flags.getValOrDefault(360)) {
+			const auto hint = section.join(Common::Path("PUZZLE/P21/JP223B.TSH"));
+			if (!playSceneMovie(data, hint))
+				return false;
+			flags[360] = true;
+		}
+		const bool opening = !opened[drawer];
+		if (!displayClip(drawer, opening, true))
+			return false;
+		opened[drawer] = opening;
+		if (!opening)
+			recordOrder = false;
+		else if (recordOrder)
+			order.push_back(drawer);
+		if (Common::find(opened, opened + kDrawers, true) == opened + kDrawers) {
+			order.clear();
+			recordOrder = true;
+		}
+		static const byte solution[] = {4, 6, 9, 10, 7, 2, 3, 5, 0, 1, 8};
+		if (recordOrder && order.size() == ARRAYSIZE(solution) && memcmp(order.data(), solution, sizeof(solution)) == 0)
+			flags[flag] = true;
+		return true;
+	};
+
+	draw(backgrounds[side], true);
+	if (verifyOnly) {
+		if (!toggleDrawer(0) || !toggleDrawer(1) || !toggleDrawer(0) || !toggleDrawer(1) ||
+		    !recordOrder || !order.empty() || flags.getValOrDefault(flag))
+			return false;
+		for (uint drawer : {4, 6, 9, 10, 7, 2, 3, 5, 0, 1, 8}) {
+			bool reachable = false;
+			for (uint view = 0; view < kSides && !reachable; ++view) {
+				side = view;
+				const auto origin = origins[view][drawer] + pictureOrigin;
+				for (int y = 0; y < doors[view][drawer].h && !reachable; ++y) {
+					for (int x = 0; x < doors[view][drawer].w; ++x) {
+						if (targetAt(origin + Common::Point(x, y)) == int(drawer)) {
+							reachable = true;
+							break;
+						}
+					}
+				}
+			}
+			if (!reachable || !toggleDrawer(drawer))
+				return false;
+		}
+		debug(1, "Black Dahlia: verified P21's reset and the original drawer order");
+		return flags.getValOrDefault(flag);
+	}
+
+	while (!flags.getValOrDefault(flag) && !shouldQuit()) {
+		updateSceneMusic();
+		Common::Event event;
+		while (_eventMan->pollEvent(event)) {
+			if (event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE) {
+				if (closeup < 0)
+					return true;
+				closeup = -1;
+				draw(backgrounds[side], true);
+				continue;
+			}
+			if (event.type == Common::EVENT_MOUSEMOVE) {
+				const int target = closeup < 0 ? targetAt(event.mouse) : closeup;
+				if (target < 0)
+					mouse.showDefault();
+				else
+					mouse.select(target == kNextSide ? 2 : target == kPreviousSide ? 1 :
+					             closeup >= 0 && !drawerFront.contains(event.mouse) ? 11 : 9);
+			}
+			if (event.type != Common::EVENT_LBUTTONUP)
+				continue;
+			if (closeup == int(kDrawers) || (closeup >= 0 && drawerExit.contains(event.mouse))) {
+				closeup = -1;
+				draw(backgrounds[side], true);
+			} else if (closeup >= 0) {
+				if (drawerFront.contains(event.mouse) && !toggleDrawer(closeup))
+					return false;
+			} else {
+				const int target = targetAt(event.mouse);
+				if (target == kNextSide || target == kPreviousSide) {
+					side = (side + (target == kNextSide ? 1 : kSides - 1)) % kSides;
+					draw(backgrounds[side], true);
+				} else if (target >= 0) {
+					closeup = target;
+					if (target == int(kDrawers))
+						draw(centre, false);
+					else if (!displayClip(target, !opened[target], false))
+						return false;
+				}
+			}
+			if (flags.getValOrDefault(flag))
+				break;
+		}
+		mouse.advance(_system->getMillis());
+		_system->updateScreen();
+		_system->delayMillis(10);
+	}
+	return !shouldQuit();
+}
+
 bool BlackDahliaEngine::showSealLock(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
                                     uint16 flag, bool verifyOnly) {
 	const auto package = section.join(Common::Path("PUZZLE/P22/PUZZLE.PL"));
@@ -5448,7 +5695,7 @@ bool BlackDahliaEngine::showSealLock(Common::FSDirectory &data, const Common::Pa
 
 	const auto loadSprite = [&](const Common::String &name, Graphics::ManagedSurface &sprite) {
 		Common::ScopedPtr<Common::SeekableReadStream> stream(openPuzzleMember(data, package, name));
-		if (stream && loadSealSprite(*stream, sprite))
+		if (stream && loadPaddedPbm(*stream, sprite))
 			return true;
 		warning("Black Dahlia: could not load seal sprite %s", name.c_str());
 		return false;
@@ -6699,6 +6946,59 @@ bool BlackDahliaEngine::verifyDelayedViewEvents(Common::FSDirectory &data) {
 	return true;
 }
 
+bool BlackDahliaEngine::verifyMuseum(Common::FSDirectory &data) {
+	const auto section = readDiscSection(data, 4);
+	AgesPanorama entrance, second, next;
+	Common::Array<Audio::SoundHandle> samples;
+	const bool entered = !section.empty() &&
+	                     runScriptChain(data, "c23c", {}, "c22c", section, _flags, _sceneFlags, entrance, samples);
+	for (auto &sample : samples)
+		_mixer->stopHandle(sample);
+	AgesScript script;
+	if (!entered || entrance.blockOffset != 0x0bdf || !loadAgesScript(data, entrance.script, script))
+		return false;
+
+	const auto *outside = findView(script, &entrance, entrance.media);
+	ViewInteractionState first;
+	bool display = true;
+	Image::PCXDecoder image;
+	Common::Array<Common::String> labels;
+	Common::Array<PanoramaHotspot> regions;
+	const auto links = linkedPanoramas(data, script, &entrance, entrance.script, entrance.media, labels, regions, &_flags, &_sceneFlags);
+	const auto link = Common::find_if(links.begin(), links.end(), [](const PanoramaLink &candidate) {
+		return candidate.view.blockOffset == 0x0e0c;
+	});
+	if (!outside || link == links.end() || !enterOfficeView(data, section, script, *outside, first, display) ||
+	    !loadSceneImage(data, entrance.media, image, true) ||
+	    !walkScriptView(data, section, script, *outside, *link, first, second, image.getSurface()))
+		return false;
+	const auto *room = findView(script, &second, second.media);
+	if (!room)
+		return false;
+	const auto puzzle = Common::find_if(room->events.begin(), room->events.end(), [](const AgesEvent &event) {
+		return event.offset == 0x0f90;
+	});
+	if (puzzle == room->events.end())
+		return false;
+	ViewInteractionState state;
+	Common::String expectedNote;
+	if (!readGameText(data, 323, expectedNote))
+		return false;
+	const uint index = puzzle - room->events.begin();
+	state.enabled[index] = true;
+	if (!supportsViewHotspot(script, *room, index) ||
+	    !runViewCalls(data, section, script, *room, index, state, {}, true, entrance.script, &next) ||
+	    !_flags.getValOrDefault(115) || !_flags.getValOrDefault(136) || !_flags.getValOrDefault(5) ||
+	    Common::find(_notebook.begin(), _notebook.end(), expectedNote) == _notebook.end() ||
+	    !_lightingTable.empty() || !_flashlightFrames.empty() || !next.script.baseName().equalsIgnoreCase("c30a.aex") || !previewScene(data, 1, &next)) {
+		warning("Black Dahlia: the P21 solution did not complete the museum event");
+		return false;
+	}
+	_mixer->stopHandle(state.sound);
+	debug(1, "Black Dahlia: verified the museum route, P21 and the exit to %s", next.script.baseName().c_str());
+	return true;
+}
+
 bool BlackDahliaEngine::verifyC22C(Common::FSDirectory &data) {
 	const auto section = readDiscSection(data, 4);
 	const Common::Path scriptPath("BDAHLIA/SCRIPT/C22C.AEX");
@@ -7357,6 +7657,12 @@ bool BlackDahliaEngine::showTransferView(Common::FSDirectory &data, const Common
 		if (movie.empty() || !playSceneMovie(data, movie, &origin) || origin.x < 0)
 			return false;
 	}
+	return pollTransferHotspots(data, script, view, origin, flags, scenes, result, testClick) && result.actions.empty();
+}
+
+bool BlackDahliaEngine::pollTransferHotspots(Common::FSDirectory &data, const AgesScript &script, const AgesBlock &view,
+                                             const Common::Point &origin, AgesFlags &flags, AgesSceneFlags &scenes,
+                                             AgesEntryResult &result, const Common::Point *testClick) {
 	ScriptMouse mouse(data);
 	if (!mouse.showDefault())
 		return false;
@@ -7386,7 +7692,7 @@ bool BlackDahliaEngine::showTransferView(Common::FSDirectory &data, const Common
 					mouse.select(script.getHotspotCursor(view.events[i]));
 				else
 					return script.executeViewEvent(view, i, flags, scenes, result) && !result.view &&
-					       !result.script.empty() && result.actions.empty();
+					       !result.script.empty();
 				break;
 			}
 			if (!hover && event.type == Common::EVENT_MOUSEMOVE)
@@ -7460,133 +7766,181 @@ bool BlackDahliaEngine::runScriptChain(Common::FSDirectory &data, Common::String
 			for (const auto &action : init.actions)
 				result.actions.push_back(action);
 		}
-		for (const auto &action : result.actions) {
-			if (shouldQuit())
-				return false;
-			switch (action.kind) {
-			case AgesEntryAction::kPlayMovie: {
-				const auto movie = resolveDiscFile(data, section, discs, action.media, true);
-				if (movie.empty() || !playSceneMovie(data, movie))
+		Common::Point cardOrigin(-1, -1);
+		const auto apply = [&]() {
+			for (const auto &action : result.actions) {
+				if (shouldQuit())
 					return false;
-				break;
-			}
-			case AgesEntryAction::kPlaySample: {
-				const auto sample = resolveDiscFile(data, section, discs, action.media, false);
-				auto *stream = sample.empty() ? nullptr : data.createReadStreamForMember(sample);
-				auto *wave = stream ? Audio::makeWAVStream(stream, DisposeAfterUse::YES) : nullptr;
-				if (!wave)
-					return false;
-				Audio::SoundHandle handle;
-				_mixer->playStream(Audio::Mixer::kSFXSoundType, &handle, wave);
-				samples.push_back(handle);
-				break;
-			}
-			case AgesEntryAction::kPlayLoop: {
-				const auto path = resolveDiscFile(data, section, discs, action.media, false);
-				auto *stream = path.empty() ? nullptr : data.createReadStreamForMember(path);
-				auto *wave = stream ? Audio::makeWAVStream(stream, DisposeAfterUse::YES) : nullptr;
-				if (!wave)
-					return false;
-				_mixer->stopHandle(ambient.handle);
-				const uint16 volume = action.first ? action.first : 100;
-				_mixer->playStream(Audio::Mixer::kSFXSoundType, &ambient.handle, Audio::makeLoopingAudioStream(wave, 0),
-				                   -1, volume * Audio::Mixer::kMaxChannelVolume / 100);
-				ambientName = action.media;
-				ambientPath = path;
-				ambientVolume = volume;
-				break;
-			}
-			case AgesEntryAction::kSetLoopVolume:
-				if (!ambientName.equalsIgnoreCase(action.media))
-					return false;
-				ambientVolume = action.first;
-				_mixer->setChannelVolume(ambient.handle, action.first * Audio::Mixer::kMaxChannelVolume / 100);
-				break;
-			case AgesEntryAction::kSelectDisc: {
-				const int target = readScriptGeography(data, action.media) / 100;
-				if (target > 0) {
-					const auto requested = readDiscSection(data, target);
-					if (requested.empty())
+				switch (action.kind) {
+				case AgesEntryAction::kPlayMovie: {
+					const auto movie = resolveDiscFile(data, section, discs, action.media, true);
+					if (movie.empty() || !playSceneMovie(data, movie))
 						return false;
-					section = requested;
-				}
-				break;
-			}
-			case AgesEntryAction::kSetMusic: {
-				if (action.media.equalsIgnoreCase("fade")) {
-					startMusicFade(action.first, action.second);
 					break;
 				}
-				if (action.media.equalsIgnoreCase("stop")) {
-					_sceneMusicFading = false;
-					_sceneMusic.close();
-					_sceneMusicPath = Common::Path();
+				case AgesEntryAction::kRestoreDetail: {
+					Image::PCXDecoder image;
+					const auto path = resolveDiscFile(data, section, discs, action.media, false);
+					if (path.empty() || !loadSceneImage(data, path, image))
+						return false;
+					const auto *picture = image.getSurface();
+					cardOrigin = Common::Point((kWidth - picture->w) / 2, (kHeight - picture->h) / 2);
+					if (cardOrigin.x < 0 || cardOrigin.y < 0)
+						return false;
+					_system->getPaletteManager()->setPalette(image.getPalette());
+					_system->fillScreen(0);
+					_system->copyRectToScreen(picture->getPixels(), picture->pitch, cardOrigin.x, cardOrigin.y, picture->w, picture->h);
+					_system->updateScreen();
 					break;
 				}
-				auto music = findSceneFile(data, section.appendComponent("MUSIC"), action.media, false);
-				if (music.empty())
-					music = findSceneFile(data, Common::Path("BDAHLIA/SOUND"), action.media, false);
-				if (music.empty()) {
-					warning("Black Dahlia: music %s is missing in %s", action.media.c_str(), section.toString().c_str());
-					return false;
+				case AgesEntryAction::kWait: {
+					const uint32 start = _system->getMillis();
+					while (_system->getMillis() - start < uint32(action.first) * 100 && !shouldQuit()) {
+						updateSceneMusic();
+						Common::Event event;
+						while (_eventMan->pollEvent(event)) {}
+						_system->delayMillis(10);
+					}
+					break;
 				}
-				if (_sceneMusicPath != music) {
-					_sceneMusic.setSoundType(Audio::Mixer::kMusicSoundType);
-					if (!openSmacker(data, music, _sceneMusic) || !_sceneMusic.getAudioTrackCount())
+				case AgesEntryAction::kPlaySpeech:
+				case AgesEntryAction::kPlaySample: {
+					const auto sample = resolveDiscFile(data, section, discs, action.media, false);
+					auto *stream = sample.empty() ? nullptr : data.createReadStreamForMember(sample);
+					auto *wave = stream ? Audio::makeWAVStream(stream, DisposeAfterUse::YES) : nullptr;
+					if (!wave)
 						return false;
-					_sceneMusicFading = false;
-					_sceneMusic.setVolume(Audio::Mixer::kMaxChannelVolume);
-					_sceneMusicPath = music;
-					_sceneMusic.start();
-					updateSceneMusic();
+					Audio::SoundHandle handle;
+					const auto type = action.kind == AgesEntryAction::kPlaySpeech ? Audio::Mixer::kSpeechSoundType : Audio::Mixer::kSFXSoundType;
+					_mixer->playStream(type, &handle, wave);
+					samples.push_back(handle);
+					break;
 				}
-				break;
-			}
-			case AgesEntryAction::kBlackPalette: {
-				const byte black[256 * 3] = {};
-				_system->getPaletteManager()->setPalette(black, 0, 256);
-				_system->updateScreen();
-				break;
-			}
-			case AgesEntryAction::kClearScreen:
-				_system->fillScreen(0);
-				_system->updateScreen();
-				break;
-			case AgesEntryAction::kSetToolbar:
-			case AgesEntryAction::kSetSubtitle:
-				debug(2, "Black Dahlia: deferred opening presentation setting %u (%u, %u)",
-				      uint(action.kind), action.first, action.second);
-				break;
-			case AgesEntryAction::kSetNextNode:
-				// The AGES horizontal position is the center of the projected
-				// view. The preview projection includes half a screen of bias.
-				horizontalOffset = action.second - kWidth / 2;
-				verticalOffset = action.first;
-				break;
-			case AgesEntryAction::kSetBrightness:
-				panorama.brightness = action.first;
-				break;
-			case AgesEntryAction::kSetInitDisplay:
-				panorama.initDisplay = action.first != 0;
-				break;
-			case AgesEntryAction::kSetInteraction:
-			case AgesEntryAction::kLoadCursor:
-				// The destination view applies its INIT again when it opens.
-				break;
-			case AgesEntryAction::kLoadLightingTable:
-			case AgesEntryAction::kClearLightingTable:
-			case AgesEntryAction::kEnableFlashlight:
-			case AgesEntryAction::kDisableFlashlight:
-				if (!applyLightingAction(data, section, action))
+				case AgesEntryAction::kPlayLoop: {
+					const auto path = resolveDiscFile(data, section, discs, action.media, false);
+					auto *stream = path.empty() ? nullptr : data.createReadStreamForMember(path);
+					auto *wave = stream ? Audio::makeWAVStream(stream, DisposeAfterUse::YES) : nullptr;
+					if (!wave)
+						return false;
+					_mixer->stopHandle(ambient.handle);
+					const uint16 volume = action.first ? action.first : 100;
+					_mixer->playStream(Audio::Mixer::kSFXSoundType, &ambient.handle, Audio::makeLoopingAudioStream(wave, 0),
+					                   -1, volume * Audio::Mixer::kMaxChannelVolume / 100);
+					ambientName = action.media;
+					ambientPath = path;
+					ambientVolume = volume;
+					break;
+				}
+				case AgesEntryAction::kSetLoopVolume:
+					if (!ambientName.equalsIgnoreCase(action.media))
+						return false;
+					ambientVolume = action.first;
+					_mixer->setChannelVolume(ambient.handle, action.first * Audio::Mixer::kMaxChannelVolume / 100);
+					break;
+				case AgesEntryAction::kSelectDisc: {
+					const int target = readScriptGeography(data, action.media) / 100;
+					if (target > 0) {
+						const auto requested = readDiscSection(data, target);
+						if (requested.empty())
+							return false;
+						section = requested;
+					}
+					break;
+				}
+				case AgesEntryAction::kSetMusic: {
+					if (action.media.equalsIgnoreCase("fade")) {
+						startMusicFade(action.first, action.second);
+						break;
+					}
+					if (action.media.equalsIgnoreCase("stop")) {
+						_sceneMusicFading = false;
+						_sceneMusic.close();
+						_sceneMusicPath = Common::Path();
+						break;
+					}
+					auto music = findSceneFile(data, section.appendComponent("MUSIC"), action.media, false);
+					if (music.empty())
+						music = findSceneFile(data, Common::Path("BDAHLIA/SOUND"), action.media, false);
+					if (music.empty()) {
+						warning("Black Dahlia: music %s is missing in %s", action.media.c_str(), section.toString().c_str());
+						return false;
+					}
+					if (_sceneMusicPath != music) {
+						_sceneMusic.setSoundType(Audio::Mixer::kMusicSoundType);
+						if (!openSmacker(data, music, _sceneMusic) || !_sceneMusic.getAudioTrackCount())
+							return false;
+						_sceneMusicFading = false;
+						_sceneMusic.setVolume(Audio::Mixer::kMaxChannelVolume);
+						_sceneMusicPath = music;
+						_sceneMusic.start();
+						updateSceneMusic();
+					}
+					break;
+				}
+				case AgesEntryAction::kBlackPalette: {
+					const byte black[256 * 3] = {};
+					_system->getPaletteManager()->setPalette(black, 0, 256);
+					_system->updateScreen();
+					break;
+				}
+				case AgesEntryAction::kClearScreen:
+					_system->fillScreen(0);
+					_system->updateScreen();
+					break;
+				case AgesEntryAction::kSetToolbar:
+				case AgesEntryAction::kSetSubtitle:
+					debug(2, "Black Dahlia: deferred opening presentation setting %u (%u, %u)",
+					      uint(action.kind), action.first, action.second);
+					break;
+				case AgesEntryAction::kSetNextNode:
+					// The AGES horizontal position is the center of the projected
+					// view. The preview projection includes half a screen of bias.
+					horizontalOffset = action.second - kWidth / 2;
+					verticalOffset = action.first;
+					break;
+				case AgesEntryAction::kSetBrightness:
+					panorama.brightness = action.first;
+					break;
+				case AgesEntryAction::kSetInitDisplay:
+					panorama.initDisplay = action.first != 0;
+					break;
+				case AgesEntryAction::kSetInteraction:
+				case AgesEntryAction::kLoadCursor:
+					// The destination view applies its INIT again when it opens.
+					break;
+				case AgesEntryAction::kLoadLightingTable:
+				case AgesEntryAction::kClearLightingTable:
+				case AgesEntryAction::kEnableFlashlight:
+				case AgesEntryAction::kDisableFlashlight:
+					if (!applyLightingAction(data, section, action))
+						return false;
+					break;
+				case AgesEntryAction::kAppendNotebook: {
+					Common::String text;
+					if (!readGameText(data, action.first, text))
+						return false;
+					_notebook.push_back(Common::move(text));
+					break;
+				}
+				case AgesEntryAction::kEmergencySave:
+					emergencySave = true;
+					break;
+				default:
+					warning("Black Dahlia: unsupported entry action %u in %s", uint(action.kind), scriptName.c_str());
 					return false;
-				break;
-			case AgesEntryAction::kEmergencySave:
-				emergencySave = true;
-				break;
-			default:
-				warning("Black Dahlia: unsupported entry action %u in %s", uint(action.kind), scriptName.c_str());
-				return false;
+				}
 			}
+			return !shouldQuit();
+		};
+		if (!apply())
+			return false;
+		if (scriptName.equalsIgnoreCase("CD3A.AEX") && !result.view && result.script.empty() && cardOrigin.x >= 0) {
+			const auto card = Common::find_if(script.blocks.begin(), script.blocks.end(), [](const AgesBlock &block) {
+				return block.kind == 2 && block.name.equalsIgnoreCase("start");
+			});
+			if (card == script.blocks.end() || !pollTransferHotspots(data, script, *card, cardOrigin, flags, sceneFlags,
+			                                                          result, testTransferClick) || !apply())
+				return false;
 		}
 		if (result.view && result.view->kind == 0) {
 			const auto *view = result.view;
@@ -7804,15 +8158,18 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	const bool apartment = scriptName.equalsIgnoreCase("C19A.AEX");
 	const bool c26b = scriptName.equalsIgnoreCase("C26B.AEX");
 	const bool c22c = scriptName.equalsIgnoreCase("C22C.AEX");
+	const bool museum = scriptName.equalsIgnoreCase("C23C.AEX");
 	const bool timedExterior = scriptName.equalsIgnoreCase("C26A.AEX") || scriptName.equalsIgnoreCase("C22B.AEX");
 	if (!singlePass && (ownOffice || firstLocation || depot || library || club || ernie || encounter || school ||
-	                   residence || office || apartment || c26b || c22c || timedExterior)) {
+	                   residence || office || apartment || c26b || c22c || museum || timedExterior)) {
 		const auto *view = findView(sceneScript, panorama, media);
 		if (view && ((ownOffice && (view->name.equalsIgnoreCase("C02N1") || view->name.equalsIgnoreCase("N2"))) ||
 		             ((firstLocation || encounter || school) && view->name.equalsIgnoreCase("N1")) ||
 		             ((residence || apartment) && (view->name.equalsIgnoreCase("N1") || view->name.equalsIgnoreCase("N2"))) ||
 		             (apartment && view->name.equalsIgnoreCase("N3")) ||
 		             (c26b && view->name.equalsIgnoreCase("C26N1")) ||
+		             (museum && (view->name.equalsIgnoreCase("N1") || view->name.equalsIgnoreCase("N2") ||
+		                         view->name.equalsIgnoreCase("N3"))) ||
 		             (c22c && (view->name.equalsIgnoreCase("N1") || view->name.equalsIgnoreCase("N2") ||
 		                       view->name.equalsIgnoreCase("C22N3"))) ||
 		             (timedExterior && (view->name.equalsIgnoreCase("C26N0") || view->name.equalsIgnoreCase("C22N0"))) ||
@@ -7977,6 +8334,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 						AgesCall call;
 						if (index >= 0 && sceneScript.executeViewEvent(*interactiveView, index, mapFlags, mapScenes, mapPlan, &call) &&
 						    ((call.kind == AgesCall::kMenu && supportsMenuPrefix(mapPlan)) || isPanoramaDocumentCall(sceneScript, call) ||
+						     isMuseumCommand(call) ||
 						     supportsScriptTransfer(mapPlan))) {
 							if (!stillImage)
 								decoder.pauseVideo(true);
@@ -8427,6 +8785,9 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 50) {
 		if (!verifyThirdCityMaps(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare le mappe di CD3.");
+	} else if (bootMode == 49) {
+		if (!verifyMuseum(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare il museo C23C.");
 	} else if (bootMode == 48) {
 		if (!verifyC22C(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il percorso di C22C.");

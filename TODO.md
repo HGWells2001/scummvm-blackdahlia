@@ -37,3 +37,5 @@
 - [ ] Collaudare dal ramo C22B con un indizio mancante fino a CD2C. Verificare il ritorno effettivo alla mappa durante la battuta in C22N0 e C26N0. Il modo 47 verifica le battute differite e le aree della mappa.
 
 - [ ] Collaudare il percorso continuo da WP221ID attraverso CD2C e C22C. I modi 45 e 48 verificano il passaggio a CD2C, la raccolta e l'uso del disco e l'ingresso a C23C. Confrontare la luce della torcia con l'originale e proseguire da P21.
+
+- [ ] Collaudare dal primo colloquio con Cassandra il libro di astrologia, l'indagine di Sullivan in C29A e i sogni. Il modo 49 verifica l'arrivo a C30A e il primo panorama. Resta la prova continua da CD2C.
