@@ -178,6 +178,11 @@ bool ScriptMouse::loadCustom(uint id, Common::SeekableReadStream &file) {
 	if (id < 24 || !_images[24].load(file))
 		return false;
 	_customId = id;
+	if (_resource == 24 && _pushed) {
+		_frame = 0;
+		_animationStart = 0;
+		present();
+	}
 	return true;
 }
 

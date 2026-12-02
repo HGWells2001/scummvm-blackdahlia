@@ -51,6 +51,8 @@ namespace BlackDahlia {
 static const int kWidth = 640;
 static const int kHeight = 480;
 static const uint kLightTablePieces = 61;
+static const byte kDoorInitial[] = {0, 1, 2, 3, 4, 5, 6, 7, 4, 7, 0, 8, 1, 9, 2, 6};
+static constexpr uint kDoorSymbolKinds = 10;
 
 struct AgesPanorama {
 	Common::Path script;
@@ -81,6 +83,7 @@ struct SavedGame {
 	Common::Path ambient;
 	byte ambientVolume = 100;
 	Common::Array<Common::Point> lightTablePieces;
+	Common::Array<byte> doorSymbols;
 };
 
 struct PanoramaHotspot {
@@ -241,6 +244,8 @@ private:
 	bool verifyC22C(Common::FSDirectory &data);
 	bool verifyMuseum(Common::FSDirectory &data);
 	bool verifyCassandraBook(Common::FSDirectory &data);
+	bool showDoorSymbols(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
+	                     uint16 resultFlag, bool verifyOnly);
 	bool verifyC29Sullivan(Common::FSDirectory &data);
 	bool verifyC31Casefile(Common::FSDirectory &data);
 	bool verifyDelayedViewEvents(Common::FSDirectory &data);
@@ -315,6 +320,7 @@ private:
 	AgesSceneFlags _sceneFlags;
 	Common::Array<Common::String> _notebook;
 	Common::Array<Common::Point> _lightTablePieces;
+	Common::Array<byte> _doorSymbols;
 	AgesPanorama _savePanorama;
 	Common::ScopedPtr<SavedGame> _loadedGame;
 	bool _playingStory = false;
@@ -1139,7 +1145,7 @@ static const AgesBlock *findView(const AgesScript &script, const AgesPanorama *p
 }
 
 static constexpr uint32 kSaveMagic = MKTAG('B', 'D', 'S', 'V');
-static constexpr uint16 kSaveVersion = 3;
+static constexpr uint16 kSaveVersion = 4;
 
 static bool writeSaveString(Common::WriteStream &stream, const Common::String &value) {
 	if (value.size() > 0xffff)
@@ -1196,6 +1202,9 @@ Common::Error BlackDahliaEngine::saveGameStream(Common::WriteStream *stream, boo
 		stream->writeSint16LE(point.x);
 		stream->writeSint16LE(point.y);
 	}
+	stream->writeByte(_doorSymbols.size());
+	if (!_doorSymbols.empty())
+		stream->write(_doorSymbols.data(), _doorSymbols.size());
 	return stream->err() ? Common::kWritingFailed : Common::kNoError;
 }
 
@@ -1264,6 +1273,21 @@ Common::Error BlackDahliaEngine::loadGameStream(Common::SeekableReadStream *stre
 			saved->lightTablePieces.push_back(Common::Point(x, y));
 		}
 	}
+	if (version >= 4) {
+		const byte count = stream->readByte();
+		if (count && count != ARRAYSIZE(kDoorInitial))
+			return Common::kReadingFailed;
+		byte remaining[kDoorSymbolKinds] = {};
+		for (const byte tile : kDoorInitial)
+			++remaining[tile];
+		for (uint i = 0; i < count; ++i) {
+			const byte tile = stream->readByte();
+			if (tile >= ARRAYSIZE(remaining) || !remaining[tile])
+				return Common::kReadingFailed;
+			--remaining[tile];
+			saved->doorSymbols.push_back(tile);
+		}
+	}
 	if (stream->err() || stream->eos())
 		return Common::kReadingFailed;
 
@@ -1312,6 +1336,7 @@ bool BlackDahliaEngine::consumeLoadedGame(Common::FSDirectory &data, AgesPanoram
 	_sceneFlags = Common::move(saved->scenes);
 	_notebook = Common::move(saved->notebook);
 	_lightTablePieces = Common::move(saved->lightTablePieces);
+	_doorSymbols = Common::move(saved->doorSymbols);
 	_lightingTable.clear();
 	_flashlightFrames.clear();
 	if (saved->panorama.script.baseName().equalsIgnoreCase("c23c.aex")) {
@@ -1333,6 +1358,8 @@ bool BlackDahliaEngine::verifySaves(Common::FSDirectory &data) {
 	_notebook.push_back("Voce di collaudo");
 	_lightTablePieces.resize(kLightTablePieces);
 	_lightTablePieces[12] = Common::Point(397, 209);
+	_doorSymbols.assign(kDoorInitial, kDoorInitial + ARRAYSIZE(kDoorInitial));
+	SWAP(_doorSymbols[0], _doorSymbols[1]);
 	_sceneMusicPath = Common::Path("P1A/MUSIC/BDMUS01.SMK");
 	_sceneAmbientPath = Common::Path("P1A/C04AMB.WAV");
 	_sceneAmbientVolume = 50;
@@ -1349,6 +1376,7 @@ bool BlackDahliaEngine::verifySaves(Common::FSDirectory &data) {
 	_sceneFlags.clear();
 	_notebook.clear();
 	_lightTablePieces.clear();
+	_doorSymbols.clear();
 	_sceneMusicPath = Common::Path();
 	_sceneAmbientPath = Common::Path();
 	_sceneAmbientVolume = 100;
@@ -1363,6 +1391,7 @@ bool BlackDahliaEngine::verifySaves(Common::FSDirectory &data) {
 	    !_flags.getValOrDefault(100) || _flags.getValOrDefault(102, true) || !_sceneFlags.getValOrDefault("jp102ph") ||
 	    _notebook.size() != 1 || _notebook[0] != "Voce di collaudo" || _sceneMusicPath.empty() ||
 	    _lightTablePieces.size() != kLightTablePieces || _lightTablePieces[12] != Common::Point(397, 209) ||
+	    _doorSymbols.size() != ARRAYSIZE(kDoorInitial) || _doorSymbols[0] != 1 || _doorSymbols[1] != 0 ||
 	    !_mixer->isSoundHandleActive(_sceneAmbient) || _mixer->getChannelVolume(_sceneAmbient) != Audio::Mixer::kMaxChannelVolume / 2 ||
 	    !previewScene(data, 9, &saved))
 		return false;
@@ -5565,6 +5594,175 @@ static bool loadPaddedPbm(Common::SeekableReadStream &stream, Graphics::ManagedS
 }
 
 
+bool BlackDahliaEngine::showDoorSymbols(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
+                                         uint16 resultFlag, bool verifyOnly) {
+	// Native board, target and socket coordinates at 0x497e70, 0x497eb0 and 0x497ef0.
+	static const byte solution[] = {1, 2, 7, 3, 2, 6, 9, 0, 0, 5, 6, 4, 7, 8, 1, 4};
+	static const Common::Point sockets[] = {
+		{144, 30}, {138, 83}, {140, 135}, {138, 187}, {139, 240}, {139, 292}, {141, 344}, {137, 395},
+		{432, 32}, {433, 85}, {432, 136}, {433, 188}, {432, 239}, {435, 293}, {432, 344}, {429, 398}
+	};
+	static constexpr byte kEmpty = 99;
+	const Common::Path package = section.join("PUZZLE/P27/PUZZLE.PL");
+	Common::ScopedPtr<Common::SeekableReadStream> backgroundFile(openPuzzleMember(data, package, "P27_BG.PCX"));
+	Image::PCXDecoder background;
+	if (!backgroundFile || !background.loadStream(*backgroundFile) ||
+	    background.getSurface()->w != 600 || background.getSurface()->h != 450)
+		return false;
+	const Common::Point origin(20, 15);
+	Common::Array<Graphics::ManagedSurface> holes(ARRAYSIZE(sockets));
+	Common::Array<Graphics::ManagedSurface> symbols(kDoorSymbolKinds);
+	const auto loadSprites = [&](Common::Array<Graphics::ManagedSurface> &images, const char *names) {
+		for (uint i = 0; i < images.size(); ++i) {
+			Common::ScopedPtr<Common::SeekableReadStream> member(openPuzzleMember(data, package, Common::String::format(names, i)));
+			if (!member || !loadPaddedPbm(*member, images[i]) || images[i].w != 37 || images[i].h != 37)
+				return false;
+		}
+		return true;
+	};
+	if (!loadSprites(holes, "P27_H%u.BBM") || !loadSprites(symbols, "P27_S%u.BBM"))
+		return false;
+
+	Video::SmackerDecoder left, right;
+	const auto openSide = [&](Video::SmackerDecoder &decoder, const char *name) {
+		auto *stream = openPuzzleMember(data, package, name);
+		return stream && decoder.loadStream(stream);
+	};
+	if (!openSide(left, "P27_SID1.SMK") || !openSide(right, "P27_SID2.SMK"))
+		return false;
+
+	Common::Array<byte> board = _doorSymbols;
+	if (board.empty())
+		board.assign(kDoorInitial, kDoorInitial + ARRAYSIZE(kDoorInitial));
+	byte held = kEmpty;
+	Audio::SoundHandle effects;
+	ScriptMouse mouse(data);
+	if (!mouse.showDefault())
+		return false;
+	const auto choose = [&](uint index) {
+		const byte next = board[index];
+		board[index] = held;
+		const bool removing = held == kEmpty;
+		held = next;
+		auto *stream = openPuzzleMember(data, package, removing ? "P27PULL.WAV" : "P27SPIN.WAV");
+		auto *sound = stream ? Audio::makeWAVStream(stream, DisposeAfterUse::YES) : nullptr;
+		if (!sound)
+			return false;
+		_mixer->stopHandle(effects);
+		_mixer->playStream(Audio::Mixer::kSFXSoundType, &effects, sound);
+		if (held == kEmpty)
+			return mouse.showDefault();
+		const auto name = Common::String::format("P27_S%u.BBM", held);
+		Common::ScopedPtr<Common::SeekableReadStream> tile(openPuzzleMember(data, package, name));
+		return tile && mouse.loadCustom(24, *tile) && mouse.select(24);
+	};
+
+	Graphics::ManagedSurface frame;
+	const Graphics::Surface *leftFrame = left.decodeNextFrame();
+	const Graphics::Surface *rightFrame = right.decodeNextFrame();
+	if (!leftFrame || !rightFrame)
+		return false;
+	const auto paint = [&]() {
+		frame.copyFrom(*background.getSurface());
+		frame.blitFrom(*leftFrame, Common::Point(0, 0));
+		frame.blitFrom(*rightFrame, Common::Point(488, 0));
+		for (uint i = 0; i < board.size(); ++i) {
+			const auto &piece = board[i] == kEmpty ? holes[i] : symbols[board[i]];
+			frame.transBlitFrom(piece, sockets[i], 255);
+		}
+		_system->getPaletteManager()->setPalette(background.getPalette());
+		_system->fillScreen(0);
+		_system->copyRectToScreen(frame.getPixels(), frame.pitch, origin.x, origin.y, frame.w, frame.h);
+		_system->updateScreen();
+	};
+	const auto solved = [&]() {
+		return held == kEmpty && memcmp(board.data(), solution, sizeof(solution)) == 0;
+	};
+	const auto hit = [&](const Common::Point &pos) {
+		const Common::Point local = pos - origin;
+		for (uint i = 0; i < ARRAYSIZE(sockets); ++i) {
+			if (Common::Rect(sockets[i].x, sockets[i].y, sockets[i].x + 41, sockets[i].y + 41).contains(local))
+				return int(i);
+		}
+		return -1;
+	};
+
+	bool ok = true;
+	if (verifyOnly) {
+		paint();
+		ok = !solved() && hit(sockets[0] + origin + Common::Point(18, 18)) == 0;
+		for (uint i = 0; ok && i < board.size(); ++i) {
+			if (board[i] == solution[i])
+				continue;
+			uint next = i + 1;
+			while (next < board.size() && board[next] != solution[i])
+				++next;
+			ok = next < board.size() && choose(next) && held != kEmpty && choose(i) && choose(next);
+			paint();
+		}
+		ok = ok && solved();
+		if (ok)
+			debug(1, "Black Dahlia: verified the P27 board, tile swaps and the original target");
+	} else {
+		left.setRate(Common::Rational(10) / left.getFrameRate());
+		right.setRate(Common::Rational(10) / right.getFrameRate());
+		const auto animateSide = [](Video::SmackerDecoder &decoder, const Graphics::Surface *&surface) {
+			if (decoder.endOfVideo() && !decoder.rewind())
+				return false;
+			if (decoder.needsUpdate())
+				surface = decoder.decodeNextFrame();
+			return surface != nullptr;
+		};
+		bool done = false;
+		while (!done && !shouldQuit() && !solved()) {
+			updateSceneMusic();
+			Common::Event event;
+			while (_eventMan->pollEvent(event)) {
+				if (event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE) {
+					done = true;
+					break;
+				}
+				if (event.type != Common::EVENT_LBUTTONUP)
+					continue;
+				const int index = hit(event.mouse);
+				if (index >= 0)
+					ok = choose(index);
+				else if (!Common::Rect(144, 0, 480, 450).contains(event.mouse - origin))
+					done = true;
+				if (!ok || done || solved())
+					break;
+			}
+			if (!ok || !animateSide(left, leftFrame) || !animateSide(right, rightFrame)) {
+				ok = false;
+				break;
+			}
+			const int index = hit(_eventMan->getMousePos());
+			if (held == kEmpty) {
+				if (index >= 0)
+					mouse.select(9);
+				else
+					mouse.showDefault();
+			}
+			mouse.advance(_system->getMillis());
+			paint();
+			_system->delayMillis(10);
+		}
+	}
+	_mixer->stopHandle(effects);
+	if (!ok || shouldQuit())
+		return false;
+	if (held != kEmpty) {
+		auto empty = Common::find(board.begin(), board.end(), kEmpty);
+		if (empty == board.end())
+			return false;
+		*empty = held;
+	}
+	if (solved())
+		flags[resultFlag] = true;
+	_doorSymbols = Common::move(board);
+	return true;
+}
+
 bool BlackDahliaEngine::showMuseumDrawers(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
                                          uint16 flag, bool verifyOnly) {
 	const auto package = section.join(Common::Path("PUZZLE/P21/PUZZLE.PL"));
@@ -8223,6 +8421,7 @@ void BlackDahliaEngine::resetStory() {
 	_loadedGame.reset();
 	_notebook.clear();
 	_lightTablePieces.clear();
+	_doorSymbols.clear();
 	_flags.clear();
 	_sceneFlags.clear();
 	_mixer->stopHandle(_sceneAmbient);
@@ -9023,6 +9222,9 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 54) {
 		if (!verifyC31Casefile(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il fascicolo di C31A.");
+	} else if (bootMode == 55) {
+		if (!showDoorSymbols(data, readDiscSection(data, 5), _flags, 228, true) || !_flags.getValOrDefault(228))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare il puzzle della porta.");
 	} else if (bootMode == 52) {
 		if (!verifyC29Sullivan(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il colloquio di C29A.");

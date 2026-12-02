@@ -452,3 +452,9 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - C31A espone l'interazione di Winslow. Le 19 schede aprono i dettagli originali e tornano all'indice. L'ultima riproduce PM331IF al primo accesso. I primi due colloqui aggiungono le voci 332 e 335 al taccuino, il medaglione 127 e il flag 55 per la torre.
 - Build Windows Release x64, rilevamento e modi 54, 7, 34 e 39 passati. Log in `%TEMP%/blackdahlia-tests-0e4f881912fd4075ac1ab7baf2e0f853`.
 - Riprendere dalle diramazioni di C31A, dalla visita alla torre C40 e dal primo sogno D02A. La visita alla torre è selezionabile sulla mappa. Gli altri rami di Winslow, le varianti delle schede dopo il ritorno da C32A e il percorso continuo restano da collaudare.
+
+## Checkpoint dopo il puzzle della porta P27
+
+- P27 carica lo sfondo, le sedici sedi, i dieci simboli, i due filmati laterali e i suoni da PUZZLE.PL. Sollevare e posare i simboli conserva la disposizione nel salvataggio. I salvataggi precedenti partono dalla disposizione iniziale. Il cambio di simbolo aggiorna subito anche il cursore personalizzato.
+- Build Windows Release x64, rilevamento, modi 55, 20, 7 e 29 e avvio da salvataggio passati. Log in `%TEMP%/blackdahlia-tests-6b4a54093b424b068c94fa490b3b07b2`.
+- Riprendere dall'aggancio del puzzle all'evento di D02A. La prova 55 parte direttamente dal puzzle. Restano da confrontare le animazioni dei simboli durante lo scambio e l'aspetto delle maschere sullo schermo originale.

@@ -278,3 +278,7 @@ In ScummVM il trascinamento muove la camera su entrambi gli assi. Le frecce vert
 ### Fascicolo di Winslow in C31A
 
 Il colloquio a `0x2352` offre a `0x214c` il primo fascicolo. Il blocco `0x23d4` contiene 19 schede e il tasto di chiusura. Ciascuna scheda torna all'indice tramite il blocco nominato show_casefile a `0x27e8`, che sceglie C31Z0A o C31Z0B secondo DW332IC1. L'ultima scheda a `0x33ac` riproduce PM331IF al primo accesso e l'evento a `0x27ce` può disattivarla fino al ritorno da C32A. Il primo colloquio registra 332. La scelta su Von Hess a `0x2242` riproduce PM331IB, imposta 127 e 55 e registra 335. Il modo 54 verifica l'uso del fascicolo e il passaggio dalla scelta di dialogo alla destinazione C40 sulla mappa.
+
+### Porta P27
+
+Il comando 27 a `0x40784a` chiama `0x422d40`. Le 16 sedi e i dieci indici grafici provengono dal pacchetto P27. Le tabelle `0x497e70`, `0x497eb0` e `0x497ef0` contengono la disposizione iniziale, il bersaglio e le coordinate. Il valore 99 rappresenta la sede vuota dopo aver sollevato un pezzo. Posare un pezzo in una sede piena lo scambia con quello che occupava la sede. A `0x4235f2` ogni posizione viene confrontata con il bersaglio e a `0x423604` tutte le posizioni devono coincidere. I salvataggi ScummVM versione 4 conservano la disposizione completa.

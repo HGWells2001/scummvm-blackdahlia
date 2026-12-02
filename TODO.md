@@ -39,3 +39,5 @@
 - [ ] Collaudare il percorso continuo da WP221ID attraverso CD2C e C22C. I modi 45 e 48 verificano il passaggio a CD2C, la raccolta e l'uso del disco e l'ingresso a C23C. Confrontare la luce della torcia con l'originale e proseguire da P21.
 
 - [ ] Collaudare il percorso continuo dal primo colloquio con Cassandra attraverso i sogni. Il modo 49 verifica l'arrivo a C30A e il primo panorama. Il modo 51 predispone CIN3D2B e prova il libro di astrologia. Il modo 54 collauda il fascicolo di C31A e sblocca C40. Verificare le varianti del fascicolo dopo C32A, gli altri dialoghi e la visita alla torre.
+
+- [ ] Integrare P27 con D02A e verificare il proseguimento a D03A. Il modo 55 collauda la configurazione originale, lo scambio e la condizione di soluzione. Il modo 20 verifica il salvataggio della disposizione.
