@@ -559,9 +559,20 @@ bool AgesScript::executeViewInit(const AgesBlock &view, const Common::String &pr
 
 bool AgesScript::executeViewEvent(const AgesBlock &view, uint index, AgesFlags &flags, AgesSceneFlags &sceneFlags,
                                  AgesEntryResult &result, AgesCall *call) const {
-	if (index >= view.events.size() || (view.events[index].kind != 8 && view.events[index].kind != 9))
-		return false;
-	return executeEvent(view, view.events[index], {}, true, flags, sceneFlags, result, 0, 0, call);
+	for (uint hops = 0; index < view.events.size() && hops < view.events.size(); ++hops) {
+		const auto &event = view.events[index];
+		if (event.kind != 8 && event.kind != 9)
+			return false;
+		// Some paired hotspots delegate their entire handler to another event.
+		if (event.instructions.size() != 2 || event.instructions.front().opcode != 0x2b)
+			return executeEvent(view, event, {}, true, flags, sceneFlags, result, 0, 0, call);
+		const auto &delegate = event.instructions.front();
+		const auto *record = _bytes.data() + delegate.offset;
+		if (delegate.end - delegate.offset != 6 || record[5])
+			return false;
+		index = READ_LE_UINT16(record + 3);
+	}
+	return false;
 }
 
 bool AgesScript::executeSignal(const AgesBlock &block, const Common::String &name, uint32 randomValue,
@@ -917,8 +928,9 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 				pending.actions.push_back({AgesEntryAction::kDialTelephone, {}, command});
 			else if (command == 9 && (argument == 2 || argument == 3))
 				pending.actions.push_back({AgesEntryAction::kAimTimedMovie, {}, argument});
-			else if ((command == 11 || command == 15 || command == 21 || command == 22) && argument > 0 && argument <= 0x7fff) {
-				const auto kind = command == 21 ? AgesEntryAction::kMuseumDrawers :
+			else if ((command == 11 || command == 15 || command == 21 || command == 22 || command == 35) && argument > 0 && argument <= 0x7fff) {
+				const auto kind = command == 35 ? AgesEntryAction::kTowerButtons :
+				                  command == 21 ? AgesEntryAction::kMuseumDrawers :
 				                  command == 22 ? AgesEntryAction::kSealLock :
 				                  command == 11 ? AgesEntryAction::kSafeDial : AgesEntryAction::kTurnKey;
 				pending.actions.push_back({kind, {}, argument});

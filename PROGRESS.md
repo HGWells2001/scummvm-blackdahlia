@@ -458,3 +458,9 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - P27 carica lo sfondo, le sedici sedi, i dieci simboli, i due filmati laterali e i suoni da PUZZLE.PL. Sollevare e posare i simboli conserva la disposizione nel salvataggio. I salvataggi precedenti partono dalla disposizione iniziale. Il cambio di simbolo aggiorna subito anche il cursore personalizzato.
 - Build Windows Release x64, rilevamento, modi 55, 20, 7 e 29 e avvio da salvataggio passati. Log in `%TEMP%/blackdahlia-tests-6b4a54093b424b068c94fa490b3b07b2`.
 - Riprendere dall'aggancio del puzzle all'evento di D02A. La prova 55 parte direttamente dal puzzle. Restano da confrontare le animazioni dei simboli durante lo scambio e l'aspetto delle maschere sullo schermo originale.
+
+## Ripresa dopo la torre C40
+
+- C40 conserva la variante della mappa del capitolo in corso. Entrambi gli hotspot della porta aprono P35. Il puntatore segue le maschere dei sei pulsanti, un errore azzera la sequenza e la soluzione trasporta a C41A/N1.
+- Build Windows Release x64, rilevamento, modi 56, 50 e 7 passati. Le regressioni 13, 19 e 30 sono passate con la stessa modifica alla mappa. Log in `%TEMP%/blackdahlia-tests-0d64c5c6606b47aaa9581e80d3f2da56` e `%TEMP%/blackdahlia-tests-9cc18fcca1274230ac071a6ffc18bc1c`.
+- Riprendere dalle camminate di C41A verso N2 e N3, dai dettagli e dal mobile. Verificare anche la variante C41B partendo dalla mappa di CD3B.

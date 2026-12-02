@@ -244,6 +244,9 @@ private:
 	bool verifyC22C(Common::FSDirectory &data);
 	bool verifyMuseum(Common::FSDirectory &data);
 	bool verifyCassandraBook(Common::FSDirectory &data);
+	bool showTowerButtons(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
+	                      uint16 resultFlag, bool verifyOnly);
+	bool verifyTower(Common::FSDirectory &data);
 	bool showDoorSymbols(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
 	                     uint16 resultFlag, bool verifyOnly);
 	bool verifyC29Sullivan(Common::FSDirectory &data);
@@ -2684,6 +2687,7 @@ bool BlackDahliaEngine::showScriptDetail(Common::FSDirectory &data, const Common
 	                                          detail.name.equalsIgnoreCase("safe") ||
 	                                          detail.name.equalsIgnoreCase("seal_puzzle") ||
 	                                          detail.name.equalsIgnoreCase("book3") ||
+	                                          detail.name.equalsIgnoreCase("turntable_zoom") ||
 	                                          detail.name.hasPrefixIgnoreCase("c31z") ||
 	                                          detail.name.equalsIgnoreCase("raven_book") ||
 	                                          detail.name.equalsIgnoreCase("raven_feather") ||
@@ -3635,12 +3639,12 @@ static bool isPanoramaDocumentCall(const AgesScript &script, const AgesCall &cal
 	                  detail->name.equalsIgnoreCase("ashes") || detail->name.equalsIgnoreCase("cart_closeup") ||
 	                  detail->name.equalsIgnoreCase("vase_mid") || detail->name.equalsIgnoreCase("armoir") ||
 	                  detail->name.equalsIgnoreCase("safe") || detail->name.equalsIgnoreCase("seal_puzzle") ||
-	                  detail->name.equalsIgnoreCase("book3") ||
+	                  detail->name.equalsIgnoreCase("book3") || detail->name.equalsIgnoreCase("turntable_zoom") ||
 	                  isSinglePageDocument(*detail));
 }
 
-static bool isMuseumCommand(const AgesCall &call) {
-	return call.kind == AgesCall::kCommand && call.target == 21;
+static bool isPanoramaPuzzleCall(const AgesCall &call) {
+	return call.kind == AgesCall::kCommand && (call.target == 21 || call.target == 35);
 }
 
 static bool supportsScriptTransfer(const AgesEntryResult &result) {
@@ -3742,7 +3746,7 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 			return false;
 	} else if (!state.enabled.getValOrDefault(index, false) ||
 	           !script.executeViewEvent(view, index, flags, scenes, result, &initial) ||
-	           (initial.kind != AgesCall::kMenu && !isPanoramaDocumentCall(script, initial) && !isMuseumCommand(initial) &&
+	           (initial.kind != AgesCall::kMenu && !isPanoramaDocumentCall(script, initial) && !isPanoramaPuzzleCall(initial) &&
 	            !supportsScriptTransfer(result)) ||
 	           result.view) {
 		return false;
@@ -3828,6 +3832,10 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 				_notebook.push_back(Common::move(text));
 				break;
 			}
+			case AgesEntryAction::kTowerButtons:
+				if (!showTowerButtons(data, section, flags, action.first, testDetail))
+					return false;
+				break;
 			case AgesEntryAction::kMuseumDrawers:
 				if (!showMuseumDrawers(data, section, flags, action.first, testDetail))
 					return false;
@@ -3933,7 +3941,7 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 						ok = script.executeMenuChoice(view, frame.call.target, selected, flags, scenes, result, &next) && apply(result);
 				}
 			} else {
-				ok = isMuseumCommand(frame.call) || (frame.call.kind == AgesCall::kDetail && openDetail(frame.call));
+				ok = isPanoramaPuzzleCall(frame.call) || (frame.call.kind == AgesCall::kDetail && openDetail(frame.call));
 			}
 		}
 		if (ok && (!destination.script.empty() || !nextScript.empty()))
@@ -4032,7 +4040,7 @@ bool BlackDahliaEngine::supportsViewHotspot(const AgesScript &script, const Ages
 		return supportsScriptTransfer(plan);
 	if (call.kind == AgesCall::kMenu)
 		return supportsMenuPrefix(plan);
-	if (isPanoramaDocumentCall(script, call) || isMuseumCommand(call))
+	if (isPanoramaDocumentCall(script, call) || isPanoramaPuzzleCall(call))
 		return true;
 	if (call.kind == AgesCall::kDetail) {
 		// The detail handler still uses the flattened event plan.
@@ -4591,7 +4599,9 @@ bool BlackDahliaEngine::showWorldMap(Common::FSDirectory &data, const Common::St
 		{"WMAP3A.PCX", "WMAP3.SMK", nullptr, {460, 0}, fifthMap, ARRAYSIZE(fifthMap), fifthPhotos, ARRAYSIZE(fifthPhotos)},
 		{"WMAP3B.PCX", "WMAP3.SMK", nullptr, {460, 0}, sixthMap, ARRAYSIZE(sixthMap), nullptr, 0}
 	};
-	const int geography = readScriptGeography(data, current);
+	// DISKGEOG leaves the shared tower in the caller's chapter.
+	const int geography = current.equalsIgnoreCase("c40") ?
+	                      (_flags.getValOrDefault(6) ? 606 : 505) : readScriptGeography(data, current);
 	const auto finishTransfer = [&]() {
 		if (selected.empty())
 			return true;
@@ -5593,6 +5603,110 @@ static bool loadPaddedPbm(Common::SeekableReadStream &stream, Graphics::ManagedS
 	return false;
 }
 
+
+bool BlackDahliaEngine::showTowerButtons(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
+                                          uint16 resultFlag, bool verifyOnly) {
+	// Native positions at 0x498318 and the sequence checked at 0x4263ad.
+	static const Common::Point buttons[] = {{174, 3}, {253, 2}, {341, 6}, {197, 110}, {239, 157}, {338, 111}};
+	static const uint sequence[] = {4, 1, 3, 2, 0, 5, 3, 5};
+	const Common::Path package = section.join("PUZZLE/P35/PUZZLE.PL");
+	Common::ScopedPtr<Common::SeekableReadStream> backgroundFile(openPuzzleMember(data, package, "P35_BG.PCX"));
+	Image::PCXDecoder background;
+	if (!backgroundFile || !background.loadStream(*backgroundFile) ||
+	    background.getSurface()->w != 600 || background.getSurface()->h != 452)
+		return false;
+	Graphics::ManagedSurface highlights[ARRAYSIZE(buttons)];
+	for (uint i = 0; i < ARRAYSIZE(buttons); ++i) {
+		Common::ScopedPtr<Common::SeekableReadStream> file(
+		    openPuzzleMember(data, package, Common::String::format("P35_B%u.BBM", i)));
+		if (!file || !loadPaddedPbm(*file, highlights[i]))
+			return false;
+	}
+	const Common::Point origin(20, 15);
+	const auto hit = [&](const Common::Point &position) {
+		for (uint i = 0; i < ARRAYSIZE(buttons); ++i) {
+			const auto relative = position - origin - buttons[i];
+			if (Common::Rect(highlights[i].w, highlights[i].h).contains(relative) &&
+			    *static_cast<const byte *>(highlights[i].getBasePtr(relative.x, relative.y)) != 255)
+				return int(i);
+		}
+		return -1;
+	};
+	const auto draw = [&](int hover) {
+		Graphics::ManagedSurface frame;
+		frame.copyFrom(*background.getSurface());
+		if (hover >= 0)
+			frame.transBlitFrom(highlights[hover], buttons[hover], 255);
+		_system->getPaletteManager()->setPalette(background.getPalette());
+		_system->fillScreen(0);
+		_system->copyRectToScreen(frame.getPixels(), frame.pitch, origin.x, origin.y, frame.w, frame.h);
+		_system->updateScreen();
+	};
+	uint completed = 0;
+	const auto press = [&](uint button) {
+		completed = button == sequence[completed] ? completed + 1 : 0;
+		return completed == ARRAYSIZE(sequence);
+	};
+	if (verifyOnly) {
+		if (press(4) || press(2) || completed)
+			return false;
+		for (const auto button : sequence) {
+			bool reachable = false;
+			for (int y = 0; y < highlights[button].h && !reachable; ++y) {
+				for (int x = 0; x < highlights[button].w && !reachable; ++x)
+					reachable = hit(origin + buttons[button] + Common::Point(x, y)) == int(button);
+			}
+			if (!reachable)
+				return false;
+			draw(button);
+			press(button);
+		}
+	} else {
+		ScriptMouse mouse(data);
+		if (!mouse.showDefault())
+			return false;
+		int previous = -2;
+		while (!shouldQuit() && completed < ARRAYSIZE(sequence)) {
+			updateSceneMusic();
+			const int hover = hit(_eventMan->getMousePos());
+			if (hover != previous) {
+				if (hover >= 0)
+					mouse.select(9);
+				else
+					mouse.showDefault();
+				draw(hover);
+				previous = hover;
+			}
+			mouse.advance(_system->getMillis());
+			_system->updateScreen();
+			Common::Event event;
+			while (_eventMan->pollEvent(event)) {
+				if (event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE)
+					return true;
+				if (event.type != Common::EVENT_LBUTTONUP)
+					continue;
+				const int button = hit(event.mouse);
+				if (button >= 0) {
+					if (press(button))
+						break;
+				} else if (event.mouse.x < origin.x + 166 || event.mouse.x >= origin.x + 440) {
+					return true;
+				}
+			}
+			_system->delayMillis(10);
+		}
+	}
+	if (shouldQuit() || completed != ARRAYSIZE(sequence))
+		return false;
+	auto *stream = openPuzzleMember(data, package, "P35_DOOR.WAV");
+	auto *wave = stream ? Audio::makeWAVStream(stream, DisposeAfterUse::YES) : nullptr;
+	if (!wave)
+		return false;
+	Audio::SoundHandle effects;
+	_mixer->playStream(Audio::Mixer::kSFXSoundType, &effects, wave);
+	flags[resultFlag] = true;
+	return true;
+}
 
 bool BlackDahliaEngine::showDoorSymbols(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
                                          uint16 resultFlag, bool verifyOnly) {
@@ -7410,6 +7524,47 @@ bool BlackDahliaEngine::verifyC31Casefile(Common::FSDirectory &data) {
 	return true;
 }
 
+bool BlackDahliaEngine::verifyTower(Common::FSDirectory &data) {
+	const auto section = readDiscSection(data, 5);
+	Common::String selected;
+	const Common::Point tower(209, 274);
+	const Common::Point cassandra(293, 165);
+	_flags[50] = _flags[55] = true;
+	if (section.empty() || !showWorldMap(data, "c31a", selected, &tower) || !selected.equalsIgnoreCase("c40.aex"))
+		return false;
+	AgesPanorama entrance, destination;
+	Common::Array<Audio::SoundHandle> samples;
+	const bool entered = runScriptChain(data, selected, {}, "c31a", section, _flags, _sceneFlags, entrance, samples);
+	for (auto &sample : samples)
+		_mixer->stopHandle(sample);
+	AgesScript script;
+	if (!entered || entrance.blockOffset != 0x05ef || !loadAgesScript(data, entrance.script, script) ||
+	    !showWorldMap(data, "c40", selected, &cassandra) || !selected.equalsIgnoreCase("c30a.aex")) {
+		warning("Black Dahlia: tower entrance=%d offset=%04x map=%s", entered, entrance.blockOffset, selected.c_str());
+		return false;
+	}
+	const auto *view = findView(script, &entrance, entrance.media);
+	if (!view)
+		return false;
+	const auto door = Common::find_if(view->events.begin(), view->events.end(), [](const AgesEvent &event) {
+		return event.offset == 0x0681;
+	});
+	if (door == view->events.end() || _flags.getValOrDefault(232))
+		return false;
+	const uint index = door - view->events.begin();
+	ViewInteractionState state;
+	state.enabled[index] = true;
+	const bool supported = supportsViewHotspot(script, *view, index);
+	if (!supported ||
+	    !runViewCalls(data, section, script, *view, index, state, {}, true, entrance.script, &destination) ||
+	    !_flags.getValOrDefault(232) || !destination.script.baseName().equalsIgnoreCase("c41a.aex")) {
+		warning("Black Dahlia: tower hotspot=%d solved=%d destination=%s", supported, _flags.getValOrDefault(232), destination.script.toString().c_str());
+		return false;
+	}
+	debug(1, "Black Dahlia: verified the tower map, the delegated door hotspot, P35 and C41A");
+	return true;
+}
+
 bool BlackDahliaEngine::verifyC22C(Common::FSDirectory &data) {
 	const auto section = readDiscSection(data, 4);
 	const Common::Path scriptPath("BDAHLIA/SCRIPT/C22C.AEX");
@@ -8573,7 +8728,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	const bool c22c = scriptName.equalsIgnoreCase("C22C.AEX");
 	const bool museum = scriptName.equalsIgnoreCase("C23C.AEX");
 	const bool thirdCity = scriptName.equalsIgnoreCase("C29A.AEX") || scriptName.equalsIgnoreCase("C30A.AEX") ||
-	                       scriptName.equalsIgnoreCase("C31A.AEX");
+	                       scriptName.equalsIgnoreCase("C31A.AEX") || scriptName.equalsIgnoreCase("C40.AEX");
 	const bool timedExterior = scriptName.equalsIgnoreCase("C26A.AEX") || scriptName.equalsIgnoreCase("C22B.AEX");
 	if (!singlePass && (ownOffice || firstLocation || depot || library || club || ernie || encounter || school ||
 	                   residence || office || apartment || c26b || c22c || museum || timedExterior || thirdCity)) {
@@ -8772,7 +8927,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 						AgesCall call;
 						if (index >= 0 && sceneScript.executeViewEvent(*interactiveView, index, mapFlags, mapScenes, mapPlan, &call) &&
 						    ((call.kind == AgesCall::kMenu && supportsMenuPrefix(mapPlan)) || isPanoramaDocumentCall(sceneScript, call) ||
-						     isMuseumCommand(call) ||
+						     isPanoramaPuzzleCall(call) ||
 						     supportsScriptTransfer(mapPlan))) {
 							if (!stillImage)
 								decoder.pauseVideo(true);
@@ -9222,6 +9377,9 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 54) {
 		if (!verifyC31Casefile(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il fascicolo di C31A.");
+	} else if (bootMode == 56) {
+		if (!verifyTower(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare la torre C40.");
 	} else if (bootMode == 55) {
 		if (!showDoorSymbols(data, readDiscSection(data, 5), _flags, 228, true) || !_flags.getValOrDefault(228))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il puzzle della porta.");

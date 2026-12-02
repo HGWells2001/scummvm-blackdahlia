@@ -282,3 +282,7 @@ Il colloquio a `0x2352` offre a `0x214c` il primo fascicolo. Il blocco `0x23d4` 
 ### Porta P27
 
 Il comando 27 a `0x40784a` chiama `0x422d40`. Le 16 sedi e i dieci indici grafici provengono dal pacchetto P27. Le tabelle `0x497e70`, `0x497eb0` e `0x497ef0` contengono la disposizione iniziale, il bersaglio e le coordinate. Il valore 99 rappresenta la sede vuota dopo aver sollevato un pezzo. Posare un pezzo in una sede piena lo scambia con quello che occupava la sede. A `0x4235f2` ogni posizione viene confrontata con il bersaglio e a `0x423604` tutte le posizioni devono coincidere. I salvataggi ScummVM versione 4 conservano la disposizione completa.
+
+### Torre C40 e pulsanti P35
+
+Il comando 35 a `0x4078cd` chiama `0x426078`. La tabella a `0x498318` dà le sei posizioni, le maschere P35_B0–5 evidenziano i pulsanti e `0x4982f8` contiene la sequenza confrontata a `0x4263ad`. La chiamata a `0x4263d5` imposta il flag. In C40 l'evento secondario a `0x0681` delega interamente all'evento principale tramite `0x2b`. Il flag 232 trasferisce a C41A o C41B secondo il capitolo. Il modo 56 prova il ramo C41A, il ritorno alla mappa dalla torre e l'azzeramento dopo un errore.

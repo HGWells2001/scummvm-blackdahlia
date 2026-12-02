@@ -61,3 +61,5 @@
 - Il modo 54 collauda l'arrivo a C31A, le 19 schede del fascicolo, i due colloqui, il medaglione e la destinazione C40 sulla mappa. Usa almeno 340 secondi. Dopo modifiche alla gestione dei dettagli esegui anche i modi 34 e 39.
 
 - Il modo 55 verifica P27 e la combinazione della porta. Abbinalo al modo 20 per la persistenza e al modo 29 dopo modifiche ai cursori personalizzati.
+
+- Il modo 56 collauda la mappa della torre C40, il secondo hotspot che richiama P35, il reset della sequenza e il trasferimento a C41A. Dopo modifiche alla mappa abbinalo ai modi 13, 19, 30 e 50.
