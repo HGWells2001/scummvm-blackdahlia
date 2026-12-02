@@ -488,3 +488,5 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - D03A interpreta il passaggio dalla Terra con il punto nascosto a d03thule. La sequenza dei pianeti conserva la condizione AGES, riproduce CIN3D3A e W3D4A e arriva a D04A/N2. Il giocatore può ancora abbandonare il sogno usando le fasce di uscita.
 - Build Windows Release x64, rilevamento, modi 60, 57, 7 e 8 passati. Log in `%TEMP%/blackdahlia-tests-cc2e5a64cda9452a81ee13a35da3e63a`.
 - Riprendere da D04A/N2 al blocco `0x0800`. L'evento a `0x082c` riproduce la camminata verso il nodo a `0x0898`. Verificare luce, audio, scelte di uscita e continuità con il sogno successivo. Il ramo di C41B dopo DE3D4B e tutte le attività ancora aperte in TODO.md restano da completare.
+
+- Verifica finale sulla stessa build. Modi 10, 20 e 28 e avvio da salvataggio passati con i log di D04A. Modi 12, 26 e 46 passati. I log dei dialoghi sono in `%TEMP%/blackdahlia-tests-f090f0a96ffd4becac472b6694a577b1`. L'ultima lettura della finestra di cinque ore dava l'1% residuo. La verifica della partita completa e il confronto visivo diretto dei panorami con l'eseguibile originale restano aperti.
