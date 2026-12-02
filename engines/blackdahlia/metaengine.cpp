@@ -224,6 +224,7 @@ private:
 	bool verifyC13Dialogue(Common::FSDirectory &data);
 	bool verifyC15Safe(Common::FSDirectory &data);
 	bool verifySeal(Common::FSDirectory &data);
+	bool verifyCD2C(Common::FSDirectory &data);
 	bool verifyC21Visit(Common::FSDirectory &data, bool revisit);
 	bool verifyC15Transfer(Common::FSDirectory &data, bool revisit);
 	bool verifyC18Cart(Common::FSDirectory &data);
@@ -2506,6 +2507,9 @@ bool BlackDahliaEngine::showScriptDetail(Common::FSDirectory &data, const Common
 	                                          detail.name.equalsIgnoreCase("vase_mid") ||
 	                                          detail.name.equalsIgnoreCase("safe") ||
 	                                          detail.name.equalsIgnoreCase("seal_puzzle") ||
+	                                          detail.name.equalsIgnoreCase("book3") ||
+	                                          detail.name.equalsIgnoreCase("raven_book") ||
+	                                          detail.name.equalsIgnoreCase("raven_feather") ||
 	                                          detail.name.equalsIgnoreCase("level_4_pass") ||
 	                                          detail.name.equalsIgnoreCase("armoir") ||
 	                                          detail.name.equalsIgnoreCase("armoir_handle") ||
@@ -3073,6 +3077,12 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 	} else if (verifyOnly && document.name.equalsIgnoreCase("seal_puzzle")) {
 		if (!execute(right) || !flags.getValOrDefault(227) || !closed)
 			return false;
+	} else if (verifyOnly && (document.name.equalsIgnoreCase("book3") || document.name.equalsIgnoreCase("raven_book"))) {
+		if (!execute(right) || !flags.getValOrDefault(113) || !closed)
+			return false;
+	} else if (verifyOnly && document.name.equalsIgnoreCase("raven_feather")) {
+		if (!flags.getValOrDefault(113) || !scenes.getValOrDefault("vo212a") || !execute(right) || !closed)
+			return false;
 	} else if (verifyOnly && document.name.equalsIgnoreCase("safe")) {
 		if (!execute(right) || !flags.getValOrDefault(42) || !execute(left) || !closed)
 			return false;
@@ -3240,6 +3250,7 @@ static bool isPanoramaDocumentCall(const AgesScript &script, const AgesCall &cal
 	                  detail->name.equalsIgnoreCase("ashes") || detail->name.equalsIgnoreCase("cart_closeup") ||
 	                  detail->name.equalsIgnoreCase("vase_mid") || detail->name.equalsIgnoreCase("armoir") ||
 	                  detail->name.equalsIgnoreCase("safe") || detail->name.equalsIgnoreCase("seal_puzzle") ||
+	                  detail->name.equalsIgnoreCase("book3") ||
 	                  isSinglePageDocument(*detail));
 }
 
@@ -6229,6 +6240,59 @@ bool BlackDahliaEngine::verifySeal(Common::FSDirectory &data) {
 	return true;
 }
 
+bool BlackDahliaEngine::verifyCD2C(Common::FSDirectory &data) {
+	const auto section = readDiscSection(data, 3);
+	const Common::Path schoolPath("BDAHLIA/SCRIPT/C12B.AEX");
+	AgesScript school, party;
+	if (section.empty() || !loadAgesScript(data, schoolPath, school) ||
+	    !loadAgesScript(data, Common::Path("BDAHLIA/SCRIPT/C22B.AEX"), party))
+		return false;
+	_flags[112] = true; // Mode 34 takes the tooth from the dresser.
+	_sceneFlags["wp221id"] = true; // The priest's story about his dreams reveals the feather.
+	AgesFlags before = _flags;
+	AgesSceneFlags scenes = _sceneFlags;
+	AgesEntryResult locked;
+	if (!party.executeEntry({}, "c12b", before, scenes, locked) || !locked.view ||
+	    !locked.script.empty() || locked.view->offset != 0x0528)
+		return false;
+	const auto *room = school.getInitialView("start");
+	if (!room)
+		return false;
+	const auto book = Common::find_if(room->events.begin(), room->events.end(), [](const AgesEvent &event) {
+		return event.offset == 0x08e5;
+	});
+	if (book == room->events.end())
+		return false;
+	const uint index = book - room->events.begin();
+	ViewInteractionState state;
+	state.enabled[index] = true;
+	if (!supportsViewHotspot(school, *room, index) ||
+	    !runViewCalls(data, section, school, *room, index, state, {}, true) || !_flags.getValOrDefault(113))
+		return false;
+
+	_flags[39] = _flags[43] = true; // CD2B and the seal make both map locations available.
+	const Common::Point destination(430, 135);
+	Common::String selected;
+	if (!showWorldMap(data, "c12b", selected, &destination) || !selected.equalsIgnoreCase("c22b.aex"))
+		return false;
+	AgesPanorama next;
+	Common::Array<Audio::SoundHandle> samples;
+	const bool entered = runScriptChain(data, selected, {}, "c12b", section, _flags, _sceneFlags, next, samples);
+	for (auto &sample : samples)
+		_mixer->stopHandle(sample);
+	if (!entered || !next.script.baseName().equalsIgnoreCase("c22c.aex") || next.blockOffset != 0x09f9 ||
+	    !_flags.getValOrDefault(4) || _flags.getValOrDefault(43)) {
+		warning("Black Dahlia: unexpected CD2C destination %s/%x with media %s and flags 4=%d, 43=%d",
+		        next.script.baseName().c_str(), next.blockOffset, next.media.toString().c_str(),
+		        _flags.getValOrDefault(4), _flags.getValOrDefault(43));
+		return false;
+	}
+	if (!next.media.baseName().equalsIgnoreCase("c22s1.smk"))
+		return false;
+	debug(1, "Black Dahlia: verified the raven feather and the tooth-gated CD2C transfer");
+	return true;
+}
+
 bool BlackDahliaEngine::verifyC21Visit(Common::FSDirectory &data, bool revisit) {
 	const auto section = readDiscSection(data, 3);
 	AgesPanorama school, temple;
@@ -6924,7 +6988,9 @@ bool BlackDahliaEngine::runScriptChain(Common::FSDirectory &data, Common::String
 					_sceneMusicPath = Common::Path();
 					break;
 				}
-				const auto music = findSceneFile(data, section.appendComponent("MUSIC"), action.media, false);
+				auto music = findSceneFile(data, section.appendComponent("MUSIC"), action.media, false);
+				if (music.empty())
+					music = findSceneFile(data, Common::Path("BDAHLIA/SOUND"), action.media, false);
 				if (music.empty()) {
 					warning("Black Dahlia: music %s is missing in %s", action.media.c_str(), section.toString().c_str());
 					return false;
@@ -7774,6 +7840,9 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 44) {
 		if (!verifySeal(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il sigillo di C24B.");
+	} else if (bootMode == 45) {
+		if (!verifyCD2C(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare il passaggio a CD2C.");
 	} else if (bootMode == 42 || bootMode == 43) {
 		if (!verifyC21Visit(data, bootMode == 43))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare l'arrivo e i dialoghi di C21B.");

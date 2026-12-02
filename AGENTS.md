@@ -41,3 +41,5 @@
 - Il modo 42 verifica la mappa da C12B, l'arrivo a C21B e i due primi colloqui. Usa almeno 460 secondi. Il modo 43 verifica l'invito a C26B, il ritorno a C21B e la selezione di C24B. Usa almeno 630 secondi.
 
 - Il modo 44 verifica il sigillo P22 e il trasferimento C24B → C22B. Usa almeno 160 secondi.
+
+- Il modo 45 verifica la piuma di C12B e il trasferimento C22B → CD2C → C22C. Usa almeno 320 secondi.

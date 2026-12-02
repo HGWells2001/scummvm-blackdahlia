@@ -236,3 +236,7 @@ C21B esegue JP221A alla prima visita e CIN221A con W221A al ritorno. Il colloqui
 ### Sigillo P22 e accesso a C22B
 
 C24B chiama il comando 22 con il flag 227 a `0x0c0e`. Il PE passa da `0x407840` a `0x4218ac`. La tabella a `0x497cc0` inizializza le colonne. I cinque controlli usano le maschere P22_HS0–4. A `0x4221e4` il trascinamento viene quantizzato in passi di 20 pixel e i rami a `0x422348` richiedono due passi. `0x422399` e `0x422427` ruotano la parte anteriore e l'ordine delle colonne. `0x4224b1` e `0x422581` inseriscono e rimuovono uno spazio davanti alla colonna. Il confronto a `0x422a40` accetta l'ordine 10–13 a partire da qualsiasi colonna. Il disegno usa i PBM di PUZZLE.PL, le cui righe sono allineate a due byte. C24B verifica insieme 227 e 116 a `0x0a91`, aggiorna la mappa e trasferisce in C22B.
+
+### Piuma e trasferimento CD2C
+
+C12B chiude l'accesso alla piuma in `book3` a `0x0afb` quando 113 è già impostato oppure WP221ID manca. `raven_feather` assegna 113 a `0x0bf3`. C22B trasferisce a CD2C a `0x04d5` con 112 e 113. CD2C imposta 4 e azzera 39–45 prima di C22C. Nella variante locale C22MUSIC.SMK si trova in BDAHLIA/SOUND.

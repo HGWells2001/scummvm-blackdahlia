@@ -387,3 +387,9 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - Ultimo percorso collaudato su main: sigillo P22 e trasferimento C24B → C22B. I dati originali sono rimasti in sola lettura.
 - La modifica in collaudo è conservata nel ramo locale `codex/blackdahlia-cd2c-checkpoint`. Il modo 45 ha acquisito la piuma dal libro di C12B, scelto C22B dalla mappa e iniziato la sequenza CD2C. Il collaudo di arrivo a C22C/N1 è in corso. Controllare `%TEMP%/blackdahlia-tests-156b54a611474f15a2debac25a2a95ca/mode-45.log` prima di integrare il ramo su main. La prova predispone il dente e WP221ID.
 - Riprendere dal ramo locale. Verificare il modo 45 e ricompilare dopo l'integrazione con P22. Poi abilitare il filmato differito e il ritorno alla mappa in C22B/C22N0, il ramo C26A e le interazioni di C22C. Proseguire con i capitoli successivi e il collaudo continuo dall'apertura al finale.
+
+## Checkpoint dopo il trasferimento a CD2C
+
+- Il libro di C12B apre il dettaglio della piuma dopo WP221ID. Lo script assegna 113 e riproduce VO212A. C22B usa la piuma e il dente (112) per passare a CD2C. La musica C22MUSIC.SMK viene letta dalla cartella originale condivisa BDAHLIA/SOUND.
+- Build Windows Release x64, rilevamento e modi 45 e 7 passati. La prova 45 predispone il dente e WP221ID, raccoglie la piuma e raggiunge C22C/N1 con il flag 4 attivo e il 43 azzerato. Log in `%TEMP%/blackdahlia-tests-ae70c78aed614ffd9fd5d33d7b4b3a3f`.
+- Riprendere da C22C/N1 e dal ramo C22B senza tutti gli indizi. Il trasferimento completo da una partita avviata senza flag predisposti resta da collaudare.
