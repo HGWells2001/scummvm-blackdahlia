@@ -53,3 +53,5 @@
 - Il modo 50 verifica le mappe di CD3, le destinazioni abilitate e il ritorno dai sogni via exit_dreams. Dopo modifiche alla mappa esegui anche i modi 13, 19 e 30.
 
 - Il modo 49 verifica l'ordine dei cassetti P21, il reset, la cartolina di CD3A e il primo panorama di C30A. Usa almeno 590 secondi.
+
+- Il modo 51 collauda il libro di astrologia di C30A e il taccuino. Il modo 52 collauda l'arrivo a C29A dalla mappa, due argomenti con Sullivan e lo sblocco di C31A. Usa almeno 320 secondi per il modo 52.

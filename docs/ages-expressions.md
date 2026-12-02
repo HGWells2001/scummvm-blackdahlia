@@ -262,3 +262,9 @@ Il comando 100 a `0x41ae41` dà precedenza a 256, poi a 257. Imposta rispettivam
 C23C/N2 chiama il comando 21 a `0x0f90` per il flag 115. Nel PE Windows il dispatcher `0x40781c` chiama `0x420ab0`. L'ordine nell'array `0x497ae8` viene confrontato a `0x4216ef`. La chiusura azzera l'ordine a `0x421719`. L'array `0x497b40` contiene le coordinate delle quattro viste. Il primo accesso al cassetto 10 riproduce JP223B e imposta 360.
 
 CD3A riproduce CIN328A, sostituisce la pagina con C28Z1 a `0x0900` e attende un secondo prima di VO328B. Il blocco nominato start contiene direttamente l'area cliccabile a `0x0956`. La scelta imposta il flag 136, riproduce CIN328A2 e passa a C30A. Nell'edizione locale il filmato CIN328A2 è in formato SSK.
+
+### Colloqui e libro all'inizio di CD3A
+
+In C30A la scelta a `0x265d` richiede CIN3D2B già visto e apre il blocco c30book a `0x2903`. Le due pagine originali C30Z1A e C30Z1B e i puntatori dipendono da 301 e 302. Ripreso il dialogo, l'istruzione a `0x26dc` registra la voce 334 nel taccuino. Il modo 51 predispone CIN3D2B e verifica la selezione con il puntatore, le due pagine e il ritorno al colloquio.
+
+In C29A il punto interattivo di Sullivan a `0x1619` chiama il menu di argomenti. La scelta a `0x157a` assegna il flag 51 per la mappa, mentre `0x15b4` riproduce BS329IB su Von Hess. Gli argomenti sono selezionati in due aperture consecutive del menu.

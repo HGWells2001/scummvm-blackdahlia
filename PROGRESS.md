@@ -427,3 +427,12 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - L'ingresso di CD3A mostra la cartolina con la voce originale. Il clic conduce a C30A/N1 dopo CIN328A2 e il colloquio introduttivo. Il modo 49 riproduce questi passaggi e il primo panorama.
 - Build Windows Release x64, rilevamento, modo 49 sulla modifica al museo e regressioni 50, 7, 20, 44 e avvio da salvataggio sulla build integrata. Log in `%TEMP%/blackdahlia-tests-33aa3c56898c43de8fd425495dfa6e59` e `%TEMP%/blackdahlia-tests-b73ae78986404f20a7bc8dbc83619200`.
 - Riprendere dalle scelte di Cassandra, dal suo libro, dal passaggio a C29A e dai sogni. Resta il confronto visivo delle quattro viste di P21 e della cartolina.
+
+## Ripresa dopo i colloqui di CD3A
+
+- C29A e C30A espongono i loro punti interattivi in partita. Il modo 51 verifica il puntatore durante la scelta di Cassandra, entrambe le pagine del libro e la voce 334 nel taccuino. Il modo 52 seleziona C29A dalla mappa, sceglie due argomenti distinti con Sullivan e raggiunge la selezione di C31A dopo il flag 51.
+- Build Windows Release x64 e rilevamento. Collaudi nei log `%TEMP%/blackdahlia-tests-6b37ec39bd07473fad7a5ddbcc23a457`. I modi 49 e 48 sono passati sulla build integrata precedente, nei log `%TEMP%/blackdahlia-tests-91ac125f56b34f51a45d09c80fac615a`.
+- Riprendere da C31A/N1. Il suo ingresso è a `0x209d`; il primo argomento a `0x214c` chiama il fascicolo a `0x23d4`. Verificare le pagine, il blocco show_casefile e la voce del taccuino prima di avanzare.
+- Il ramo GitHub `codex/blackdahlia-dreams-checkpoint` conserva la trance di Cassandra e l'ingresso D02A verificati dal modo 53. Integrare le modifiche a partire da main aggiornato. In D02A servono il contesto interattivo, la porta P27 del comando 27 a `0x09fe`, l'audio, le luci e l'uscita verso C30A o D03A. La partita continua fino al finale resta da verificare.
+
+- Modi 52, 51 e 7 passati. La regressione del puntatore è passata anche nei modi 12, 26 e 46 sui dati originali. Log in `%TEMP%/blackdahlia-tests-627a4a169c714759a2c8f14c949a3a54`. La finestra di cinque ore aveva il 4% residuo durante la preparazione del punto di ripresa.
