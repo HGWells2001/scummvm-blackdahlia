@@ -525,16 +525,24 @@ bool AgesScript::executeMenuChoice(const AgesBlock &block, uint index, uint16 ch
 
 bool AgesScript::executeEntry(const Common::String &entry, const Common::String &previousScript,
                              AgesFlags &flags, AgesSceneFlags &sceneFlags, AgesEntryResult &result) const {
+	const AgesBlock *target = nullptr;
 	for (const auto &block : blocks) {
-		if (block.kind != kNamedBlock || !block.name.equalsIgnoreCase(entry.empty() ? "start" : entry))
+		if (block.kind != kNamedBlock)
 			continue;
-		const auto *init = findInit(block);
-		const bool hasHotspots = Common::find_if(block.events.begin(), block.events.end(), [](const AgesEvent &event) {
-			return event.kind == 8 || event.kind == 9;
-		}) != block.events.end();
-		return init && executeEvent(block, *init, previousScript, hasHotspots, flags, sceneFlags, result);
+		if (entry.empty() && !target)
+			target = &block;
+		if (block.name.equalsIgnoreCase(entry.empty() ? "start" : entry)) {
+			target = &block;
+			break;
+		}
 	}
-	return false;
+	const auto *init = target ? findInit(*target) : nullptr;
+	if (!init)
+		return false;
+	const bool hasHotspots = Common::find_if(target->events.begin(), target->events.end(), [](const AgesEvent &event) {
+		return event.kind == 8 || event.kind == 9;
+	}) != target->events.end();
+	return executeEvent(*target, *init, previousScript, hasHotspots, flags, sceneFlags, result);
 }
 
 const AgesEvent *AgesScript::findInit(const AgesBlock &block) const {

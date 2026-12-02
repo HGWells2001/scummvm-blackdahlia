@@ -238,6 +238,9 @@ private:
 	bool verifyCD2C(Common::FSDirectory &data);
 	bool verifyC22C(Common::FSDirectory &data);
 	bool verifyMuseum(Common::FSDirectory &data);
+	bool verifyCassandraBook(Common::FSDirectory &data);
+	bool verifyCassandraTrance(Common::FSDirectory &data);
+	bool verifyC29Sullivan(Common::FSDirectory &data);
 	bool verifyDelayedViewEvents(Common::FSDirectory &data);
 	bool verifyC21Visit(Common::FSDirectory &data, bool revisit);
 	bool verifyC15Transfer(Common::FSDirectory &data, bool revisit);
@@ -3334,6 +3337,13 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 	} else if (verifyOnly && document.name.equalsIgnoreCase("seal_puzzle")) {
 		if (!execute(right) || !flags.getValOrDefault(227) || !closed)
 			return false;
+	} else if (verifyOnly && document.name.equalsIgnoreCase("c30book")) {
+		if (!flags.getValOrDefault(301) || flags.getValOrDefault(302) ||
+		    !execute(2) || !flags.getValOrDefault(302) ||
+		    !execute(1) || !flags.getValOrDefault(301) || flags.getValOrDefault(302) ||
+		    !execute(right) || !closed)
+			return false;
+		debug(1, "Black Dahlia: verified both C30A book pages and the exit");
 	} else if (verifyOnly && (document.name.equalsIgnoreCase("book3") || document.name.equalsIgnoreCase("raven_book"))) {
 		if (!execute(right) || !flags.getValOrDefault(113) || !closed)
 			return false;
@@ -3629,7 +3639,7 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 	Common::String nextEntry;
 	const auto apply = [&](const AgesEntryResult &step) {
 		if (((step.view || !step.script.empty()) && (!nextView || scriptPath.empty())) ||
-		    (step.view && step.view->kind != 3) || shouldQuit())
+		    (step.view && step.view->kind != 2 && step.view->kind != 3) || shouldQuit())
 			return false;
 		for (const auto &action : step.actions) {
 			switch (action.kind) {
@@ -3738,6 +3748,11 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 			default:
 				return false;
 			}
+		}
+		if (step.view && step.view->kind == 2) {
+			nextScript = scriptPath.baseName();
+			nextEntry = step.view->name;
+			return !shouldQuit();
 		}
 		if (step.view) {
 			const auto media = resolveDiscFile(data, section, listDiscSections(data), step.view->media, false);
@@ -6999,6 +7014,110 @@ bool BlackDahliaEngine::verifyMuseum(Common::FSDirectory &data) {
 	return true;
 }
 
+bool BlackDahliaEngine::verifyCassandraBook(Common::FSDirectory &data) {
+	const auto section = readDiscSection(data, 5);
+	const Common::Path path("BDAHLIA/SCRIPT/C30A.AEX");
+	AgesScript script;
+	if (section.empty() || !loadAgesScript(data, path, script))
+		return false;
+	const auto *room = Common::find_if(script.blocks.begin(), script.blocks.end(), [](const AgesBlock &block) {
+		return block.kind == 3 && block.name.equalsIgnoreCase("N1");
+	});
+	if (room == script.blocks.end())
+		return false;
+	const auto conversation = Common::find_if(room->events.begin(), room->events.end(), [](const AgesEvent &event) {
+		return event.offset == 0x284e;
+	});
+	if (conversation == room->events.end())
+		return false;
+
+	_sceneFlags["cin3d2b"] = true;
+	const uint index = conversation - room->events.begin();
+	ViewInteractionState state;
+	state.enabled[index] = true;
+	Common::String note;
+	if (!readGameText(data, 334, note))
+		return false;
+	if (!supportsViewHotspot(script, *room, index) ||
+	    !runViewCalls(data, section, script, *room, index, state, {0x265d}, true) ||
+	    !_sceneFlags.getValOrDefault("mc330ie") || !state.enabled.getValOrDefault(index, false) ||
+	    Common::find(_notebook.begin(), _notebook.end(), note) == _notebook.end())
+		return false;
+	debug(1, "Black Dahlia: verified Cassandra's dialogue leads to the astrology book");
+	return true;
+}
+
+bool BlackDahliaEngine::verifyCassandraTrance(Common::FSDirectory &data) {
+	const auto section = readDiscSection(data, 5);
+	const Common::Path path("BDAHLIA/SCRIPT/C30A.AEX");
+	AgesScript script;
+	if (section.empty() || !loadAgesScript(data, path, script))
+		return false;
+	const auto *room = Common::find_if(script.blocks.begin(), script.blocks.end(), [](const AgesBlock &block) {
+		return block.kind == 3 && block.name.equalsIgnoreCase("N1");
+	});
+	if (room == script.blocks.end())
+		return false;
+	const auto conversation = Common::find_if(room->events.begin(), room->events.end(), [](const AgesEvent &event) {
+		return event.offset == 0x284e;
+	});
+	if (conversation == room->events.end())
+		return false;
+
+	_sceneFlags["mc330ib"] = true;
+	const uint index = conversation - room->events.begin();
+	ViewInteractionState state;
+	state.enabled[index] = true;
+	AgesPanorama dream;
+	if (!supportsViewHotspot(script, *room, index) ||
+	    !runViewCalls(data, section, script, *room, index, state, {0x25e9}, true, path, &dream) ||
+	    !_flags.getValOrDefault(256) || !dream.script.baseName().equalsIgnoreCase("d02a.aex") ||
+	    !dream.media.baseName().equalsIgnoreCase("d02s1.smk"))
+		return false;
+	debug(1, "Black Dahlia: verified Cassandra's first trance and the D02A entrance");
+	return true;
+}
+
+bool BlackDahliaEngine::verifyC29Sullivan(Common::FSDirectory &data) {
+	const auto section = readDiscSection(data, 5);
+	const Common::Point police(74, 160);
+	Common::String selected;
+	_flags[49] = _flags[50] = true;
+	if (!showWorldMap(data, "c30a", selected, &police) || !selected.equalsIgnoreCase("c29a.aex"))
+		return false;
+	AgesPanorama panorama;
+	Common::Array<Audio::SoundHandle> samples;
+	const bool entered = !section.empty() &&
+	                     runScriptChain(data, selected, {}, "c30a", section, _flags, _sceneFlags, panorama, samples);
+	for (auto &sample : samples)
+		_mixer->stopHandle(sample);
+	AgesScript script;
+	if (!entered || panorama.blockOffset != 0x152e || !loadAgesScript(data, panorama.script, script))
+		return false;
+	const auto *room = findView(script, &panorama, panorama.media);
+	if (!room)
+		return false;
+	const auto speaker = Common::find_if(room->events.begin(), room->events.end(), [](const AgesEvent &event) {
+		return event.offset == 0x1619;
+	});
+	if (speaker == room->events.end())
+		return false;
+	const uint index = speaker - room->events.begin();
+	ViewInteractionState state;
+	state.enabled[index] = true;
+	bool display = true;
+	if (!enterOfficeView(data, section, script, *room, state, display) || !supportsViewHotspot(script, *room, index) ||
+	    _flags.getValOrDefault(51) || !runViewCalls(data, section, script, *room, index, state, {0x157a}) ||
+	    !_sceneFlags.getValOrDefault("bs329ia") || !_flags.getValOrDefault(51) ||
+	    !runViewCalls(data, section, script, *room, index, state, {0x15b4}) || !_sceneFlags.getValOrDefault("bs329ib"))
+		return false;
+	const Common::Point file(360, 60);
+	if (!showWorldMap(data, "c29a", selected, &file) || !selected.equalsIgnoreCase("c31a.aex"))
+		return false;
+	debug(1, "Black Dahlia: verified C29A Sullivan replies and unlocked C31A");
+	return true;
+}
+
 bool BlackDahliaEngine::verifyC22C(Common::FSDirectory &data) {
 	const auto section = readDiscSection(data, 4);
 	const Common::Path scriptPath("BDAHLIA/SCRIPT/C22C.AEX");
@@ -7887,6 +8006,7 @@ bool BlackDahliaEngine::runScriptChain(Common::FSDirectory &data, Common::String
 					_system->fillScreen(0);
 					_system->updateScreen();
 					break;
+				case AgesEntryAction::kSetHelp:
 				case AgesEntryAction::kSetToolbar:
 				case AgesEntryAction::kSetSubtitle:
 					debug(2, "Black Dahlia: deferred opening presentation setting %u (%u, %u)",
@@ -8159,12 +8279,13 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	const bool c26b = scriptName.equalsIgnoreCase("C26B.AEX");
 	const bool c22c = scriptName.equalsIgnoreCase("C22C.AEX");
 	const bool museum = scriptName.equalsIgnoreCase("C23C.AEX");
+	const bool thirdCity = scriptName.equalsIgnoreCase("C29A.AEX") || scriptName.equalsIgnoreCase("C30A.AEX");
 	const bool timedExterior = scriptName.equalsIgnoreCase("C26A.AEX") || scriptName.equalsIgnoreCase("C22B.AEX");
 	if (!singlePass && (ownOffice || firstLocation || depot || library || club || ernie || encounter || school ||
-	                   residence || office || apartment || c26b || c22c || museum || timedExterior)) {
+	                   residence || office || apartment || c26b || c22c || museum || timedExterior || thirdCity)) {
 		const auto *view = findView(sceneScript, panorama, media);
 		if (view && ((ownOffice && (view->name.equalsIgnoreCase("C02N1") || view->name.equalsIgnoreCase("N2"))) ||
-		             ((firstLocation || encounter || school) && view->name.equalsIgnoreCase("N1")) ||
+		             ((firstLocation || encounter || school || thirdCity) && view->name.equalsIgnoreCase("N1")) ||
 		             ((residence || apartment) && (view->name.equalsIgnoreCase("N1") || view->name.equalsIgnoreCase("N2"))) ||
 		             (apartment && view->name.equalsIgnoreCase("N3")) ||
 		             (c26b && view->name.equalsIgnoreCase("C26N1")) ||
@@ -8785,6 +8906,15 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 50) {
 		if (!verifyThirdCityMaps(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare le mappe di CD3.");
+	} else if (bootMode == 53) {
+		if (!verifyCassandraTrance(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare il primo sogno di Cassandra.");
+	} else if (bootMode == 52) {
+		if (!verifyC29Sullivan(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare il colloquio di C29A.");
+	} else if (bootMode == 51) {
+		if (!verifyCassandraBook(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare il libro di Cassandra.");
 	} else if (bootMode == 49) {
 		if (!verifyMuseum(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il museo C23C.");

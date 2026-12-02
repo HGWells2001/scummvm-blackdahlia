@@ -53,3 +53,5 @@
 - Il modo 50 verifica le mappe di CD3, le destinazioni abilitate e il ritorno dai sogni via exit_dreams. Dopo modifiche alla mappa esegui anche i modi 13, 19 e 30.
 
 - Il modo 49 verifica l'ordine dei cassetti P21, il reset, la cartolina di CD3A e il primo panorama di C30A. Usa almeno 590 secondi.
+
+- Sul ramo del primo sogno, il modo 53 verifica la scelta della trance e l'ingresso in D02A. La prova richiede almeno 100 secondi. Registrare separatamente il collaudo di P27, dei nodi e del ritorno a C30A.
