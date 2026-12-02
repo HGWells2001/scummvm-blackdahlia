@@ -47,3 +47,5 @@
 - Il modo 46 verifica la selezione con il mouse della querela di Finster nel dialogo di Merylo e lo sblocco dell'album. Usa almeno 150 secondi. Dopo modifiche alla selezione dei dialoghi esegui anche i modi 12 e 26.
 
 - Il modo 47 verifica le attese degli eventi ACTIVE di C26A e C22B, la voce e la disponibilità della mappa.
+
+- Il modo 48 verifica le camminate di C22C, la raccolta del disco, il suo uso dall'inventario, JP222C e l'ingresso nel museo con la torcia. Usa almeno 190 secondi.

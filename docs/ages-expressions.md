@@ -244,3 +244,9 @@ C12B chiude l'accesso alla piuma in `book3` a `0x0afb` quando 113 è già impost
 ### Attese ACTIVE negli esterni
 
 C26A/C26N0 ha un ACTIVE a `0x058b`. Il record `0x30` a `0x05a4` ha argomento 50 e precede VO226B. C22B/C22N0 ha un ACTIVE a `0x0536` con argomento 20 a `0x053f`, seguito da VO222C. Le attese sono in decimi di secondo. Il runtime riprende il gestore alla scadenza e aggiorna il flag di scena al momento della riproduzione.
+
+### Apparecchio e illuminazione del museo
+
+C22C/N2 ha un evento ACTIVE di mezzo secondo con sovrapposizione BBM e oggetto 124. C22C/N3 consuma il disco tramite USEITEM, imposta 304 e apre il percorso degli occhiali. L'inventario conserva i flag di ingresso del nodo durante la selezione degli oggetti.
+
+Nel PE Windows della variante documentata, i comandi AGES 102, 103, 104 e 106 passano rispettivamente da `0x407ab8` a `0x40da78`, `0x407aeb` a `0x40dae4`, `0x407afb` a `0x40db10` e `0x407b57` a `0x40dc30`. C23C usa la tabella C23.LTB di 32 livelli e maschere FLITE da 92×92. Il livello 31 è l'ambiente. Il modo 48 verifica l'installazione delle sei maschere e il trasferimento. La cadenza corrente di 65 ms è provvisoria.

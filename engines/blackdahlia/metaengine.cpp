@@ -103,6 +103,7 @@ struct ViewInteractionState {
 	};
 	Common::Array<DelayedEvent> delayedEvents;
 	Graphics::ManagedSurface panorama;
+	Graphics::ManagedSurface videoOverlay;
 	Common::HashMap<uint, bool> enabled;
 	uint16 brightness = 100;
 	Audio::SoundHandle sound;
@@ -233,6 +234,7 @@ private:
 	bool verifyC15Safe(Common::FSDirectory &data);
 	bool verifySeal(Common::FSDirectory &data);
 	bool verifyCD2C(Common::FSDirectory &data);
+	bool verifyC22C(Common::FSDirectory &data);
 	bool verifyDelayedViewEvents(Common::FSDirectory &data);
 	bool verifyC21Visit(Common::FSDirectory &data, bool revisit);
 	bool verifyC15Transfer(Common::FSDirectory &data, bool revisit);
@@ -253,6 +255,7 @@ private:
 	bool consumeLoadedGame(Common::FSDirectory &data, AgesPanorama &panorama);
 	bool playStory(Common::FSDirectory &data, const AgesPanorama &panorama, int bootMode);
 	void resetStory();
+	bool applyLightingAction(Common::FSDirectory &data, const Common::Path &section, const AgesEntryAction &action);
 	void startMusicFade(uint16 delay, uint16 duration);
 	void updateSceneMusic();
 	bool previewScene(Common::FSDirectory &data, int bootMode, const AgesPanorama *panorama = nullptr);
@@ -318,6 +321,8 @@ private:
 	byte _sceneAmbientVolume = 100;
 	PanoramaProjection _projection;
 	Common::Array<byte> _panoramaPixels;
+	Common::Array<byte> _lightingTable;
+	Common::Array<Graphics::ManagedSurface> _flashlightFrames;
 };
 
 bool BlackDahliaEngine::interrupted() {
@@ -381,6 +386,20 @@ void BlackDahliaEngine::presentPanorama(const Graphics::Surface &frame, int offs
 		byte *row = _panoramaPixels.data() + y * kWidth;
 		for (int x = viewport.left; x < viewport.right; ++x)
 			row[x] = *static_cast<const byte *>(frame.getBasePtr(columns[x], _projection.sourceY(x, y)));
+	}
+	if (!_lightingTable.empty() && !_flashlightFrames.empty()) {
+		const auto &mask = _flashlightFrames[(_system->getMillis() / 65) % _flashlightFrames.size()];
+		const auto pointer = _eventMan->getMousePos();
+		const Common::Point origin(pointer.x - mask.w / 2, pointer.y - mask.h / 2);
+		const Common::Rect beam(origin.x, origin.y, origin.x + mask.w, origin.y + mask.h);
+		for (int y = viewport.top; y < viewport.bottom; ++y) {
+			byte *row = _panoramaPixels.data() + y * kWidth;
+			for (int x = viewport.left; x < viewport.right; ++x) {
+				const byte light = beam.contains(x, y) ?
+					*static_cast<const byte *>(mask.getBasePtr(x - origin.x, y - origin.y)) : 31;
+				row[x] = _lightingTable[light * 256 + row[x]];
+			}
+		}
 	}
 	if (regions && !regions->empty()) {
 		byte palette[256 * 3];
@@ -1280,6 +1299,14 @@ bool BlackDahliaEngine::consumeLoadedGame(Common::FSDirectory &data, AgesPanoram
 	_sceneFlags = Common::move(saved->scenes);
 	_notebook = Common::move(saved->notebook);
 	_lightTablePieces = Common::move(saved->lightTablePieces);
+	_lightingTable.clear();
+	_flashlightFrames.clear();
+	if (saved->panorama.script.baseName().equalsIgnoreCase("c23c.aex")) {
+		const auto section = saved->panorama.media.getParent();
+		if (!applyLightingAction(data, section, {AgesEntryAction::kLoadLightingTable, "C23.LTB"}) ||
+		    !applyLightingAction(data, section, {AgesEntryAction::kEnableFlashlight, {}}))
+			return false;
+	}
 	panorama = Common::move(saved->panorama);
 	return true;
 }
@@ -1607,6 +1634,58 @@ bool BlackDahliaEngine::playTransitionMovies(Common::FSDirectory &data, const Co
 		}
 	}
 	return !shouldQuit();
+}
+
+bool BlackDahliaEngine::applyLightingAction(Common::FSDirectory &data, const Common::Path &section, const AgesEntryAction &action) {
+	switch (action.kind) {
+	case AgesEntryAction::kLoadLightingTable: {
+		Common::File file;
+		if (!isLocalName(action.media, ".ltb") || !file.open(section.appendComponent(action.media), data) ||
+		    file.size() != 32 * 256)
+			return false;
+		Common::Array<byte> table;
+		table.resize(file.size());
+		if (file.read(table.data(), table.size()) != table.size())
+			return false;
+		_lightingTable = Common::move(table);
+		break;
+	}
+	case AgesEntryAction::kClearLightingTable:
+		_lightingTable.clear();
+		break;
+	case AgesEntryAction::kDisableFlashlight:
+		_flashlightFrames.clear();
+		break;
+	case AgesEntryAction::kEnableFlashlight: {
+		if (_lightingTable.empty())
+			return false;
+		Common::Array<Graphics::ManagedSurface> frames;
+		frames.resize(6);
+		for (uint i = 0; i < frames.size(); ++i) {
+			Common::File file;
+			Image::IFFDecoder decoder;
+			const Common::Path path(Common::String::format("BDAHLIA/INTERFAC/FLITE%u.BBM", i));
+			if (!file.open(path, data) || !decoder.loadStream(file) || !decoder.getSurface())
+				return false;
+			const auto *mask = decoder.getSurface();
+			if (mask->w != 92 || mask->h != 92 || mask->format.bytesPerPixel != 1)
+				return false;
+			for (int y = 0; y < mask->h; ++y) {
+				const auto *row = static_cast<const byte *>(mask->getBasePtr(0, y));
+				for (int x = 0; x < mask->w; ++x) {
+					if (row[x] > 31)
+						return false;
+				}
+			}
+			frames[i].copyFrom(*mask);
+		}
+		_flashlightFrames = Common::move(frames);
+		break;
+	}
+	default:
+		return false;
+	}
+	return true;
 }
 
 void BlackDahliaEngine::startMusicFade(uint16 delay, uint16 duration) {
@@ -3430,7 +3509,9 @@ static bool supportsScriptTransfer(const AgesEntryResult &result) {
 	if (result.script.empty() || result.view)
 		return false;
 	for (const auto &action : result.actions) {
-		if (action.kind != AgesEntryAction::kPlayMovie && action.kind != AgesEntryAction::kSetSubtitle)
+		if (action.kind != AgesEntryAction::kPlayMovie && action.kind != AgesEntryAction::kSetSubtitle &&
+		    action.kind != AgesEntryAction::kStopSample &&
+		    !(action.kind == AgesEntryAction::kSetMusic && action.media.equalsIgnoreCase("stop")))
 			return false;
 	}
 	return true;
@@ -3591,10 +3672,33 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 				_system->fillScreen(0);
 				break;
 			case AgesEntryAction::kSetMusic:
-				if (!action.media.equalsIgnoreCase("fade"))
+				if (action.media.equalsIgnoreCase("fade")) {
+					startMusicFade(action.first, action.second);
+				} else if (action.media.equalsIgnoreCase("stop")) {
+					_sceneMusic.close();
+					_sceneMusicPath.clear();
+					_sceneMusicFading = false;
+				} else {
 					return false;
-				startMusicFade(action.first, action.second);
+				}
 				break;
+			case AgesEntryAction::kStopSample:
+				if (_sceneAmbientPath.baseName().equalsIgnoreCase(action.media)) {
+					_mixer->stopHandle(_sceneAmbient);
+					_sceneAmbientPath.clear();
+				}
+				break;
+			case AgesEntryAction::kPlaySample: {
+				if (!isLocalName(action.media, ".wav"))
+					return false;
+				auto *stream = data.createReadStreamForMember(section.appendComponent(action.media));
+				auto *sample = stream ? Audio::makeWAVStream(stream, DisposeAfterUse::YES) : nullptr;
+				if (!sample)
+					return false;
+				_mixer->stopHandle(state.sound);
+				_mixer->playStream(Audio::Mixer::kSFXSoundType, &state.sound, sample);
+				break;
+			}
 			case AgesEntryAction::kSetSubtitle:
 			case AgesEntryAction::kSetToolbar:
 			case AgesEntryAction::kSetPage:
@@ -3781,6 +3885,17 @@ bool BlackDahliaEngine::supportsViewHotspot(const AgesScript &script, const Ages
 
 	using Action = AgesEntryAction;
 	const auto &actions = plan.actions;
+	if (Common::find_if(actions.begin(), actions.end(), [](const AgesEntryAction &action) {
+		return action.kind == Action::kDrawOverlay;
+	}) != actions.end()) {
+		for (const auto &action : actions) {
+			if (action.kind != Action::kDrawOverlay && action.kind != Action::kSetPage &&
+			    action.kind != Action::kRefreshView && action.kind != Action::kSetInteraction &&
+			    action.kind != Action::kPlaySpeech && action.kind != Action::kPlayMovie)
+				return false;
+		}
+		return true;
+	}
 	if (actions.size() == 2 && actions[0].kind == Action::kOpenDetail && actions[1].kind == Action::kRefreshView) {
 		const auto *detail = script.findDetail(actions[0].first);
 		return detail && (isLocalName(detail->media, ".pcx") || isLocalName(detail->media, ".ssk"));
@@ -3880,7 +3995,7 @@ bool BlackDahliaEngine::applyViewEvent(Common::FSDirectory &data, const Common::
 		}
 		case AgesEntryAction::kDrawOverlay:
 			if (updated.empty())
-				updated.copyFrom(state.panorama);
+				updated.copyFrom(state.videoOverlay.empty() ? state.panorama : state.videoOverlay);
 			if (!drawPanoramaOverlay(data, section, action, updated))
 				return false;
 			break;
@@ -3905,10 +4020,16 @@ bool BlackDahliaEngine::applyViewEvent(Common::FSDirectory &data, const Common::
 				flags[flag._key] = flag._value;
 		}
 	}
-	if (!updated.empty())
-		state.panorama = Common::move(updated);
+	if (!updated.empty()) {
+		if (state.videoOverlay.empty())
+			state.panorama = Common::move(updated);
+		else
+			state.videoOverlay = Common::move(updated);
+	}
 	state.enabled = Common::move(enabled);
 	state.brightness = brightness;
+	if (view.name.equalsIgnoreCase("C22N3") && !_flags.getValOrDefault(124) && flags.getValOrDefault(124))
+		flags[184] = false;
 	_flags = Common::move(flags);
 	_sceneFlags = Common::move(sceneFlags);
 	if (sample) {
@@ -3953,8 +4074,7 @@ bool BlackDahliaEngine::enterOfficeView(Common::FSDirectory &data, const Common:
 		AgesEntryResult pending;
 		if (!script.executeViewEvent(view, i, pendingFlags, pendingScenes, pending))
 			return false;
-		if (pending.actions.size() == 2 && pending.actions[0].kind == AgesEntryAction::kWait &&
-		    (pending.actions[1].kind == AgesEntryAction::kPlayMovie || pending.actions[1].kind == AgesEntryAction::kPlaySpeech) &&
+		if (!pending.actions.empty() && pending.actions.front().kind == AgesEntryAction::kWait &&
 		    !pending.view && pending.script.empty()) {
 			const auto existing = Common::find_if(state.delayedEvents.begin(), state.delayedEvents.end(),
 			                                      [i](const ViewInteractionState::DelayedEvent &event) { return event.index == i; });
@@ -6515,6 +6635,82 @@ bool BlackDahliaEngine::verifyDelayedViewEvents(Common::FSDirectory &data) {
 	return true;
 }
 
+bool BlackDahliaEngine::verifyC22C(Common::FSDirectory &data) {
+	const auto section = readDiscSection(data, 4);
+	const Common::Path scriptPath("BDAHLIA/SCRIPT/C22C.AEX");
+	AgesScript script;
+	_sceneFlags["cin222a"] = true; // Mode 45 plays the full first visit.
+	AgesPanorama entrance, second, third, next;
+	Common::Array<Audio::SoundHandle> samples;
+	const bool entered = !section.empty() &&
+	                     runScriptChain(data, "c22c", {}, "cd2c", section, _flags, _sceneFlags, entrance, samples);
+	for (auto &sample : samples)
+		_mixer->stopHandle(sample);
+	if (!entered || entrance.blockOffset != 0x09f9 || !loadAgesScript(data, scriptPath, script))
+		return false;
+	const auto walk = [&](const AgesPanorama &source, const AgesBlock &view, ViewInteractionState &state,
+	                      uint16 destination, AgesPanorama &target) {
+		Common::Array<Common::String> labels;
+		Common::Array<PanoramaHotspot> regions;
+		const auto links = linkedPanoramas(data, script, &source, scriptPath, source.media, labels, regions, &_flags, &_sceneFlags);
+		const auto link = Common::find_if(links.begin(), links.end(), [destination](const PanoramaLink &candidate) {
+			return candidate.view.blockOffset == destination;
+		});
+		Video::SmackerDecoder decoder;
+		const auto *frame = openSmacker(data, source.media, decoder) ? decoder.decodeNextFrame() : nullptr;
+		return link != links.end() && frame && walkScriptView(data, section, script, view, *link, state, target, frame);
+	};
+	bool display = true;
+	const auto *outside = findView(script, &entrance, entrance.media);
+	ViewInteractionState exterior;
+	if (!outside || !enterOfficeView(data, section, script, *outside, exterior, display) ||
+	    !walk(entrance, *outside, exterior, 0x0ad3, second) || !_sceneFlags.getValOrDefault("dw222ib"))
+		return false;
+	const auto *yard = findView(script, &second, second.media);
+	ViewInteractionState yardState;
+	Video::SmackerDecoder decoder;
+	if (!yard || !openSmacker(data, second.media, decoder))
+		return false;
+	yardState.videoOverlay.create(decoder.getWidth(), decoder.getHeight(), Graphics::PixelFormat::createFormatCLUT8());
+	yardState.videoOverlay.clear(255);
+	if (!enterOfficeView(data, section, script, *yard, yardState, display) || yardState.delayedEvents.size() != 1)
+		return false;
+	const auto timer = yardState.delayedEvents.front();
+	bool fired = false;
+	const uint dish = 5;
+	if (!runDelayedViewEvents(data, section, script, *yard, yardState, timer.started + timer.delay, fired) ||
+	    !fired || !_sceneFlags.getValOrDefault("c22z2a") || !supportsViewHotspot(script, *yard, dish) ||
+	    !applyViewEvent(data, section, script, *yard, dish, yardState) || !_flags.getValOrDefault(124) ||
+	    yardState.enabled.getValOrDefault(dish, true) || !walk(second, *yard, yardState, 0x0d0d, third))
+		return false;
+	_mixer->stopHandle(yardState.sound);
+	debug(1, "Black Dahlia: verified C22C's two walks and the dish pickup");
+
+	const auto *room = findView(script, &third, third.media);
+	ViewInteractionState roomState;
+	Image::PCXDecoder image;
+	if (!room || !loadSceneImage(data, third.media, image, true))
+		return false;
+	roomState.panorama.copyFrom(*image.getSurface());
+	if (!enterOfficeView(data, section, script, *room, roomState, display) ||
+	    !runViewCalls(data, section, script, *room, 0, roomState, {}, false, scriptPath, &next, 124) ||
+	    !_flags.getValOrDefault(304) || !_flags.getValOrDefault(184) || _flags.getValOrDefault(124)) {
+		warning("Black Dahlia: could not place the dish in C22C");
+		return false;
+	}
+	roomState.enabled[1] = true;
+	if (!supportsViewHotspot(script, *room, 1) ||
+	    !runViewCalls(data, section, script, *room, 1, roomState, {}, false, scriptPath, &next) ||
+	    !next.script.baseName().equalsIgnoreCase("c23c.aex") || !_flags.getValOrDefault(48) ||
+	    _lightingTable.size() != 32 * 256 || _flashlightFrames.size() != 6 || !previewScene(data, 1, &next)) {
+		warning("Black Dahlia: could not transfer from the C22C apparatus to the museum");
+		return false;
+	}
+	_mixer->stopHandle(roomState.sound);
+	debug(1, "Black Dahlia: verified the C22C listening apparatus and transfer to C23C");
+	return true;
+}
+
 bool BlackDahliaEngine::verifyCD2C(Common::FSDirectory &data) {
 	const auto section = readDiscSection(data, 3);
 	const Common::Path schoolPath("BDAHLIA/SCRIPT/C12B.AEX");
@@ -7313,6 +7509,13 @@ bool BlackDahliaEngine::runScriptChain(Common::FSDirectory &data, Common::String
 			case AgesEntryAction::kLoadCursor:
 				// The destination view applies its INIT again when it opens.
 				break;
+			case AgesEntryAction::kLoadLightingTable:
+			case AgesEntryAction::kClearLightingTable:
+			case AgesEntryAction::kEnableFlashlight:
+			case AgesEntryAction::kDisableFlashlight:
+				if (!applyLightingAction(data, section, action))
+					return false;
+				break;
 			case AgesEntryAction::kEmergencySave:
 				emergencySave = true;
 				break;
@@ -7397,6 +7600,8 @@ void BlackDahliaEngine::resetStory() {
 	_sceneMusic.close();
 	_sceneMusicPath = Common::Path();
 	_sceneMusicFading = false;
+	_lightingTable.clear();
+	_flashlightFrames.clear();
 }
 
 bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, const AgesPanorama *panorama,
@@ -7534,15 +7739,18 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	const bool office = scriptName.equalsIgnoreCase("C15B.AEX");
 	const bool apartment = scriptName.equalsIgnoreCase("C19A.AEX");
 	const bool c26b = scriptName.equalsIgnoreCase("C26B.AEX");
+	const bool c22c = scriptName.equalsIgnoreCase("C22C.AEX");
 	const bool timedExterior = scriptName.equalsIgnoreCase("C26A.AEX") || scriptName.equalsIgnoreCase("C22B.AEX");
 	if (!singlePass && (ownOffice || firstLocation || depot || library || club || ernie || encounter || school ||
-	                   residence || office || apartment || c26b || timedExterior)) {
+	                   residence || office || apartment || c26b || c22c || timedExterior)) {
 		const auto *view = findView(sceneScript, panorama, media);
 		if (view && ((ownOffice && (view->name.equalsIgnoreCase("C02N1") || view->name.equalsIgnoreCase("N2"))) ||
 		             ((firstLocation || encounter || school) && view->name.equalsIgnoreCase("N1")) ||
 		             ((residence || apartment) && (view->name.equalsIgnoreCase("N1") || view->name.equalsIgnoreCase("N2"))) ||
 		             (apartment && view->name.equalsIgnoreCase("N3")) ||
 		             (c26b && view->name.equalsIgnoreCase("C26N1")) ||
+		             (c22c && (view->name.equalsIgnoreCase("N1") || view->name.equalsIgnoreCase("N2") ||
+		                       view->name.equalsIgnoreCase("C22N3"))) ||
 		             (timedExterior && (view->name.equalsIgnoreCase("C26N0") || view->name.equalsIgnoreCase("C22N0"))) ||
 		             (office && (view->name.equalsIgnoreCase("N2") || view->name.equalsIgnoreCase("N3") ||
 		                         view->name.equalsIgnoreCase("N4"))) ||
@@ -7553,8 +7761,12 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 		             (depot && (view->name.equalsIgnoreCase("N1") || view->name.equalsIgnoreCase("N2") ||
 		                        view->name.equalsIgnoreCase("N3") || view->name.equalsIgnoreCase("N4") ||
 		                        view->name.equalsIgnoreCase("N5"))))) {
-			if (stillImage)
+			if (stillImage) {
 				interaction.panorama.copyFrom(*image.getSurface());
+			} else if (c22c && view->name.equalsIgnoreCase("N2")) {
+				interaction.videoOverlay.create(decoder.getWidth(), decoder.getHeight(), Graphics::PixelFormat::createFormatCLUT8());
+				interaction.videoOverlay.clear(255);
+			}
 			if (!enterOfficeView(data, section, sceneScript, *view, interaction, initDisplay))
 				return false;
 			interactiveView = view;
@@ -7585,6 +7797,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	bool done = false;
 	bool showRegions = false;
 	uint32 priorTick = _system->getMillis();
+	Graphics::ManagedSurface composited;
 
 	while (!done && !shouldQuit()) {
 		updateSceneMusic();
@@ -7607,7 +7820,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 		bool openInventory = false;
 		int clickedLink = -1;
 		bool goBack = false;
-		bool redrawRegions = false;
+		bool redrawRegions = !_flashlightFrames.empty();
 		if (interactiveView && !interaction.delayedEvents.empty()) {
 			if (!runDelayedViewEvents(data, section, sceneScript, *interactiveView, interaction, now, redrawRegions))
 				return false;
@@ -7780,9 +7993,13 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 						_mixer->stopHandle(interaction.sound);
 						return true;
 					}
-					interaction.enabled.clear();
-					if (!enterOfficeView(data, section, sceneScript, *interactiveView, interaction, initDisplay))
-						return false;
+					// The listening apparatus changes state within this view. The original
+					// N3 INIT resets the dish and glasses only on entry.
+					if (!c22c || !interactiveView->name.equalsIgnoreCase("C22N3")) {
+						interaction.enabled.clear();
+						if (!enterOfficeView(data, section, sceneScript, *interactiveView, interaction, initDisplay))
+							return false;
+					}
 					for (const auto &region : clickRegions) {
 						const uint index = region.destination;
 						if (!interaction.enabled.contains(index) && supportsViewHotspot(sceneScript, *interactiveView, index))
@@ -7866,7 +8083,13 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 				offset += frame->w;
 			if (!stillImage && decoder.hasDirtyPalette())
 				applyPalette(decoder.getPalette(), 256);
-			presentPanorama(*frame, offset, showRegions ? &linkRegions : nullptr, verticalOffset);
+			const Graphics::Surface *visible = frame;
+			if (!interaction.videoOverlay.empty()) {
+				composited.copyFrom(*frame);
+				composited.transBlitFrom(interaction.videoOverlay, Common::Point(), 255);
+				visible = composited.surfacePtr();
+			}
+			presentPanorama(*visible, offset, showRegions ? &linkRegions : nullptr, verticalOffset);
 		} else if (cursorDirty) {
 			_system->updateScreen();
 		}
@@ -8136,6 +8359,9 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 46) {
 		if (!verifyMeryloComplaint(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il dialogo di Merylo sulla querela.");
+	} else if (bootMode == 48) {
+		if (!verifyC22C(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare il percorso di C22C.");
 	} else if (bootMode == 47) {
 		if (!verifyDelayedViewEvents(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare gli eventi differiti di C26A e C22B.");

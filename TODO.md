@@ -36,4 +36,4 @@
 
 - [ ] Collaudare dal ramo C22B con un indizio mancante fino a CD2C. Verificare il ritorno effettivo alla mappa durante la battuta in C22N0 e C26N0. Il modo 47 verifica le battute differite e le aree della mappa.
 
-- [ ] Completare C22C e il percorso continuo da WP221ID al passaggio CD2C. Il modo 45 verifica il blocco con un indizio mancante e il trasferimento dopo la raccolta della piuma.
+- [ ] Collaudare il percorso continuo da WP221ID attraverso CD2C e C22C. I modi 45 e 48 verificano il passaggio a CD2C, la raccolta e l'uso del disco e l'ingresso a C23C. Confrontare la luce della torcia con l'originale e proseguire da P21.

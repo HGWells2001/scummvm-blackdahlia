@@ -405,3 +405,12 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - Gli eventi ACTIVE mantengono utilizzabili le aree della mappa durante il conto alla rovescia. C26A riproduce VO226B dopo cinque secondi. C22B riproduce VO222C dopo due secondi quando la storia resta in C22N0.
 - Build Windows Release x64, rilevamento e modi 47, 10 e 7 passati. Il modo 47 verifica il segnale prima e dopo la scadenza, la riproduzione vocale e la disponibilità della mappa. Log in `%TEMP%/blackdahlia-tests-a003408f34964cd08ac8aa59d834047b`.
 - Proseguire con C22C, i suoi oggetti e il trasferimento C23C. Verificare anche la selezione della mappa durante la voce in una partita continua.
+
+## Checkpoint dopo l'apparecchio di C22C
+
+- Il modo 48 percorre C22C da N1 a N3, raccoglie il disco durante l'evento ACTIVE di N2 e lo applica all'apparecchio dall'inventario. Gli occhiali attivano JP222C. Il collaudo raggiunge C23C/N1 con la torcia e il flag 48.
+- Le istruzioni AGES di illuminazione caricano la tabella C23.LTB e la sequenza originale della torcia. L'apertura dell'inventario conserva le condizioni dell'apparecchio, compreso il flag 304.
+- Build Windows Release x64, rilevamento, modi 48, 47, 20 e 7 e avvio da salvataggio passati. Log in `%TEMP%/blackdahlia-tests-a10a6928c3074d7f8a1596da7d37826b`.
+- Riprendere dal cassetto del museo P21 in C23C/N2. Verificare anche la resa della torcia rispetto all'originale e il percorso continuo da CD2C.
+
+- Sullo stesso binario sono passati anche i modi 8, 9 e 10, inclusa l'apertura completa. Log in `%TEMP%/blackdahlia-tests-933912160e2d4b4a89c270d18f884532`.

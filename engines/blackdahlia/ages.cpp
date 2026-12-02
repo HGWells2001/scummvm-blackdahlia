@@ -876,10 +876,19 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 			                           {}, READ_LE_UINT16(record + 4)});
 			break;
 		case 0x1a: {
-			if (size != 11 || record[5] != 1)
+			if (size != 11)
 				return false;
 			const uint16 command = READ_LE_UINT16(record + 3);
 			const uint16 argument = READ_LE_UINT16(record + 6);
+			if (command == 102 && record[5] == 2 && record[8] == 1 && !READ_LE_UINT16(record + 9)) {
+				Common::String media;
+				if (!readLiteral(argument, media) || !media.hasSuffixIgnoreCase(".ltb"))
+					return false;
+				pending.actions.push_back({AgesEntryAction::kLoadLightingTable, Common::move(media)});
+				break;
+			}
+			if (record[5] != 1)
+				return false;
 			if (command == 109 && record[8] == 2) {
 				Common::String media;
 				if (!readLiteral(READ_LE_UINT16(record + 9), media) || !media.hasSuffixIgnoreCase(".bbm"))
@@ -893,6 +902,12 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 				pending.actions.push_back({AgesEntryAction::kOpenWorldMap, {}});
 			else if (command == 101 && !argument)
 				pending.actions.push_back({AgesEntryAction::kRefreshInventory, {}});
+			else if (command == 103 && !argument)
+				pending.actions.push_back({AgesEntryAction::kClearLightingTable, {}});
+			else if (command == 104 && !argument)
+				pending.actions.push_back({AgesEntryAction::kEnableFlashlight, {}});
+			else if (command == 106 && !argument)
+				pending.actions.push_back({AgesEntryAction::kDisableFlashlight, {}});
 			else if ((command == 4 || command == 16 || command == 90) && !argument)
 				pending.actions.push_back({AgesEntryAction::kDialTelephone, {}, command});
 			else if (command == 9 && (argument == 2 || argument == 3))
