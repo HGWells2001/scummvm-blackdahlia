@@ -87,6 +87,7 @@ struct PanoramaHotspot {
 	Common::Rect bounds;
 	int destination;
 	bool previewOnly = false;
+	uint16 cursor = 9;
 };
 
 struct PanoramaLink {
@@ -115,6 +116,7 @@ public:
 	int sourceX(int x, int offset) const { return ((_columns[x] + offset) % _width + _width) % _width; }
 	int sourceY(int x, int y) const { return _rows[y * kWidth + x]; }
 	int width() const { return _width; }
+	int verticalOffset() const { return _verticalOffset; }
 	const Common::Rect &viewport() const { return _viewport; }
 
 private:
@@ -361,7 +363,7 @@ static bool usableHotspot(const Common::Rect &region, int width) {
 
 static int hotspotDestination(const Common::Array<PanoramaHotspot> &regions, const Common::Point &position,
                               const PanoramaProjection &projection, int offset, bool includePreview = false,
-                              const Common::HashMap<uint, bool> *enabled = nullptr) {
+                              const Common::HashMap<uint, bool> *enabled = nullptr, uint16 *cursor = nullptr) {
 	if (!projection.viewport().contains(position))
 		return -1;
 	const int width = projection.width();
@@ -377,6 +379,8 @@ static int hotspotDestination(const Common::Array<PanoramaHotspot> &regions, con
 		if (destination >= 0 && destination != region.destination)
 			return -1;
 		destination = region.destination;
+		if (cursor)
+			*cursor = region.cursor;
 	}
 	return destination;
 }
@@ -1430,7 +1434,7 @@ static Common::Array<PanoramaLink> linkedPanoramas(Common::FSDirectory &data, co
 			++index;
 		if (index < result.size()) {
 			if (!link.region.isEmpty())
-				regions.push_back({link.region, static_cast<int>(index), link.previewOnly});
+				regions.push_back({link.region, static_cast<int>(index), link.previewOnly, script.getHotspotCursor(view->events[link.eventIndex])});
 			continue;
 		}
 		const bool still = isLocalName(target->media, ".pcx");
@@ -1451,7 +1455,7 @@ static Common::Array<PanoramaLink> linkedPanoramas(Common::FSDirectory &data, co
 		result.push_back({{targetScript, path, target->offset}, Common::move(movies), link.eventIndex});
 		labels.push_back(Common::move(label));
 		if (!link.region.isEmpty())
-			regions.push_back({link.region, static_cast<int>(index), link.previewOnly});
+			regions.push_back({link.region, static_cast<int>(index), link.previewOnly, script.getHotspotCursor(view->events[link.eventIndex])});
 	}
 	return result;
 }
@@ -1525,7 +1529,7 @@ bool BlackDahliaEngine::verifyNavigation(Common::FSDirectory &data) {
 	mouse.handleEvent(event, cursorDirty, clicked);
 	event.type = Common::EVENT_MOUSEMOVE;
 	event.mouse.x += 30;
-	if (!mouse.handleEvent(event, cursorDirty, clicked))
+	if (mouse.handleEvent(event, cursorDirty, clicked) != Common::Point(-30, 0))
 		return false;
 	event.type = Common::EVENT_LBUTTONUP;
 	mouse.handleEvent(event, cursorDirty, clicked);
@@ -1540,6 +1544,49 @@ bool BlackDahliaEngine::verifyNavigation(Common::FSDirectory &data) {
 	mouse.resetPress(event.mouse);
 	if (mouse.advance(50))
 		return false;
+	event.mouse = Common::Point(320, 240);
+	event.type = Common::EVENT_LBUTTONDOWN;
+	mouse.handleEvent(event, cursorDirty, clicked);
+	event.type = Common::EVENT_MOUSEMOVE;
+	event.mouse.y -= 3;
+	if (mouse.handleEvent(event, cursorDirty, clicked) != Common::Point())
+		return false;
+	event.mouse.y -= 30;
+	const auto verticalPan = mouse.handleEvent(event, cursorDirty, clicked);
+	if (verticalPan != Common::Point(0, 33))
+		return false;
+	event.type = Common::EVENT_LBUTTONUP;
+	mouse.handleEvent(event, cursorDirty, clicked);
+	if (clicked)
+		return false;
+	_projection.prepare(2560, 512, _projection.verticalOffset() + verticalPan.y);
+	if (_projection.sourceY(320, 90) != 139 || _projection.sourceY(320, 389) != 438)
+		return false;
+	_projection.prepare(2560, 512, 512);
+	if (_projection.sourceY(320, 389) != 511)
+		return false;
+	_projection.prepare(2560, 512, 0);
+	if (_projection.sourceY(320, 90) != 0)
+		return false;
+	Common::Array<PanoramaHotspot> extremes;
+	extremes.push_back({Common::Rect(315, 0, 325, 10), 0, false, 9});
+	extremes.push_back({Common::Rect(315, 500, 325, 512), 1, false, 10});
+	uint16 cursor = 0xffff;
+	if (hotspotDestination(extremes, Common::Point(320, 90), _projection, 0, false, nullptr, &cursor) != 0 || cursor != 9)
+		return false;
+	_projection.prepare(2560, 512, 512);
+	if (hotspotDestination(extremes, Common::Point(320, 389), _projection, 0, false, nullptr, &cursor) != 1 || cursor != 10)
+		return false;
+	{
+		PanoramaMouse pointer(viewport);
+		pointer.load(data);
+		pointer.show(Common::Point(320, 240));
+		if (!pointer.setHotspot(9) || pointer.animate(100) || !pointer.animate(150) ||
+		    !pointer.setHotspot(10) || pointer.animate(200) || !pointer.setHotspot(-1))
+			return false;
+	}
+
+
 	Video::SmackerDecoder source;
 	if (!openSmacker(data, media, source))
 		return false;
@@ -1554,7 +1601,7 @@ bool BlackDahliaEngine::verifyNavigation(Common::FSDirectory &data) {
 		    !playTransitionMovies(data, link.movies))
 			return false;
 	}
-	debug(1, "Black Dahlia: verified cylindrical projection, hotspot wrap and click versus drag");
+	debug(1, "Black Dahlia: verified cylindrical projection, both vertical limits, hotspot wrap and click versus drag");
 
 	const Common::Path scriptPathWithTwoClips("BDAHLIA/SCRIPT/C35B.AEX");
 	AgesScript scriptWithTwoClips;
@@ -8198,8 +8245,9 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 		}
 	}
 	_system->fillScreen(0);
-	const int verticalOffset = panorama ? panorama->verticalOffset : -1;
-	_projection.prepare(width, height, verticalOffset);
+	_projection.prepare(width, height, panorama ? panorama->verticalOffset : -1);
+	int verticalOffset = _projection.verticalOffset();
+	const int maxVerticalOffset = height - _projection.viewport().height();
 	PanoramaMouse mouse(_projection.viewport());
 	const uint originalCursors = mouse.load(data);
 	debug(1, "Black Dahlia: loaded %u original mouse cursors", originalCursors);
@@ -8278,7 +8326,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 				const auto bounds = sceneScript.getHotspotBounds(view->events[index]);
 				if (bounds.isEmpty())
 					continue;
-				clickRegions.push_back({bounds, int(index)});
+				clickRegions.push_back({bounds, int(index), false, sceneScript.getHotspotCursor(view->events[index])});
 				if (!interaction.enabled.contains(index) && (encounter || supportsViewHotspot(sceneScript, *view, index)))
 					interaction.enabled[index] = true;
 			}
@@ -8315,6 +8363,13 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 		Common::Event event;
 		const uint32 now = _system->getMillis();
 		int pan = mouse.advance(now - priorTick);
+		const int priorVerticalOffset = verticalOffset;
+		const auto panVertically = [&](int delta) {
+			if (delta) {
+				verticalOffset = CLIP(verticalOffset + delta, 0, maxVerticalOffset);
+				_projection.prepare(width, height, verticalOffset);
+			}
+		};
 		priorTick = now;
 		bool cursorDirty = false;
 		bool openDetails = false;
@@ -8337,13 +8392,21 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 			_saveAvailable = _playingStory && panorama && panorama->blockOffset && frame;
 			if (_saveAvailable) {
 				_savePanorama = *panorama;
-				_savePanorama.horizontalOffset = offset;
+				_savePanorama.horizontalOffset = ((offset + pan) % width + width) % width;
+				_savePanorama.verticalOffset = verticalOffset;
 				_savePanorama.brightness = interaction.brightness;
 				_savePanorama.initDisplay = initDisplay;
 			}
 			const bool ready = _eventMan->pollEvent(event);
 			_saveAvailable = false;
 			return ready && !_loadedGame;
+		};
+		const auto updatePointer = [&](const Common::Point &position) {
+			uint16 cursor = 9;
+			const bool actionable = (interactiveView &&
+			                         hotspotDestination(clickRegions, position, _projection, offset + pan, false, &interaction.enabled, &cursor) >= 0) ||
+			                        hotspotDestination(linkRegions, position, _projection, offset + pan, showRegions, nullptr, &cursor) >= 0;
+			cursorDirty |= mouse.setHotspot(actionable ? (cursor <= 23 ? cursor : 9) : -1);
 		};
 		while (pollPanoramaEvent()) {
 			if (event.type == Common::EVENT_KEYDOWN) {
@@ -8353,6 +8416,10 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 					pan -= 48;
 				else if (event.kbd.keycode == Common::KEYCODE_RIGHT)
 					pan += 48;
+				else if (event.kbd.keycode == Common::KEYCODE_UP)
+					panVertically(-32);
+				else if (event.kbd.keycode == Common::KEYCODE_DOWN)
+					panVertically(32);
 				else if (!event.kbdRepeat && event.kbd.keycode == Common::KEYCODE_d)
 					openDetails = true;
 				else if (!event.kbdRepeat && event.kbd.keycode == Common::KEYCODE_v)
@@ -8373,7 +8440,11 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 				if (event.type == Common::EVENT_RBUTTONUP)
 					openDetails = true;
 				bool clicked = false;
-				pan += mouse.handleEvent(event, cursorDirty, clicked);
+				if (frame && event.type == Common::EVENT_LBUTTONDOWN)
+					updatePointer(event.mouse);
+				const Common::Point drag = mouse.handleEvent(event, cursorDirty, clicked);
+				pan += drag.x;
+				panVertically(drag.y);
 				if (clicked && clickedLink < 0 && frame) {
 					if (interactiveView) {
 						const int index = hotspotDestination(clickRegions, event.mouse, _projection, offset + pan, false,
@@ -8576,14 +8647,10 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 			}
 		}
 		if (!singlePass && frame) {
-			const auto position = _eventMan->getMousePos();
-			const int viewOffset = offset + pan;
-			const bool actionable = (interactiveView &&
-			                         hotspotDestination(clickRegions, position, _projection, viewOffset, false, &interaction.enabled) >= 0) ||
-			                        hotspotDestination(linkRegions, position, _projection, viewOffset, showRegions) >= 0;
-			cursorDirty |= mouse.setHotspot(actionable);
+			updatePointer(_eventMan->getMousePos());
+			cursorDirty |= mouse.animate(now);
 		}
-		if (frame && (nextFrame || pan || redrawRegions)) {
+		if (frame && (nextFrame || pan || verticalOffset != priorVerticalOffset || redrawRegions)) {
 			offset = (offset + pan) % frame->w;
 			if (offset < 0)
 				offset += frame->w;

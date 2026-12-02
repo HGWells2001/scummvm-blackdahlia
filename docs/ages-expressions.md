@@ -268,3 +268,9 @@ CD3A riproduce CIN328A, sostituisce la pagina con C28Z1 a `0x0900` e attende un 
 In C30A la scelta a `0x265d` richiede CIN3D2B già visto e apre il blocco c30book a `0x2903`. Le due pagine originali C30Z1A e C30Z1B e i puntatori dipendono da 301 e 302. Ripreso il dialogo, l'istruzione a `0x26dc` registra la voce 334 nel taccuino. Il modo 51 predispone CIN3D2B e verifica la selezione con il puntatore, le due pagine e il ritorno al colloquio.
 
 In C29A il punto interattivo di Sullivan a `0x1619` chiama il menu di argomenti. La scelta a `0x157a` assegna il flag 51 per la mappa, mentre `0x15b4` riproduce BS329IB su Von Hess. Gli argomenti sono selezionati in due aperture consecutive del menu.
+
+### Scorrimento verticale nei panorami
+
+Nel PE Windows della variante documentata, la routine a `0x4181fd` crea la finestra 600×300 con origine (20, 90). La trasformazione del movimento del mouse a `0x40bbaf` e `0x40bbc1` aggiorna entrambe le coordinate. La prima chiama `0x40d71c` e limita la riga iniziale tra zero e l'altezza della sorgente meno l'altezza della finestra. I due limiti sono inizializzati da `0x40d4e1` a `0x40d4f3`. La seconda chiama `0x40d7c4` e riavvolge la colonna del panorama circolare. Le direzioni del movimento scelgono le risorse 15–22 tra `0x40bbe2` e `0x40bc3e`.
+
+In ScummVM il trascinamento muove la camera su entrambi gli assi. Le frecce verticali offrono lo stesso accesso alle righe della sorgente. Il clic, il cursore AGES, la composizione e il salvataggio usano la riga effettiva della camera. Rimangono da confrontare la velocità del mouse e le varianti di controllo dell'originale.

@@ -24,14 +24,15 @@ public:
 	uint load(Common::FSDirectory &data);
 	void show(const Common::Point &position);
 	void resetPress(const Common::Point &position);
-	bool setHotspot(bool enabled);
-	int handleEvent(const Common::Event &event, bool &cursorDirty, bool &clicked);
+	bool setHotspot(int cursor);
+	bool animate(uint32 now);
+	Common::Point handleEvent(const Common::Event &event, bool &cursorDirty, bool &clicked);
 	int advance(uint32 elapsedMillis);
 
 private:
 	friend class ScriptMouse;
 	enum CursorKind { kNormal, kLeft, kRight, kDrag, kHotspot, kCursorCount };
-	enum PressMode { kReleased, kEdgePressed, kDragged };
+	enum PressMode { kReleased, kEdgePressed, kPressed, kDragged };
 
 	struct CursorImage {
 		Common::Array<uint32> pixels;
@@ -40,22 +41,28 @@ private:
 		uint frames = 1;
 
 		bool load(Common::SeekableReadStream &input, uint frameCount = 1);
+		bool loadResource(Common::FSDirectory &data, uint resource);
 		void makeFallback(CursorKind kind);
 	};
 
 	int edgeDirection() const;
-	void refreshCursor();
+	bool refreshCursor();
+	void presentCursor();
 
 	Common::Rect _viewport;
 	Common::Point _position;
 	Common::Point _pressPosition;
-	bool _clickCandidate = false;
 	CursorImage _images[kCursorCount];
 	PressMode _press = kReleased;
-	CursorKind _cursor = kCursorCount;
+	const CursorImage *_cursor = nullptr;
+	Common::FSDirectory *_data = nullptr;
+	CursorImage _scriptImages[24];
+	int _hotspot = -1;
+	int _dragResource = -1;
+	uint32 _animationStart = 0;
+	uint _frame = 0;
 	int _fraction = 0;
 	bool _visible = false;
-	bool _hotspot = false;
 };
 
 // A modal cursor layer restores the caller's cursor when the detail closes.

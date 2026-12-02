@@ -438,3 +438,11 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - Modi 52, 51 e 7 passati. La regressione del puntatore è passata anche nei modi 12, 26 e 46 sui dati originali. Log in `%TEMP%/blackdahlia-tests-627a4a169c714759a2c8f14c949a3a54`. La finestra di cinque ore aveva il 4% residuo durante la preparazione del punto di ripresa.
 
 - Verifica finale prima dell'interruzione. Modi 8, 10, 20 e 28 passati sulla build Windows dell'ultimo motore, incluso l'avvio da salvataggio. Log in `%TEMP%/blackdahlia-tests-654ff9760c4a45e2a4684deb487d0703`. La correzione del puntatore è collaudata per Sullivan e Merylo, mentre il confronto visivo completo dei panorami con l'eseguibile originale resta aperto.
+
+## Correzione del ritaglio verticale e del puntatore
+
+- La camera rispetta l'inquadratura iniziale AGES e può scorrere sulla sorgente in verticale trascinando con il tasto sinistro o con le frecce. Gli hotspot, il disegno e la posizione salvata seguono la stessa inquadratura.
+- Gli hotspot usano il puntatore definito nello script AGES, comprese le risorse animate. Il trascinamento mostra le risorse native nelle otto direzioni. I piccoli movimenti conservano il clic e il rilascio dopo un trascinamento evita di attivare l'hotspot.
+- Build Windows Release x64, rilevamento, modi 8, 9, 10, 20 e 28 e avvio da salvataggio passati. Log in `%TEMP%/blackdahlia-tests-f4b0faeff60b4c54ad1c3598270cff3c`. Resta da confrontare la resa a schermo con l'originale in esecuzione.
+
+- I modi 12, 26 e 46 confermano la selezione con il puntatore in Sullivan e Merylo dopo la modifica ai cursori. Log in `%TEMP%/blackdahlia-tests-8d4230858b3e4fa5888f90ad3458b2e3`.

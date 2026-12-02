@@ -181,30 +181,35 @@ bool ScriptMouse::loadCustom(uint id, Common::SeekableReadStream &file) {
 	return true;
 }
 
+bool PanoramaMouse::CursorImage::loadResource(Common::FSDirectory &data, uint resource) {
+	Common::File file;
+	if (!file.open(Common::Path(Common::String::format("BDAHLIA/INTERFAC/MOUSE/MOUSE%u.BBM", resource)), data) ||
+	    !load(file, resource == 0 || resource == 9 ? 15 : 1))
+		return false;
+
+	// The native setup overrides the BBM GRAB coordinates for script cursors.
+	hotspot = Common::Point(size.x / 2, size.y / 2);
+	if (resource == 0)
+		hotspot = Common::Point(0, 0);
+	else if (resource == 9 || resource == 10)
+		hotspot.y = 0;
+	else if (resource <= 8) {
+		static const int x[] = {0, 0, -2, -1, -1, 0, -2, 0, -2};
+		static const int y[] = {0, -1, -1, 0, -2, 0, 0, -2, -2};
+		hotspot.x = x[resource] == -1 ? size.x / 2 : x[resource] == -2 ? size.x : 0;
+		hotspot.y = y[resource] == -1 ? size.y / 2 : y[resource] == -2 ? size.y : 0;
+	}
+	return true;
+}
+
 bool ScriptMouse::showResource(uint resource) {
 	if (_resource == resource) {
 		CursorMan.showMouse(true);
 		return true;
 	}
 	auto &image = _images[resource];
-	if (image.pixels.empty()) {
-		Common::File file;
-		if (!file.open(Common::Path(Common::String::format("BDAHLIA/INTERFAC/MOUSE/MOUSE%u.BBM", resource)), _data) ||
-		    !image.load(file, resource == 0 || resource == 9 ? 15 : 1))
-			return false;
-		// The native setup overrides the BBM GRAB coordinates for script cursors.
-		image.hotspot = Common::Point(image.size.x / 2, image.size.y / 2);
-		if (resource == 0)
-			image.hotspot = Common::Point(0, 0);
-		else if (resource == 9 || resource == 10)
-			image.hotspot.y = 0;
-		else if (resource <= 8) {
-			static const int x[] = {0, 0, -2, -1, -1, 0, -2, 0, -2};
-			static const int y[] = {0, -1, -1, 0, -2, 0, 0, -2, -2};
-			image.hotspot.x = x[resource] == -1 ? image.size.x / 2 : x[resource] == -2 ? image.size.x : 0;
-			image.hotspot.y = y[resource] == -1 ? image.size.y / 2 : y[resource] == -2 ? image.size.y : 0;
-		}
-	}
+	if (image.pixels.empty() && !image.loadResource(_data, resource))
+		return false;
 	_frame = 0;
 	_animationStart = 0;
 	_resource = resource;
@@ -243,6 +248,7 @@ PanoramaMouse::~PanoramaMouse() {
 }
 
 uint PanoramaMouse::load(Common::FSDirectory &data) {
+	_data = &data;
 	static const char *const files[] = {
 		"BDAHLIA/INTERFAC/MOUSE/MOUSE23.BBM",
 		"BDAHLIA/INTERFAC/MOUSE/MOUSE1.BBM",
@@ -258,11 +264,7 @@ uint PanoramaMouse::load(Common::FSDirectory &data) {
 			_images[i].makeFallback(static_cast<CursorKind>(i));
 	}
 	_images[kDrag].makeFallback(kDrag);
-	Common::File interactive;
-	if (interactive.open("BDAHLIA/INTERFAC/MOUSE/MOUSE0.BBM", data) && _images[kHotspot].load(interactive, 15))
-		_images[kHotspot].hotspot = Common::Point(0, 0);
-	else
-		_images[kHotspot].makeFallback(kNormal);
+	_images[kHotspot].makeFallback(kNormal);
 	return count;
 }
 
@@ -270,7 +272,7 @@ void PanoramaMouse::show(const Common::Point &position) {
 	_position = position;
 	const CursorImage &image = _images[kNormal];
 	CursorMan.pushCursor(image.pixels.data(), image.size.x, image.size.y, image.hotspot.x, image.hotspot.y, 0, &kCursorFormat);
-	_cursor = kNormal;
+	_cursor = &image;
 	_visible = true;
 	refreshCursor();
 	CursorMan.showMouse(true);
@@ -289,72 +291,114 @@ int PanoramaMouse::edgeDirection() const {
 void PanoramaMouse::resetPress(const Common::Point &position) {
 	_position = position;
 	_press = kReleased;
-	_clickCandidate = false;
 	_fraction = 0;
-	_hotspot = false;
+	_hotspot = -1;
+	_dragResource = -1;
 	refreshCursor();
 	if (_visible)
 		CursorMan.showMouse(true);
 }
 
-bool PanoramaMouse::setHotspot(bool enabled) {
-	const auto previous = _cursor;
-	_hotspot = enabled;
-	refreshCursor();
-	return previous != _cursor;
+bool PanoramaMouse::setHotspot(int cursor) {
+	_hotspot = cursor;
+	return refreshCursor();
 }
 
-void PanoramaMouse::refreshCursor() {
+bool PanoramaMouse::refreshCursor() {
 	if (!_visible)
-		return;
+		return false;
 	const int edge = edgeDirection();
-	const CursorKind kind = _press == kDragged ? kDrag : edge < 0 ? kLeft : edge > 0 ? kRight : _hotspot ? kHotspot : kNormal;
-	if (kind == _cursor)
-		return;
-	_cursor = kind;
-	const CursorImage &image = _images[kind];
-	CursorMan.replaceCursor(image.pixels.data(), image.size.x, image.size.y, image.hotspot.x, image.hotspot.y, 0, &kCursorFormat);
+	const CursorImage *image = &_images[kNormal];
+	int resource = -1;
+	if (_press == kDragged) {
+		image = &_images[kDrag];
+		resource = _dragResource;
+	} else if (_hotspot >= 0 && _viewport.contains(_position) && _press != kEdgePressed) {
+		image = &_images[kHotspot];
+		resource = _hotspot == 0 ? 9 : _hotspot == 9 ? 0 : _hotspot;
+	} else if (edge) {
+		image = &_images[edge < 0 ? kLeft : kRight];
+	}
+	if (_data && resource >= 0 && resource < int(ARRAYSIZE(_scriptImages))) {
+		auto &script = _scriptImages[resource];
+		if (!script.pixels.empty() || script.loadResource(*_data, resource))
+			image = &script;
+	}
+	if (image == _cursor)
+		return false;
+	_cursor = image;
+	_animationStart = 0;
+	_frame = 0;
+	presentCursor();
+	return true;
 }
 
-int PanoramaMouse::handleEvent(const Common::Event &event, bool &cursorDirty, bool &clicked) {
-	int pan = 0;
+void PanoramaMouse::presentCursor() {
+	const auto &image = *_cursor;
+	const auto *pixels = image.pixels.data() + _frame * image.size.x * image.size.y;
+	CursorMan.replaceCursor(pixels, image.size.x, image.size.y, image.hotspot.x, image.hotspot.y, 0, &kCursorFormat);
+}
+
+bool PanoramaMouse::animate(uint32 now) {
+	if (!_visible || _cursor->frames == 1)
+		return false;
+	if (!_animationStart)
+		_animationStart = now;
+	const uint frame = ((now - _animationStart) / 50) % _cursor->frames;
+	if (frame == _frame)
+		return false;
+	_frame = frame;
+	presentCursor();
+	return true;
+}
+
+Common::Point PanoramaMouse::handleEvent(const Common::Event &event, bool &cursorDirty, bool &clicked) {
+	Common::Point pan;
 	clicked = false;
 	switch (event.type) {
 	case Common::EVENT_LBUTTONDOWN:
 		_position = event.mouse;
 		_press = kReleased;
-		_clickCandidate = false;
 		if (_viewport.contains(_position)) {
-			_press = edgeDirection() ? kEdgePressed : kDragged;
+			_press = edgeDirection() && _hotspot < 0 ? kEdgePressed : kPressed;
 			_pressPosition = _position;
-			_clickCandidate = _press == kDragged;
 			_fraction = 0;
 		}
 		break;
 	case Common::EVENT_LBUTTONUP:
 		_position = event.mouse;
-		clicked = _clickCandidate && _viewport.contains(_position) && !edgeDirection() &&
+		clicked = _press == kPressed && _viewport.contains(_position) &&
 		          ABS(_position.x - _pressPosition.x) <= 4 && ABS(_position.y - _pressPosition.y) <= 4;
-		_clickCandidate = false;
 		_press = kReleased;
+		_dragResource = -1;
 		_fraction = 0;
 		break;
 	case Common::EVENT_MOUSEMOVE:
-		if (!_viewport.contains(event.mouse) || ABS(event.mouse.x - _pressPosition.x) > 4 ||
-		    ABS(event.mouse.y - _pressPosition.y) > 4)
-			_clickCandidate = false;
-		if (_press == kDragged)
-			pan = _position.x - event.mouse.x;
+		if (_press == kPressed &&
+		    (!_viewport.contains(event.mouse) || ABS(event.mouse.x - _pressPosition.x) > 4 ||
+		     ABS(event.mouse.y - _pressPosition.y) > 4)) {
+			_press = kDragged;
+			_position = _pressPosition;
+		}
+		if (_press == kDragged) {
+			pan = _position - event.mouse;
+			if (pan.y < 0)
+				_dragResource = pan.x < 0 ? 19 : pan.x > 0 ? 21 : 15;
+			else if (pan.y > 0)
+				_dragResource = pan.x < 0 ? 20 : pan.x > 0 ? 22 : 16;
+			else if (pan.x)
+				_dragResource = pan.x < 0 ? 17 : 18;
+		}
 		_position = event.mouse;
 		break;
 	case Common::EVENT_FOCUS_LOST:
 		resetPress(Common::Point(-1, -1));
 		break;
 	default:
-		return 0;
+		return pan;
 	}
 	refreshCursor();
-	cursorDirty = _visible;
+	cursorDirty |= _visible;
 	return pan;
 }
 
