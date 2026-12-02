@@ -556,13 +556,13 @@ const AgesEvent *AgesScript::findInit(const AgesBlock &block) const {
 }
 
 bool AgesScript::executeViewInit(const AgesBlock &view, const Common::String &previousScript, AgesFlags &flags,
-                                AgesSceneFlags &sceneFlags, AgesEntryResult &result) const {
+                                AgesSceneFlags &sceneFlags, AgesEntryResult &result, AgesCall *call) const {
 	const auto *init = findInit(view);
 	if (!init) {
 		result = {};
 		return true;
 	}
-	return executeEvent(view, *init, previousScript, true, flags, sceneFlags, result);
+	return executeEvent(view, *init, previousScript, true, flags, sceneFlags, result, 0, 0, call);
 }
 
 bool AgesScript::executeViewEvent(const AgesBlock &view, uint index, AgesFlags &flags, AgesSceneFlags &sceneFlags,
@@ -945,8 +945,10 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 				pending.actions.push_back({AgesEntryAction::kDialTelephone, {}, command});
 			else if (command == 9 && (argument == 2 || argument == 3))
 				pending.actions.push_back({AgesEntryAction::kAimTimedMovie, {}, argument});
-			else if ((command == 11 || command == 15 || command == 21 || command == 22 || command == 27 || command == 35) && argument > 0 && argument <= 0x7fff) {
-				const auto kind = command == 35 ? AgesEntryAction::kTowerButtons :
+			else if ((command == 11 || command == 15 || command == 21 || command == 22 ||
+			          command == 27 || command == 35 || command == 36) && argument > 0 && argument <= 0x7fff) {
+				const auto kind = command == 36 ? AgesEntryAction::kCandlePins :
+				                  command == 35 ? AgesEntryAction::kTowerButtons :
 				                  command == 27 ? AgesEntryAction::kDoorSymbols :
 				                  command == 21 ? AgesEntryAction::kMuseumDrawers :
 				                  command == 22 ? AgesEntryAction::kSealLock :

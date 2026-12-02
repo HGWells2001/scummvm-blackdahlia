@@ -62,7 +62,7 @@ struct AgesEntryAction {
 	            kRestorePalette, kAppendNotebook, kSetCurrentActive, kPlayLoop, kSetLoopVolume, kShowTaskList,
 	            kDialTelephone, kStopSample, kPlayOverlayMovie, kEmergencySave, kLightTable, kReturnToCaller, kCancelEvent, kPromptText,
 	            kOpenSatchel, kLoadCursor, kUnloadCursor, kSetCursor, kSetExitSave, kAimTimedMovie, kFillRectangle, kSetToolbar, kTurnKey, kSafeDial, kSealLock, kMuseumDrawers, kLoadLightingTable, kClearLightingTable, kEnableFlashlight, kDisableFlashlight, kRefreshInventory, kSelectDisc, kSetHelp,
-	            kTowerButtons, kDoorSymbols, kSetSoundProfile };
+	            kTowerButtons, kDoorSymbols, kSetSoundProfile, kCandlePins };
 	Kind kind;
 	Common::String media;
 	uint16 first = 0;
@@ -108,7 +108,7 @@ struct AgesScript {
 	bool executeEntry(const Common::String &entry, const Common::String &previousScript, AgesFlags &flags,
 	                  AgesSceneFlags &sceneFlags, AgesEntryResult &result) const;
 	bool executeViewInit(const AgesBlock &view, const Common::String &previousScript, AgesFlags &flags,
-	                     AgesSceneFlags &sceneFlags, AgesEntryResult &result) const;
+	                    AgesSceneFlags &sceneFlags, AgesEntryResult &result, AgesCall *call = nullptr) const;
 	bool executeViewEvent(const AgesBlock &view, uint index, AgesFlags &flags, AgesSceneFlags &sceneFlags,
 	                      AgesEntryResult &result, AgesCall *call = nullptr) const;
 	bool executeViewKey(const AgesBlock &view, uint16 key, AgesFlags &flags,

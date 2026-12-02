@@ -296,3 +296,9 @@ I panorami N1, N2 e N3 si trovano a `0x08f4`, `0x0ac3` e `0x0c7c` in C41A.AEX. G
 L'ingresso senza nome di D02A usa il primo blocco nominato, d02. L'evento della porta è a `0x09d6` e sospende l'interpretazione al comando 27 a `0x09fe`. L'esito del puzzle abilita CIN3D2B e l'ingresso D03MNSAT. L'evento di tastiera di tipo `0x0a` usa il codice 27 per Esc. Il comando 111 a `0x407c6a` chiama `0x413f69`. I profili audio a `0x496570` alimentano l'interpolazione dell'intensità del ciclo sdoor_m2 secondo l'orientamento della camera.
 
 I filmati interattivi D03A sono blocchi di tipo 1. I fotogrammi originali 600×452 sono centrati a (20, 14), mentre le regioni del mouse restano riferite a (20, 90), con coordinate y negative per alcune aree in alto. Il modo 57 prova il collegamento a Saturno da `0x09fb` e la regione di uscita a `0x116e`. Il percorso di uscita a `0x2b59` azzera il flag 256 prima di rientrare da Cassandra.
+
+### Candelabri C41B e P36
+
+C41B/N2 a `0x1812` rende disponibile il dettaglio dei candelabri dopo CIN339B2. Il suo comando 36 a `0x2005` sospende INIT finché P36 consegna il flag 233. Il ramo di successo riproduce JP341A, apre la pagina C41Z14 e consente di prendere l'oggetto 131. Il ramo di rinuncia chiude il dettaglio P36 e torna ai candelabri.
+
+Il comando 36 a `0x4078e3` chiama `0x426460`. Le tabelle a `0x49835c`, `0x4983ac` e `0x4983d4` definiscono le dieci maschere del mouse, le posizioni dei cinque filmati e le posizioni degli indicatori. Il gioco legge le variazioni per le cinque parti da P36.INI, le somma o sottrae a seconda del verso e limita gli indicatori a 0–2. Il confronto con i cinque valori di `0x498348` avviene a `0x426c62`. Il modo 59 verifica entrambe le direzioni di rotazione e il ramo positivo dello script.

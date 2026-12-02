@@ -42,4 +42,4 @@
 
 - [ ] Completare il primo sogno oltre il passaggio a D03A. Il modo 57 verifica il percorso da Cassandra fino a D02S1, la porta P27, il trasferimento verso Saturno e il ritorno. Restano le altre camminate di D02A, i rami dei pianeti, le attese, le dissolvenze e il ripristino dai salvataggi durante i filmati fissi.
 
-- [ ] Proseguire dal museo C41A. Il modo 58 copre la camminata circolare e gli undici dettagli. Verificare le diramazioni degli script dopo la visita e implementare il mobile nella variante C41B.
+- [ ] Proseguire dal museo C41B. Il modo 58 copre la camminata circolare e gli undici dettagli di C41A. Il modo 59 verifica il percorso ai candelabri e l'oggetto 131 dopo CIN339B2. Restano il percorso che sblocca CIN339B2, il ritorno condizionato da DE3D4B e i vani N4 e N5. Verificare la resa delle rotazioni, dei suoni e delle aree di uscita di P36 sullo schermo originale.

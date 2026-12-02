@@ -476,3 +476,9 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - Il colloquio con Cassandra conduce a D02S1 e permette di giocare P27. La soluzione riproduce CIN3D2B e apre D03A. I filmati interattivi D03A usano le aree AGES e permettono di rientrare da Cassandra.
 - Build Windows Release x64, rilevamento, modi 57, 56, 58, 55, 7 e 20 e avvio da salvataggio passati. Log in `%TEMP%/blackdahlia-tests-fefb5b3f419a4dd0b03527af28939c29`.
 - Riprendere dai rami degli altri pianeti in D03A e dalle camminate laterali di D02A. La transizione tra filmati fissi, le dissolvenze e il ritorno da un salvataggio in D03A richiedono un collaudo dedicato.
+
+## Ripresa dopo i candelabri C41B
+
+- C41B da N1 a N2 usa le risorse della seconda parte di CD3. Dopo CIN339B2 si può aprire il dettaglio dei candelabri, ruotare le cinque parti nei due versi, risolvere P36, vedere JP341A e prendere l'oggetto 131.
+- Build Windows Release x64, rilevamento e modi 59, 58, 7, 34 e 39 passati. Log in `%TEMP%/blackdahlia-tests-187c6389b0134b53b984e6b0f4eb50f1`.
+- Riprendere dai nodi N4 e N5 di C41B dopo DE3D4B. Il modo 59 predispone l'esito CIN339B2. Restano da verificare la visita e il ritorno con i prerequisiti raggiunti in partita.
