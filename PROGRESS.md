@@ -436,3 +436,5 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - Il ramo GitHub `codex/blackdahlia-dreams-checkpoint` conserva la trance di Cassandra e l'ingresso D02A verificati dal modo 53. Integrare le modifiche a partire da main aggiornato. In D02A servono il contesto interattivo, la porta P27 del comando 27 a `0x09fe`, l'audio, le luci e l'uscita verso C30A o D03A. La partita continua fino al finale resta da verificare.
 
 - Modi 52, 51 e 7 passati. La regressione del puntatore è passata anche nei modi 12, 26 e 46 sui dati originali. Log in `%TEMP%/blackdahlia-tests-627a4a169c714759a2c8f14c949a3a54`. La finestra di cinque ore aveva il 4% residuo durante la preparazione del punto di ripresa.
+
+- Verifica finale prima dell'interruzione. Modi 8, 10, 20 e 28 passati sulla build Windows dell'ultimo motore, incluso l'avvio da salvataggio. Log in `%TEMP%/blackdahlia-tests-654ff9760c4a45e2a4684deb487d0703`. La correzione del puntatore è collaudata per Sullivan e Merylo, mentre il confronto visivo completo dei panorami con l'eseguibile originale resta aperto.
