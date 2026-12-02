@@ -96,6 +96,12 @@ struct PanoramaLink {
 };
 
 struct ViewInteractionState {
+	struct DelayedEvent {
+		uint index;
+		uint32 started;
+		uint32 delay;
+	};
+	Common::Array<DelayedEvent> delayedEvents;
 	Graphics::ManagedSurface panorama;
 	Common::HashMap<uint, bool> enabled;
 	uint16 brightness = 100;
@@ -227,6 +233,7 @@ private:
 	bool verifyC15Safe(Common::FSDirectory &data);
 	bool verifySeal(Common::FSDirectory &data);
 	bool verifyCD2C(Common::FSDirectory &data);
+	bool verifyDelayedViewEvents(Common::FSDirectory &data);
 	bool verifyC21Visit(Common::FSDirectory &data, bool revisit);
 	bool verifyC15Transfer(Common::FSDirectory &data, bool revisit);
 	bool verifyC18Cart(Common::FSDirectory &data);
@@ -283,11 +290,13 @@ private:
 	                  uint16 itemFlag = 0);
 	bool showInventory(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
 	                   const AgesBlock &view, ViewInteractionState &state, const Common::Path &scriptPath, AgesPanorama &next);
+	bool runDelayedViewEvents(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
+	                          const AgesBlock &view, ViewInteractionState &state, uint32 now, bool &fired);
 	void fadePaletteToBlack(int steps);
 	bool supportsViewHotspot(const AgesScript &script, const AgesBlock &view, uint index) const;
 	bool applyViewEvent(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
 	                    const AgesBlock &view, uint index, ViewInteractionState &state,
-	                    const Common::Point *testClick = nullptr);
+	                    const Common::Point *testClick = nullptr, bool delayElapsed = false);
 	AgesFlags _flags;
 	AgesSceneFlags _sceneFlags;
 	Common::Array<Common::String> _notebook;
@@ -3791,7 +3800,7 @@ bool BlackDahliaEngine::supportsViewHotspot(const AgesScript &script, const Ages
 
 bool BlackDahliaEngine::applyViewEvent(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
                                       const AgesBlock &view, uint index, ViewInteractionState &state,
-                                      const Common::Point *testClick) {
+                                      const Common::Point *testClick, bool delayElapsed) {
 	if (!state.enabled.getValOrDefault(index, true))
 		return false;
 	AgesFlags flags = _flags;
@@ -3810,6 +3819,7 @@ bool BlackDahliaEngine::applyViewEvent(Common::FSDirectory &data, const Common::
 	int lightTable = -1;
 	bool clearScreen = false;
 	byte volume = Audio::Mixer::kMaxChannelVolume;
+	Audio::Mixer::SoundType soundType = Audio::Mixer::kSFXSoundType;
 	for (const auto &action : result.actions) {
 		switch (action.kind) {
 		case AgesEntryAction::kSetInteraction:
@@ -3850,6 +3860,11 @@ bool BlackDahliaEngine::applyViewEvent(Common::FSDirectory &data, const Common::
 			if (movie.empty())
 				return false;
 			break;
+		case AgesEntryAction::kWait:
+			if (!delayElapsed)
+				return false;
+			break;
+		case AgesEntryAction::kPlaySpeech:
 		case AgesEntryAction::kPlaySample: {
 			if (sample || !isLocalName(action.media, ".wav"))
 				return false;
@@ -3859,6 +3874,8 @@ bool BlackDahliaEngine::applyViewEvent(Common::FSDirectory &data, const Common::
 				return false;
 			if (action.first)
 				volume = action.first * Audio::Mixer::kMaxChannelVolume / 100;
+			if (action.kind == AgesEntryAction::kPlaySpeech)
+				soundType = Audio::Mixer::kSpeechSoundType;
 			break;
 		}
 		case AgesEntryAction::kDrawOverlay:
@@ -3896,7 +3913,7 @@ bool BlackDahliaEngine::applyViewEvent(Common::FSDirectory &data, const Common::
 	_sceneFlags = Common::move(sceneFlags);
 	if (sample) {
 		_mixer->stopHandle(state.sound);
-		_mixer->playStream(Audio::Mixer::kSFXSoundType, &state.sound, sample.release(), -1, volume);
+		_mixer->playStream(soundType, &state.sound, sample.release(), -1, volume);
 	}
 	return true;
 }
@@ -3929,8 +3946,39 @@ bool BlackDahliaEngine::enterOfficeView(Common::FSDirectory &data, const Common:
 	_flags = Common::move(flags);
 	_sceneFlags = Common::move(sceneFlags);
 	for (uint i = 0; i < view.events.size(); ++i) {
-		if (view.events[i].kind == 8 && !applyViewEvent(data, section, script, view, i, state))
+		if (view.events[i].kind != 8)
+			continue;
+		AgesFlags pendingFlags = _flags;
+		AgesSceneFlags pendingScenes = _sceneFlags;
+		AgesEntryResult pending;
+		if (!script.executeViewEvent(view, i, pendingFlags, pendingScenes, pending))
 			return false;
+		if (pending.actions.size() == 2 && pending.actions[0].kind == AgesEntryAction::kWait &&
+		    (pending.actions[1].kind == AgesEntryAction::kPlayMovie || pending.actions[1].kind == AgesEntryAction::kPlaySpeech) &&
+		    !pending.view && pending.script.empty()) {
+			const auto existing = Common::find_if(state.delayedEvents.begin(), state.delayedEvents.end(),
+			                                      [i](const ViewInteractionState::DelayedEvent &event) { return event.index == i; });
+			if (existing == state.delayedEvents.end())
+				state.delayedEvents.push_back({i, _system->getMillis(), uint32(pending.actions[0].first) * 100});
+		} else if (!applyViewEvent(data, section, script, view, i, state)) {
+			return false;
+		}
+	}
+	return true;
+}
+
+bool BlackDahliaEngine::runDelayedViewEvents(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
+                                            const AgesBlock &view, ViewInteractionState &state, uint32 now, bool &fired) {
+	for (uint i = 0; i < state.delayedEvents.size();) {
+		const auto event = state.delayedEvents[i];
+		if (now - event.started < event.delay) {
+			++i;
+			continue;
+		}
+		state.delayedEvents.remove_at(i);
+		if (!applyViewEvent(data, section, script, view, event.index, state, nullptr, true))
+			return false;
+		fired = true;
 	}
 	return true;
 }
@@ -6429,6 +6477,44 @@ bool BlackDahliaEngine::verifySeal(Common::FSDirectory &data) {
 	return true;
 }
 
+bool BlackDahliaEngine::verifyDelayedViewEvents(Common::FSDirectory &data) {
+	const auto section = readDiscSection(data, 3);
+	struct Exterior {
+		const char *script;
+		const char *view;
+		const char *scene;
+		uint32 delay;
+	};
+	const Exterior exteriors[] = {
+		{"C26A.AEX", "C26N0", "vo226b", 5000},
+		{"C22B.AEX", "C22N0", "vo222c", 2000}
+	};
+	for (const auto &exterior : exteriors) {
+		AgesScript script;
+		const Common::Path folder("BDAHLIA/SCRIPT");
+		if (section.empty() || !loadAgesScript(data, folder.appendComponent(exterior.script), script))
+			return false;
+		const auto *view = script.getInitialView("start");
+		ViewInteractionState state;
+		bool display = true;
+		bool fired = false;
+		if (!view || !view->name.equalsIgnoreCase(exterior.view) ||
+		    !enterOfficeView(data, section, script, *view, state, display) || state.delayedEvents.size() != 1 ||
+		    state.delayedEvents.front().delay != exterior.delay || !supportsViewHotspot(script, *view, 1))
+			return false;
+		const uint32 start = state.delayedEvents.front().started;
+		if (!runDelayedViewEvents(data, section, script, *view, state, start + exterior.delay - 1, fired) ||
+		    fired || _sceneFlags.getValOrDefault(exterior.scene) ||
+		    !runDelayedViewEvents(data, section, script, *view, state, start + exterior.delay, fired) ||
+		    !fired || !state.delayedEvents.empty() || !_sceneFlags.getValOrDefault(exterior.scene) ||
+		    !_mixer->isSoundHandleActive(state.sound) || !supportsViewHotspot(script, *view, 1))
+			return false;
+		_mixer->stopHandle(state.sound);
+	}
+	debug(1, "Black Dahlia: verified both delayed exterior lines and the map hotspots");
+	return true;
+}
+
 bool BlackDahliaEngine::verifyCD2C(Common::FSDirectory &data) {
 	const auto section = readDiscSection(data, 3);
 	const Common::Path schoolPath("BDAHLIA/SCRIPT/C12B.AEX");
@@ -7448,14 +7534,16 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	const bool office = scriptName.equalsIgnoreCase("C15B.AEX");
 	const bool apartment = scriptName.equalsIgnoreCase("C19A.AEX");
 	const bool c26b = scriptName.equalsIgnoreCase("C26B.AEX");
+	const bool timedExterior = scriptName.equalsIgnoreCase("C26A.AEX") || scriptName.equalsIgnoreCase("C22B.AEX");
 	if (!singlePass && (ownOffice || firstLocation || depot || library || club || ernie || encounter || school ||
-	                   residence || office || apartment || c26b)) {
+	                   residence || office || apartment || c26b || timedExterior)) {
 		const auto *view = findView(sceneScript, panorama, media);
 		if (view && ((ownOffice && (view->name.equalsIgnoreCase("C02N1") || view->name.equalsIgnoreCase("N2"))) ||
 		             ((firstLocation || encounter || school) && view->name.equalsIgnoreCase("N1")) ||
 		             ((residence || apartment) && (view->name.equalsIgnoreCase("N1") || view->name.equalsIgnoreCase("N2"))) ||
 		             (apartment && view->name.equalsIgnoreCase("N3")) ||
 		             (c26b && view->name.equalsIgnoreCase("C26N1")) ||
+		             (timedExterior && (view->name.equalsIgnoreCase("C26N0") || view->name.equalsIgnoreCase("C22N0"))) ||
 		             (office && (view->name.equalsIgnoreCase("N2") || view->name.equalsIgnoreCase("N3") ||
 		                         view->name.equalsIgnoreCase("N4"))) ||
 		             (club && (view->name.equalsIgnoreCase("N1") || view->name.equalsIgnoreCase("C07N2"))) ||
@@ -7520,6 +7608,14 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 		int clickedLink = -1;
 		bool goBack = false;
 		bool redrawRegions = false;
+		if (interactiveView && !interaction.delayedEvents.empty()) {
+			if (!runDelayedViewEvents(data, section, sceneScript, *interactiveView, interaction, now, redrawRegions))
+				return false;
+			if (redrawRegions) {
+				restorePalette();
+				priorTick = _system->getMillis();
+			}
+		}
 		const auto pollPanoramaEvent = [&] {
 			_saveAvailable = _playingStory && panorama && panorama->blockOffset && frame;
 			if (_saveAvailable) {
@@ -8040,6 +8136,9 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 46) {
 		if (!verifyMeryloComplaint(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il dialogo di Merylo sulla querela.");
+	} else if (bootMode == 47) {
+		if (!verifyDelayedViewEvents(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare gli eventi differiti di C26A e C22B.");
 	} else if (bootMode == 45) {
 		if (!verifyCD2C(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il passaggio a CD2C.");

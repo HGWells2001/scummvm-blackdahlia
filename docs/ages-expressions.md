@@ -240,3 +240,7 @@ C24B chiama il comando 22 con il flag 227 a `0x0c0e`. Il PE passa da `0x407840` 
 ### Piuma e trasferimento CD2C
 
 C12B chiude l'accesso alla piuma in `book3` a `0x0afb` quando 113 è già impostato oppure WP221ID manca. `raven_feather` assegna 113 a `0x0bf3`. C22B trasferisce a CD2C a `0x04d5` con 112 e 113. CD2C imposta 4 e azzera 39–45 prima di C22C. Nella variante locale C22MUSIC.SMK si trova in BDAHLIA/SOUND.
+
+### Attese ACTIVE negli esterni
+
+C26A/C26N0 ha un ACTIVE a `0x058b`. Il record `0x30` a `0x05a4` ha argomento 50 e precede VO226B. C22B/C22N0 ha un ACTIVE a `0x0536` con argomento 20 a `0x053f`, seguito da VO222C. Le attese sono in decimi di secondo. Il runtime riprende il gestore alla scadenza e aggiorna il flag di scena al momento della riproduzione.

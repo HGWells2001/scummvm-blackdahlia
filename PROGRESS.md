@@ -399,3 +399,9 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - La scelta degli argomenti usa una finestra disegnata dal motore con il puntatore originale. La riga sotto il mouse si evidenzia e si seleziona con un clic. Le descrizioni lunghe vanno a capo. Frecce, Invio, rotella ed Esc restano disponibili. Alla chiusura tornano schermata, palette e puntatore del panorama.
 - I punti interattivi disponibili cambiano il puntatore nel panorama usando la stessa proiezione del clic. La rotazione ai bordi e il trascinamento mantengono i propri puntatori.
 - Build Windows Release x64, rilevamento e modi 46, 26, 12, 8, 9, 10 e 20 passati. I modi 12, 26 e 46 selezionano gli argomenti attraverso la coda di eventi del mouse. Log in `%TEMP%/blackdahlia-tests-85d254d3474c4f62973d31602bc81479` e `%TEMP%/blackdahlia-tests-5b9d9b9f0b3c456aae43f6ec5d3c1370`. La disposizione originale dei menu resta da confrontare.
+
+## Checkpoint dopo gli esterni C26A e C22B
+
+- Gli eventi ACTIVE mantengono utilizzabili le aree della mappa durante il conto alla rovescia. C26A riproduce VO226B dopo cinque secondi. C22B riproduce VO222C dopo due secondi quando la storia resta in C22N0.
+- Build Windows Release x64, rilevamento e modi 47, 10 e 7 passati. Il modo 47 verifica il segnale prima e dopo la scadenza, la riproduzione vocale e la disponibilità della mappa. Log in `%TEMP%/blackdahlia-tests-a003408f34964cd08ac8aa59d834047b`.
+- Proseguire con C22C, i suoi oggetti e il trasferimento C23C. Verificare anche la selezione della mappa durante la voce in una partita continua.

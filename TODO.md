@@ -34,6 +34,6 @@
 
 - [ ] Collaudare integralmente C12B → C21B → C26B → C24B. I modi 42 e 43 coprono i dialoghi e l'uso dell'invito. Restano da verificare la dissolvenza rispetto all'originale, le risposte alternative e la resa visiva del sigillo. Il modo 44 verifica la soluzione di P22 e il trasferimento a C22B.
 
-- [ ] Collaudare dal ramo C22B con un indizio mancante fino a CD2C. Abilitare il ritorno alla mappa in C22N0 e il suo filmato differito. Verificare anche la scena differita di C26A.
+- [ ] Collaudare dal ramo C22B con un indizio mancante fino a CD2C. Verificare il ritorno effettivo alla mappa durante la battuta in C22N0 e C26N0. Il modo 47 verifica le battute differite e le aree della mappa.
 
 - [ ] Completare C22C e il percorso continuo da WP221ID al passaggio CD2C. Il modo 45 verifica il blocco con un indizio mancante e il trasferimento dopo la raccolta della piuma.
