@@ -446,3 +446,9 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - Build Windows Release x64, rilevamento, modi 8, 9, 10, 20 e 28 e avvio da salvataggio passati. Log in `%TEMP%/blackdahlia-tests-f4b0faeff60b4c54ad1c3598270cff3c`. Resta da confrontare la resa a schermo con l'originale in esecuzione.
 
 - I modi 12, 26 e 46 confermano la selezione con il puntatore in Sullivan e Merylo dopo la modifica ai cursori. Log in `%TEMP%/blackdahlia-tests-8d4230858b3e4fa5888f90ad3458b2e3`.
+
+## Ripresa dopo il fascicolo di C31A
+
+- C31A espone l'interazione di Winslow. Le 19 schede aprono i dettagli originali e tornano all'indice. L'ultima riproduce PM331IF al primo accesso. I primi due colloqui aggiungono le voci 332 e 335 al taccuino, il medaglione 127 e il flag 55 per la torre.
+- Build Windows Release x64, rilevamento e modi 54, 7, 34 e 39 passati. Log in `%TEMP%/blackdahlia-tests-0e4f881912fd4075ac1ab7baf2e0f853`.
+- Riprendere dalle diramazioni di C31A, dalla visita alla torre C40 e dal primo sogno D02A. La visita alla torre è selezionabile sulla mappa. Gli altri rami di Winslow, le varianti delle schede dopo il ritorno da C32A e il percorso continuo restano da collaudare.

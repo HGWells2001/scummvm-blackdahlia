@@ -242,6 +242,7 @@ private:
 	bool verifyMuseum(Common::FSDirectory &data);
 	bool verifyCassandraBook(Common::FSDirectory &data);
 	bool verifyC29Sullivan(Common::FSDirectory &data);
+	bool verifyC31Casefile(Common::FSDirectory &data);
 	bool verifyDelayedViewEvents(Common::FSDirectory &data);
 	bool verifyC21Visit(Common::FSDirectory &data, bool revisit);
 	bool verifyC15Transfer(Common::FSDirectory &data, bool revisit);
@@ -2654,6 +2655,7 @@ bool BlackDahliaEngine::showScriptDetail(Common::FSDirectory &data, const Common
 	                                          detail.name.equalsIgnoreCase("safe") ||
 	                                          detail.name.equalsIgnoreCase("seal_puzzle") ||
 	                                          detail.name.equalsIgnoreCase("book3") ||
+	                                          detail.name.hasPrefixIgnoreCase("c31z") ||
 	                                          detail.name.equalsIgnoreCase("raven_book") ||
 	                                          detail.name.equalsIgnoreCase("raven_feather") ||
 	                                          detail.name.equalsIgnoreCase("level_4_pass") ||
@@ -3274,20 +3276,31 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 				break;
 			}
 			const auto *child = script.findDetail(call.target);
-			const uint originalNotes = _notebook.size();
-			AgesFlags originalFlags = Common::move(_flags);
-			AgesSceneFlags originalScenes = Common::move(_sceneFlags);
-			_flags = Common::move(pending);
-			_sceneFlags = Common::move(pendingScenes);
-			const Common::Point testPoint(kWidth / 2, kHeight / 2);
-			ok = child && showScriptDetail(data, section, script, *child, verifyOnly ? &testPoint : nullptr, depth + 1);
-			pending = Common::move(_flags);
-			pendingScenes = Common::move(_sceneFlags);
-			_flags = Common::move(originalFlags);
-			_sceneFlags = Common::move(originalScenes);
-			for (uint i = originalNotes; ok && i < _notebook.size(); ++i)
-				notes.push_back(Common::move(_notebook[i]));
-			_notebook.resize(originalNotes);
+			if (child && child->name.equalsIgnoreCase("show_casefile")) {
+				AgesEntryResult refresh;
+				ok = script.executeViewInit(*child, {}, pending, pendingScenes, refresh) &&
+				     !refresh.view && refresh.script.empty() && !refresh.actions.empty() &&
+				     refresh.actions.back().kind == AgesEntryAction::kCloseDetail;
+				if (ok) {
+					refresh.actions.pop_back();
+					ok = apply(refresh, closed, pending);
+				}
+			} else {
+				const uint originalNotes = _notebook.size();
+				AgesFlags originalFlags = Common::move(_flags);
+				AgesSceneFlags originalScenes = Common::move(_sceneFlags);
+				_flags = Common::move(pending);
+				_sceneFlags = Common::move(pendingScenes);
+				const Common::Point testPoint(kWidth / 2, kHeight / 2);
+				ok = child && showScriptDetail(data, section, script, *child, verifyOnly ? &testPoint : nullptr, depth + 1);
+				pending = Common::move(_flags);
+				pendingScenes = Common::move(_sceneFlags);
+				_flags = Common::move(originalFlags);
+				_sceneFlags = Common::move(originalScenes);
+				for (uint i = originalNotes; ok && i < _notebook.size(); ++i)
+					notes.push_back(Common::move(_notebook[i]));
+				_notebook.resize(originalNotes);
+			}
 			AgesCall next;
 			ok = ok && script.resumeCall(document, call, pending, pendingScenes, result, &next) &&
 			     !result.view && result.script.empty() && apply(result, closed, pending);
@@ -3329,7 +3342,37 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 	}
 	if (page.empty() && !closed)
 		return false;
-	if (verifyOnly && document.name.equalsIgnoreCase("casefile")) {
+	const bool laterCasefile = document.name.equalsIgnoreCase("casefile") &&
+		Common::find_if(script.blocks.begin(), script.blocks.end(), [](const AgesBlock &block) {
+			return block.name.equalsIgnoreCase("show_casefile");
+		}) != script.blocks.end();
+	if (verifyOnly && laterCasefile) {
+		uint tabs = 0;
+		uint exit = document.events.size();
+		for (uint i = 0; i < document.events.size(); ++i) {
+			if (document.events[i].kind != 9 || !enabled.getValOrDefault(i, true))
+				continue;
+			if (script.getHotspotCursor(document.events[i]) == 11) {
+				exit = i;
+				continue;
+			}
+			if (!execute(i) || closed)
+				return false;
+			++tabs;
+		}
+		if (tabs != 19 || enabled.getValOrDefault(20, true) ||
+		    exit == document.events.size() || !execute(exit) || !closed)
+			return false;
+		debug(1, "Black Dahlia: verified C31A's nineteen casefile tabs and the return to their index");
+	} else if (verifyOnly && document.name.hasPrefixIgnoreCase("c31z")) {
+		if (!closed) {
+			const auto exit = Common::find_if(document.events.begin(), document.events.end(), [&](const AgesEvent &event) {
+				return script.getHotspotCursor(event) == 11;
+			});
+			if (exit == document.events.end() || !execute(exit - document.events.begin()) || !closed)
+				return false;
+		}
+	} else if (verifyOnly && document.name.equalsIgnoreCase("casefile")) {
 		if (!execute(left) || closed || !flags.getValOrDefault(318) ||
 		    !execute(1) || closed || !flags.getValOrDefault(22) || !flags.getValOrDefault(23) ||
 		    !execute(right) || !closed)
@@ -7128,6 +7171,47 @@ bool BlackDahliaEngine::verifyC29Sullivan(Common::FSDirectory &data) {
 	return true;
 }
 
+bool BlackDahliaEngine::verifyC31Casefile(Common::FSDirectory &data) {
+	const auto section = readDiscSection(data, 5);
+	AgesPanorama panorama;
+	Common::Array<Audio::SoundHandle> samples;
+	const bool entered = !section.empty() &&
+	                     runScriptChain(data, "c31a", {}, "c29a", section, _flags, _sceneFlags, panorama, samples);
+	for (auto &sample : samples)
+		_mixer->stopHandle(sample);
+	AgesScript script;
+	Common::String note;
+	if (!entered || panorama.blockOffset != 0x2100 || !loadAgesScript(data, panorama.script, script) ||
+	    !readGameText(data, 332, note))
+		return false;
+	const auto *room = findView(script, &panorama, panorama.media);
+	if (!room)
+		return false;
+	const auto speaker = Common::find_if(room->events.begin(), room->events.end(), [](const AgesEvent &event) {
+		return event.offset == 0x2352;
+	});
+	if (speaker == room->events.end())
+		return false;
+	const uint index = speaker - room->events.begin();
+	ViewInteractionState state;
+	state.enabled[index] = true;
+	bool display = true;
+	if (!enterOfficeView(data, section, script, *room, state, display) || !supportsViewHotspot(script, *room, index) ||
+	    !runViewCalls(data, section, script, *room, index, state, {0x214c}, true) ||
+	    !_sceneFlags.getValOrDefault("pm331ia") || !_sceneFlags.getValOrDefault("pm331a1b") ||
+	    Common::find(_notebook.begin(), _notebook.end(), note) == _notebook.end())
+		return false;
+		Common::String hessNote, destination;
+	const Common::Point tower(209, 274);
+	if (!readGameText(data, 335, hessNote) || !runViewCalls(data, section, script, *room, index, state, {0x2242}) ||
+	    !_flags.getValOrDefault(127) || !_flags.getValOrDefault(55) ||
+	    Common::find(_notebook.begin(), _notebook.end(), hessNote) == _notebook.end() ||
+	    !showWorldMap(data, "c31a", destination, &tower) || !destination.equalsIgnoreCase("c40.aex"))
+		return false;
+	debug(1, "Black Dahlia: verified C31A's casefile, Hess interview, notebook entries and the tower map marker");
+	return true;
+}
+
 bool BlackDahliaEngine::verifyC22C(Common::FSDirectory &data) {
 	const auto section = readDiscSection(data, 4);
 	const Common::Path scriptPath("BDAHLIA/SCRIPT/C22C.AEX");
@@ -8289,7 +8373,8 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	const bool c26b = scriptName.equalsIgnoreCase("C26B.AEX");
 	const bool c22c = scriptName.equalsIgnoreCase("C22C.AEX");
 	const bool museum = scriptName.equalsIgnoreCase("C23C.AEX");
-	const bool thirdCity = scriptName.equalsIgnoreCase("C29A.AEX") || scriptName.equalsIgnoreCase("C30A.AEX");
+	const bool thirdCity = scriptName.equalsIgnoreCase("C29A.AEX") || scriptName.equalsIgnoreCase("C30A.AEX") ||
+	                       scriptName.equalsIgnoreCase("C31A.AEX");
 	const bool timedExterior = scriptName.equalsIgnoreCase("C26A.AEX") || scriptName.equalsIgnoreCase("C22B.AEX");
 	if (!singlePass && (ownOffice || firstLocation || depot || library || club || ernie || encounter || school ||
 	                   residence || office || apartment || c26b || c22c || museum || timedExterior || thirdCity)) {
@@ -8935,6 +9020,9 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 50) {
 		if (!verifyThirdCityMaps(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare le mappe di CD3.");
+	} else if (bootMode == 54) {
+		if (!verifyC31Casefile(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare il fascicolo di C31A.");
 	} else if (bootMode == 52) {
 		if (!verifyC29Sullivan(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il colloquio di C29A.");
