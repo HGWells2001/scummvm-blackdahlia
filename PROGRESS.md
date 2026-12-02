@@ -482,3 +482,9 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - C41B da N1 a N2 usa le risorse della seconda parte di CD3. Dopo CIN339B2 si può aprire il dettaglio dei candelabri, ruotare le cinque parti nei due versi, risolvere P36, vedere JP341A e prendere l'oggetto 131.
 - Build Windows Release x64, rilevamento e modi 59, 58, 7, 34 e 39 passati. Log in `%TEMP%/blackdahlia-tests-187c6389b0134b53b984e6b0f4eb50f1`.
 - Riprendere dai nodi N4 e N5 di C41B dopo DE3D4B. Il modo 59 predispone l'esito CIN339B2. Restano da verificare la visita e il ritorno con i prerequisiti raggiunti in partita.
+
+## Punto di ripresa a D04A
+
+- D03A interpreta il passaggio dalla Terra con il punto nascosto a d03thule. La sequenza dei pianeti conserva la condizione AGES, riproduce CIN3D3A e W3D4A e arriva a D04A/N2. Il giocatore può ancora abbandonare il sogno usando le fasce di uscita.
+- Build Windows Release x64, rilevamento, modi 60, 57, 7 e 8 passati. Log in `%TEMP%/blackdahlia-tests-cc2e5a64cda9452a81ee13a35da3e63a`.
+- Riprendere da D04A/N2 al blocco `0x0800`. L'evento a `0x082c` riproduce la camminata verso il nodo a `0x0898`. Verificare luce, audio, scelte di uscita e continuità con il sogno successivo. Il ramo di C41B dopo DE3D4B e tutte le attività ancora aperte in TODO.md restano da completare.

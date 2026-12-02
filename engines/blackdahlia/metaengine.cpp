@@ -254,6 +254,7 @@ private:
 	bool visitDreamMovie(Common::FSDirectory &data, const AgesPanorama &current, const AgesScript &script,
 	                     const AgesBlock &view, AgesPanorama &next, uint16 testEvent = 0);
 	bool verifyCassandraTrance(Common::FSDirectory &data, bool solve = false);
+	bool verifyPlanetPath(Common::FSDirectory &data);
 	bool verifyC41Museum(Common::FSDirectory &data);
 	bool showCandlePins(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
 	                    uint16 resultFlag, bool verifyOnly);
@@ -7744,9 +7745,11 @@ bool BlackDahliaEngine::visitDreamMovie(Common::FSDirectory &data, const AgesPan
 				_mixer->playStream(Audio::Mixer::kSFXSoundType, &effects, wave);
 			}
 		}
-		if (!result.script.empty()) {
+		if (!result.script.empty() || (result.view && result.view->kind == 2)) {
+			const auto target = result.script.empty() ? current.script.baseName() : result.script;
+			const auto entry = result.view ? result.view->name : result.entry;
 			Common::Array<Audio::SoundHandle> samples;
-			return runScriptChain(data, result.script, result.entry, "d03a", section, flags, scenes, next, samples);
+			return runScriptChain(data, target, entry, "d03a", section, flags, scenes, next, samples);
 		}
 		const auto path = resolveDiscFile(data, section, listDiscSections(data), result.view->media, false);
 		if (path.empty())
@@ -7822,6 +7825,36 @@ bool BlackDahliaEngine::visitDreamMovie(Common::FSDirectory &data, const AgesPan
 		_system->delayMillis(10);
 	}
 	return false;
+}
+
+bool BlackDahliaEngine::verifyPlanetPath(Common::FSDirectory &data) {
+	const auto section = readDiscSection(data, 5);
+	AgesPanorama current;
+	Common::Array<Audio::SoundHandle> samples;
+	AgesScript script;
+	if (section.empty() || !runScriptChain(data, "d03a", {}, "d02a", section, _flags, _sceneFlags, current, samples) ||
+	    current.blockOffset != 0x097f || !_flags.getValOrDefault(301) || !loadAgesScript(data, current.script, script))
+		return false;
+	struct PlanetLink {
+		uint16 event, destination;
+	};
+	const PlanetLink route[] = {{0x09fb, 0x1146}, {0x1229, 0x0d7d}, {0x0e60, 0x0ec0}, {0x0f3c, 0x13cc},
+	                            {0x14af, 0x1289}, {0x136c, 0x1003}, {0x10e6, 0x0c13}, {0x0c8f, 0x150f}};
+	for (const auto &link : route) {
+		const auto *planet = findView(script, &current, current.media);
+		AgesPanorama next;
+		if (!planet || !visitDreamMovie(data, current, script, *planet, next, link.event) ||
+		    next.blockOffset != link.destination || !_flags.getValOrDefault(301))
+			return false;
+		current = Common::move(next);
+	}
+	const auto *earth = findView(script, &current, current.media);
+	AgesPanorama next;
+	if (!earth || !visitDreamMovie(data, current, script, *earth, next, 0x1659) ||
+	    !next.script.baseName().equalsIgnoreCase("d04a.aex"))
+		return false;
+	debug(1, "Black Dahlia: verified the D03A planet route and the transfer to D04A");
+	return true;
 }
 
 bool BlackDahliaEngine::verifyCassandraTrance(Common::FSDirectory &data, bool solve) {
@@ -9989,6 +10022,9 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 53 || bootMode == 57) {
 		if (!verifyCassandraTrance(data, bootMode == 57))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il primo sogno di Cassandra.");
+	} else if (bootMode == 60) {
+		if (!verifyPlanetPath(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare il percorso planetario di D03A.");
 	} else if (bootMode == 55) {
 		if (!showDoorSymbols(data, readDiscSection(data, 5), _flags, 228, true) || !_flags.getValOrDefault(228))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il puzzle della porta.");

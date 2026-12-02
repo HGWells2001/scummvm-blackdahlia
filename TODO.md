@@ -40,6 +40,6 @@
 
 - [ ] Collaudare il percorso continuo dal primo colloquio con Cassandra attraverso i sogni. Il modo 49 verifica l'arrivo a C30A e il primo panorama. Il modo 51 predispone CIN3D2B e prova il libro di astrologia. Il modo 54 collauda il fascicolo di C31A e sblocca C40. Verificare le varianti del fascicolo dopo C32A, gli altri dialoghi e il ramo C41B. Il modo 56 verifica P35 e l'arrivo a C41A.
 
-- [ ] Completare il primo sogno oltre il passaggio a D03A. Il modo 57 verifica il percorso da Cassandra fino a D02S1, la porta P27, il trasferimento verso Saturno e il ritorno. Restano le altre camminate di D02A, i rami dei pianeti, le attese, le dissolvenze e il ripristino dai salvataggi durante i filmati fissi.
+- [ ] Proseguire dai panorami di D04A. Il modo 57 verifica il percorso da Cassandra fino a D02S1, la porta P27, il trasferimento verso Saturno e il ritorno. Il modo 60 verifica la sequenza dei pianeti, l'uscita segreta e l'ingresso in D04A. Restano le altre camminate di D02A, le attese, le dissolvenze e il ripristino dai salvataggi durante i filmati fissi.
 
 - [ ] Proseguire dal museo C41B. Il modo 58 copre la camminata circolare e gli undici dettagli di C41A. Il modo 59 verifica il percorso ai candelabri e l'oggetto 131 dopo CIN339B2. Restano il percorso che sblocca CIN339B2, il ritorno condizionato da DE3D4B e i vani N4 e N5. Verificare la resa delle rotazioni, dei suoni e delle aree di uscita di P36 sullo schermo originale.
