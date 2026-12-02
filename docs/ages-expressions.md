@@ -286,3 +286,7 @@ Il comando 27 a `0x40784a` chiama `0x422d40`. Le 16 sedi e i dieci indici grafic
 ### Torre C40 e pulsanti P35
 
 Il comando 35 a `0x4078cd` chiama `0x426078`. La tabella a `0x498318` dà le sei posizioni, le maschere P35_B0–5 evidenziano i pulsanti e `0x4982f8` contiene la sequenza confrontata a `0x4263ad`. La chiamata a `0x4263d5` imposta il flag. In C40 l'evento secondario a `0x0681` delega interamente all'evento principale tramite `0x2b`. Il flag 232 trasferisce a C41A o C41B secondo il capitolo. Il modo 56 prova il ramo C41A, il ritorno alla mappa dalla torre e l'azzeramento dopo un errore.
+
+### Museo C41A
+
+I panorami N1, N2 e N3 si trovano a `0x08f4`, `0x0ac3` e `0x0c7c` in C41A.AEX. Gli undici dettagli statici hanno due eventi e usano la coppia `0x22` e `0x2d` prima di mostrare la pagina con `0x1b` o chiuderla con `0x2f`. Lo stesso dettaglio può essere raggiunto da più aree o panorami. Il modo 58 collauda tutte le risorse distinte e tre trasferimenti.

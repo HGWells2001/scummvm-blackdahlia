@@ -41,3 +41,5 @@
 - [ ] Collaudare il percorso continuo dal primo colloquio con Cassandra attraverso i sogni. Il modo 49 verifica l'arrivo a C30A e il primo panorama. Il modo 51 predispone CIN3D2B e prova il libro di astrologia. Il modo 54 collauda il fascicolo di C31A e sblocca C40. Verificare le varianti del fascicolo dopo C32A, gli altri dialoghi e il ramo C41B. Il modo 56 verifica P35 e l'arrivo a C41A.
 
 - [ ] Integrare P27 con D02A e verificare il proseguimento a D03A. Il modo 55 collauda la configurazione originale, lo scambio e la condizione di soluzione. Il modo 20 verifica il salvataggio della disposizione.
+
+- [ ] Proseguire dal museo C41A. Il modo 58 copre la camminata circolare e gli undici dettagli. Verificare le diramazioni degli script dopo la visita e implementare il mobile nella variante C41B.

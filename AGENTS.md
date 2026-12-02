@@ -56,6 +56,8 @@
 
 - Il modo 51 collauda il libro di astrologia di C30A e il taccuino. Il modo 52 collauda l'arrivo a C29A dalla mappa, due argomenti con Sullivan e lo sblocco di C31A. Usa almeno 320 secondi per il modo 52.
 
+- Il modo 58 verifica le tre camminate di C41A e gli undici dettagli. Abbinalo ai modi 34 e 39 dopo modifiche alla gestione dei dettagli.
+
 - Il modo 8 verifica anche il trascinamento verticale, l'accesso alla prima e all'ultima riga della sorgente, le aree interattive ai due limiti e l'animazione del puntatore AGES.
 
 - Il modo 54 collauda l'arrivo a C31A, le 19 schede del fascicolo, i due colloqui, il medaglione e la destinazione C40 sulla mappa. Usa almeno 340 secondi. Dopo modifiche alla gestione dei dettagli esegui anche i modi 34 e 39.

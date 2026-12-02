@@ -247,6 +247,7 @@ private:
 	bool showTowerButtons(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
 	                      uint16 resultFlag, bool verifyOnly);
 	bool verifyTower(Common::FSDirectory &data);
+	bool verifyC41Museum(Common::FSDirectory &data);
 	bool showDoorSymbols(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
 	                     uint16 resultFlag, bool verifyOnly);
 	bool verifyC29Sullivan(Common::FSDirectory &data);
@@ -3047,9 +3048,16 @@ uint16 BlackDahliaEngine::chooseDialogue(Common::FSDirectory &data, const Common
 }
 
 static bool isSinglePageDocument(const AgesBlock &document) {
-	return document.kind == 2 && document.events.size() == 2 && document.events[0].kind == 6 && document.events[1].kind == 9 &&
-	       document.events[0].instructions.size() == 2 && document.events[0].instructions.front().opcode == 0x1b &&
-	       document.events[1].instructions.size() == 2 && document.events[1].instructions.front().opcode == 0x2f;
+	if (document.kind != 2 || document.events.size() != 2 ||
+	    document.events[0].kind != 6 || document.events[1].kind != 9)
+		return false;
+	const auto oneAction = [](const AgesEvent &event, byte opcode) {
+		const auto &instructions = event.instructions;
+		return (instructions.size() == 2 && instructions[0].opcode == opcode) ||
+		       (instructions.size() == 4 && instructions[0].opcode == 0x22 &&
+		        instructions[1].opcode == 0x2d && instructions[2].opcode == opcode);
+	};
+	return oneAction(document.events[0], 0x1b) && oneAction(document.events[1], 0x2f);
 }
 
 static Common::String inventorySignal(Common::FSDirectory &data, uint16 flag, const Common::String &viewName,
@@ -7565,6 +7573,58 @@ bool BlackDahliaEngine::verifyTower(Common::FSDirectory &data) {
 	return true;
 }
 
+bool BlackDahliaEngine::verifyC41Museum(Common::FSDirectory &data) {
+	const auto section = readDiscSection(data, 5);
+	AgesPanorama current;
+	Common::Array<Audio::SoundHandle> samples;
+	const bool entered = !section.empty() &&
+	                     runScriptChain(data, "c41a", {}, "c40", section, _flags, _sceneFlags, current, samples);
+	for (auto &sample : samples)
+		_mixer->stopHandle(sample);
+	AgesScript script;
+	if (!entered || current.blockOffset != 0x08f4 || !loadAgesScript(data, current.script, script))
+		return false;
+	const uint16 destinations[] = {0x0ac3, 0x0c7c, 0x08f4};
+	Common::Array<uint16> inspected;
+	for (const uint16 target : destinations) {
+		const auto *view = findView(script, &current, current.media);
+		ViewInteractionState state;
+		bool display = true;
+		Image::PCXDecoder frame;
+		if (!view || !enterOfficeView(data, section, script, *view, state, display) ||
+		    !loadSceneImage(data, current.media, frame, true))
+			return false;
+		for (uint index = 0; index < view->events.size(); ++index) {
+			AgesFlags flags = _flags;
+			AgesSceneFlags scenes = _sceneFlags;
+			AgesEntryResult result;
+			AgesCall call;
+			if (!script.executeViewEvent(*view, index, flags, scenes, result, &call) || !isPanoramaDocumentCall(script, call) ||
+			    Common::find(inspected.begin(), inspected.end(), call.target) != inspected.end())
+				continue;
+			state.enabled[index] = true;
+			if (!supportsViewHotspot(script, *view, index) ||
+			    !runViewCalls(data, section, script, *view, index, state, {}, true))
+				return false;
+			inspected.push_back(call.target);
+		}
+		Common::Array<Common::String> labels;
+		Common::Array<PanoramaHotspot> regions;
+		const auto links = linkedPanoramas(data, script, &current, current.script, current.media, labels, regions, &_flags, &_sceneFlags);
+		const auto link = Common::find_if(links.begin(), links.end(), [target](const PanoramaLink &candidate) {
+			return candidate.view.blockOffset == target;
+		});
+		AgesPanorama next;
+		if (link == links.end() || !walkScriptView(data, section, script, *view, *link, state, next, frame.getSurface()))
+			return false;
+		current = Common::move(next);
+	}
+	if (inspected.size() != 11)
+		return false;
+	debug(1, "Black Dahlia: verified C41A's three walks and %u scripted exhibit details", inspected.size());
+	return true;
+}
+
 bool BlackDahliaEngine::verifyC22C(Common::FSDirectory &data) {
 	const auto section = readDiscSection(data, 4);
 	const Common::Path scriptPath("BDAHLIA/SCRIPT/C22C.AEX");
@@ -8727,18 +8787,19 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	const bool c26b = scriptName.equalsIgnoreCase("C26B.AEX");
 	const bool c22c = scriptName.equalsIgnoreCase("C22C.AEX");
 	const bool museum = scriptName.equalsIgnoreCase("C23C.AEX");
+	const bool towerMuseum = scriptName.equalsIgnoreCase("C41A.AEX");
 	const bool thirdCity = scriptName.equalsIgnoreCase("C29A.AEX") || scriptName.equalsIgnoreCase("C30A.AEX") ||
 	                       scriptName.equalsIgnoreCase("C31A.AEX") || scriptName.equalsIgnoreCase("C40.AEX");
 	const bool timedExterior = scriptName.equalsIgnoreCase("C26A.AEX") || scriptName.equalsIgnoreCase("C22B.AEX");
 	if (!singlePass && (ownOffice || firstLocation || depot || library || club || ernie || encounter || school ||
-	                   residence || office || apartment || c26b || c22c || museum || timedExterior || thirdCity)) {
+	                   residence || office || apartment || c26b || c22c || museum || timedExterior || thirdCity || towerMuseum)) {
 		const auto *view = findView(sceneScript, panorama, media);
 		if (view && ((ownOffice && (view->name.equalsIgnoreCase("C02N1") || view->name.equalsIgnoreCase("N2"))) ||
 		             ((firstLocation || encounter || school || thirdCity) && view->name.equalsIgnoreCase("N1")) ||
 		             ((residence || apartment) && (view->name.equalsIgnoreCase("N1") || view->name.equalsIgnoreCase("N2"))) ||
 		             (apartment && view->name.equalsIgnoreCase("N3")) ||
 		             (c26b && view->name.equalsIgnoreCase("C26N1")) ||
-		             (museum && (view->name.equalsIgnoreCase("N1") || view->name.equalsIgnoreCase("N2") ||
+		             ((museum || towerMuseum) && (view->name.equalsIgnoreCase("N1") || view->name.equalsIgnoreCase("N2") ||
 		                         view->name.equalsIgnoreCase("N3"))) ||
 		             (c22c && (view->name.equalsIgnoreCase("N1") || view->name.equalsIgnoreCase("N2") ||
 		                       view->name.equalsIgnoreCase("C22N3"))) ||
@@ -9377,6 +9438,9 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 54) {
 		if (!verifyC31Casefile(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il fascicolo di C31A.");
+	} else if (bootMode == 58) {
+		if (!verifyC41Museum(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare il museo C41A.");
 	} else if (bootMode == 56) {
 		if (!verifyTower(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare la torre C40.");

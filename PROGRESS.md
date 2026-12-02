@@ -464,3 +464,9 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - C40 conserva la variante della mappa del capitolo in corso. Entrambi gli hotspot della porta aprono P35. Il puntatore segue le maschere dei sei pulsanti, un errore azzera la sequenza e la soluzione trasporta a C41A/N1.
 - Build Windows Release x64, rilevamento, modi 56, 50 e 7 passati. Le regressioni 13, 19 e 30 sono passate con la stessa modifica alla mappa. Log in `%TEMP%/blackdahlia-tests-0d64c5c6606b47aaa9581e80d3f2da56` e `%TEMP%/blackdahlia-tests-9cc18fcca1274230ac071a6ffc18bc1c`.
 - Riprendere dalle camminate di C41A verso N2 e N3, dai dettagli e dal mobile. Verificare anche la variante C41B partendo dalla mappa di CD3B.
+
+## Ripresa dopo la visita al museo C41A
+
+- I tre panorami di C41A sono interattivi. Si possono percorrere le tre camminate e aprire e chiudere gli undici dettagli originali degli oggetti esposti.
+- Build Windows Release x64, rilevamento e modi 58, 7, 34 e 39 passati. Log in `%TEMP%/blackdahlia-tests-104dcf1150bb405d831c9ecc6e3f2130`.
+- Riprendere dalla variante C41B. I panorami N4 e N5 contengono il ramo dei candelabri. Il comando 36 a `0x2005` avvia P36 e consegna il risultato al flag 233.
