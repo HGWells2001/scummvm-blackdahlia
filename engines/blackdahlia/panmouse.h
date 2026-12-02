@@ -24,12 +24,13 @@ public:
 	uint load(Common::FSDirectory &data);
 	void show(const Common::Point &position);
 	void resetPress(const Common::Point &position);
+	bool setHotspot(bool enabled);
 	int handleEvent(const Common::Event &event, bool &cursorDirty, bool &clicked);
 	int advance(uint32 elapsedMillis);
 
 private:
 	friend class ScriptMouse;
-	enum CursorKind { kNormal, kLeft, kRight, kDrag, kCursorCount };
+	enum CursorKind { kNormal, kLeft, kRight, kDrag, kHotspot, kCursorCount };
 	enum PressMode { kReleased, kEdgePressed, kDragged };
 
 	struct CursorImage {
@@ -54,6 +55,7 @@ private:
 	CursorKind _cursor = kCursorCount;
 	int _fraction = 0;
 	bool _visible = false;
+	bool _hotspot = false;
 };
 
 // A modal cursor layer restores the caller's cursor when the detail closes.

@@ -393,3 +393,9 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - Il libro di C12B apre il dettaglio della piuma dopo WP221ID. Lo script assegna 113 e riproduce VO212A. C22B usa la piuma e il dente (112) per passare a CD2C. La musica C22MUSIC.SMK viene letta dalla cartella originale condivisa BDAHLIA/SOUND.
 - Build Windows Release x64, rilevamento e modi 45 e 7 passati. La prova 45 predispone il dente e WP221ID, raccoglie la piuma e raggiunge C22C/N1 con il flag 4 attivo e il 43 azzerato. Log in `%TEMP%/blackdahlia-tests-ae70c78aed614ffd9fd5d33d7b4b3a3f`.
 - Riprendere da C22C/N1 e dal ramo C22B senza tutti gli indizi. Il trasferimento completo da una partita avviata senza flag predisposti resta da collaudare.
+
+## Correzione del puntatore nei dialoghi
+
+- La scelta degli argomenti usa una finestra disegnata dal motore con il puntatore originale. La riga sotto il mouse si evidenzia e si seleziona con un clic. Le descrizioni lunghe vanno a capo. Frecce, Invio, rotella ed Esc restano disponibili. Alla chiusura tornano schermata, palette e puntatore del panorama.
+- I punti interattivi disponibili cambiano il puntatore nel panorama usando la stessa proiezione del clic. La rotazione ai bordi e il trascinamento mantengono i propri puntatori.
+- Build Windows Release x64, rilevamento e modi 46, 26, 12, 8, 9, 10 e 20 passati. I modi 12, 26 e 46 selezionano gli argomenti attraverso la coda di eventi del mouse. Log in `%TEMP%/blackdahlia-tests-85d254d3474c4f62973d31602bc81479` e `%TEMP%/blackdahlia-tests-5b9d9b9f0b3c456aae43f6ec5d3c1370`. La disposizione originale dei menu resta da confrontare.

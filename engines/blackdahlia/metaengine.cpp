@@ -17,7 +17,6 @@
 #include "common/events.h"
 #include "common/file.h"
 #include "common/formats/iff_container.h"
-#include "common/formats/iff_container.h"
 #include "common/formats/ini-file.h"
 #include "common/fs.h"
 #include "common/hashmap.h"
@@ -32,6 +31,8 @@
 #include "engines/engine.h"
 #include "engines/util.h"
 #include "graphics/cursorman.h"
+#include "graphics/font.h"
+#include "graphics/fontman.h"
 #include "graphics/managed_surface.h"
 #include "graphics/paletteman.h"
 #include "graphics/surface.h"
@@ -209,6 +210,7 @@ private:
 	bool inspectInventoryDocument(Common::FSDirectory &data, uint16 item, bool verifyOnly = false);
 	bool verifyErnieSatchel(Common::FSDirectory &data);
 	bool verifyPhotoIdentification(Common::FSDirectory &data);
+	bool verifyMeryloComplaint(Common::FSDirectory &data);
 	bool verifyPhotoHandoff(Common::FSDirectory &data);
 	bool verifyEncounter(Common::FSDirectory &data);
 	bool verifyDresserLock(Common::FSDirectory &data, bool takeKey = false);
@@ -274,6 +276,7 @@ private:
 	bool walkScriptView(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
 	                const AgesBlock &view, const PanoramaLink &link, ViewInteractionState &state, AgesPanorama &next,
 	                    const Graphics::Surface *frame = nullptr);
+	uint16 chooseDialogue(Common::FSDirectory &data, const Common::Array<AgesMenuChoice> &choices, uint16 testChoice = 0);
 	bool runViewCalls(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
 	                  const AgesBlock &view, uint index, ViewInteractionState &state, const Common::Array<uint16> &testChoices = {},
 	                  bool testDetail = false, const Common::Path &scriptPath = {}, AgesPanorama *nextView = nullptr,
@@ -2695,16 +2698,174 @@ static bool readGameText(Common::FSDirectory &data, uint16 id, Common::String &t
 	return false;
 }
 
-static uint16 chooseDialogue(const Common::Array<AgesMenuChoice> &choices) {
+
+uint16 BlackDahliaEngine::chooseDialogue(Common::FSDirectory &data, const Common::Array<AgesMenuChoice> &choices,
+                                        uint16 testChoice) {
 	if (choices.empty())
 		return 0;
-	Common::U32StringArray labels;
-	for (const auto &choice : choices)
-		labels.push_back(Common::U32String(choice.label.c_str(), Common::kWindows1252));
-	GUI::ChooserDialog dialogue(Common::U32String("Dialogo"));
-	dialogue.setList(labels);
-	const int row = dialogue.runModal();
-	return row >= 0 && uint(row) < choices.size() ? choices[row].offset : 0;
+	const auto *font = FontMan.getFontByUsage(Graphics::FontManager::kBigGUIFont);
+	const int padding = 8;
+	const Common::Rect panel(26, 72, kWidth - 26, kHeight - 36);
+	const int textWidth = panel.width() - 6 * padding;
+	const int lineHeight = font->getFontHeight() + 2;
+	Common::Array<Common::Array<Common::U32String>> labels;
+	for (const auto &choice : choices) {
+		Common::Array<Common::U32String> lines;
+		font->wordWrapText(Common::U32String(choice.label.c_str(), Common::kWindows1252), textWidth, lines);
+		if (lines.empty())
+			lines.push_back(Common::U32String());
+		labels.push_back(Common::move(lines));
+	}
+	auto *screen = _system->lockScreen();
+	if (!screen)
+		return 0;
+	Graphics::ManagedSurface background;
+	background.copyFrom(*screen);
+	_system->unlockScreen();
+	if (background.format.bytesPerPixel != 1)
+		return 0;
+	Graphics::ManagedSurface frame;
+	byte palette[256 * 3];
+	_system->getPaletteManager()->grabPalette(palette, 0, 256);
+	const byte dialoguePalette[] = {23, 23, 21, 86, 66, 39, 196, 163, 103, 255, 246, 223};
+	const byte border = 254, paper = 252, highlight = 253, ink = 255;
+	int first = 0, selected = 0;
+	Common::Array<Common::Rect> rows;
+	const auto draw = [&]() {
+		frame.copyFrom(background);
+		frame.fillRect(panel, paper);
+		frame.frameRect(panel, border);
+		rows.clear();
+		int y = panel.top + padding;
+		for (uint i = first; i < labels.size(); ++i) {
+			const auto &lines = labels[i];
+			const int rowHeight = MIN<int>(panel.height() - 2 * padding, int(lines.size()) * lineHeight + 2 * padding);
+			if (y + rowHeight > panel.bottom - padding)
+				break;
+			const Common::Rect row(panel.left + padding, y, panel.right - padding, y + rowHeight);
+			rows.push_back(row);
+			if (int(i) == selected)
+				frame.fillRect(row, highlight);
+			int lineY = y + padding;
+			for (const auto &line : lines) {
+				if (lineY + lineHeight > row.bottom)
+					break;
+				font->drawString(frame.surfacePtr(), line, row.left + padding, lineY, textWidth, ink);
+				lineY += lineHeight;
+			}
+			y = row.bottom;
+		}
+		_system->copyRectToScreen(frame.getPixels(), frame.pitch, 0, 0, frame.w, frame.h);
+		_system->updateScreen();
+	};
+	const auto hit = [&](const Common::Point &pos) {
+		for (uint i = 0; i < rows.size(); ++i) {
+			if (rows[i].contains(pos))
+				return first + int(i);
+		}
+		return -1;
+	};
+	const auto moveSelection = [&](int direction) {
+		selected = CLIP(selected < 0 ? first : selected + direction, 0, int(choices.size()) - 1);
+		if (selected < first)
+			first = selected;
+		while (selected >= first + int(rows.size()) && first < selected) {
+			++first;
+			draw();
+		}
+	};
+	ScriptMouse mouse(data);
+	if (!mouse.showDefault())
+		return 0;
+	if (testChoice) {
+		const auto *choice = Common::find_if(choices.begin(), choices.end(), [testChoice](const AgesMenuChoice &item) {
+			return item.offset == testChoice;
+		});
+		if (choice == choices.end())
+			return 0;
+		selected = choice - choices.begin();
+		first = selected;
+	}
+	_system->getPaletteManager()->setPalette(dialoguePalette, 252, 4);
+	draw();
+
+	if (testChoice && !rows.empty()) {
+		Common::Event event;
+		event.mouse = Common::Point(rows.front().left + 2, rows.front().top + 2);
+		event.type = Common::EVENT_MOUSEMOVE;
+		_eventMan->pushEvent(event);
+		event.type = Common::EVENT_LBUTTONDOWN;
+		_eventMan->pushEvent(event);
+		event.type = Common::EVENT_LBUTTONUP;
+		_eventMan->pushEvent(event);
+	}
+	int pressed = -1;
+	uint16 result = 0;
+	bool done = false;
+	while (!done && !shouldQuit()) {
+		updateSceneMusic();
+		Common::Event event;
+		while (!done && _eventMan->pollEvent(event)) {
+			switch (event.type) {
+			case Common::EVENT_MOUSEMOVE: {
+				const int hover = hit(event.mouse);
+				if (hover >= 0)
+					mouse.select(9);
+				else
+					mouse.showDefault();
+				if (hover != selected) {
+					selected = hover;
+					draw();
+				}
+				break;
+			}
+			case Common::EVENT_LBUTTONDOWN:
+				pressed = hit(event.mouse);
+				break;
+			case Common::EVENT_LBUTTONUP:
+				if (pressed >= 0 && hit(event.mouse) == pressed) {
+					result = choices[pressed].offset;
+					done = true;
+				}
+				pressed = -1;
+				break;
+			case Common::EVENT_WHEELUP:
+			case Common::EVENT_WHEELDOWN:
+				moveSelection(event.type == Common::EVENT_WHEELUP ? -1 : 1);
+				draw();
+				break;
+			case Common::EVENT_FOCUS_LOST:
+				pressed = -1;
+				break;
+			case Common::EVENT_KEYDOWN:
+				if (event.kbd.keycode == Common::KEYCODE_ESCAPE) {
+					done = true;
+				} else if (event.kbd.keycode == Common::KEYCODE_RETURN || event.kbd.keycode == Common::KEYCODE_KP_ENTER) {
+					if (selected >= 0) {
+						result = choices[selected].offset;
+						done = true;
+					}
+				} else if (event.kbd.keycode == Common::KEYCODE_UP || event.kbd.keycode == Common::KEYCODE_DOWN) {
+					moveSelection(event.kbd.keycode == Common::KEYCODE_UP ? -1 : 1);
+					draw();
+				}
+				break;
+			default:
+				break;
+			}
+		}
+		if (testChoice && !done)
+			break;
+		if (!done) {
+			mouse.advance(_system->getMillis());
+			_system->updateScreen();
+			_system->delayMillis(10);
+		}
+	}
+	_system->getPaletteManager()->setPalette(palette, 0, 256);
+	_system->copyRectToScreen(background.getPixels(), background.pitch, 0, 0, background.w, background.h);
+	_system->updateScreen();
+	return result;
 }
 
 static bool isSinglePageDocument(const AgesBlock &document) {
@@ -2993,8 +3154,10 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 			Common::Array<AgesMenuChoice> choices;
 			ok = script.getMenuChoices(document, call.target, pending, pendingScenes, choices);
 			if (ok) {
-				const uint16 selected = verifyOnly ? (choices.empty() ? 0 : choices.front().offset) : chooseDialogue(choices);
-				if (selected)
+				const uint16 target = verifyOnly && !choices.empty() ? choices.front().offset : 0;
+				const uint16 selected = chooseDialogue(data, choices, target);
+				ok = !target || selected == target;
+				if (ok && selected)
 					ok = script.executeMenuChoice(document, call.target, selected, pending, pendingScenes, result) && apply(result, closed, pending);
 			}
 			ok = ok && script.resumeCall(document, call, pending, pendingScenes, result) && apply(result, closed, pending);
@@ -3486,9 +3649,13 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 				if (ok) {
 					uint16 selected = 0;
 					if (testChoices.empty()) {
-						selected = chooseDialogue(choices);
+						selected = chooseDialogue(data, choices);
 					} else if (testIndex < testChoices.size()) {
-						selected = testChoices[testIndex++];
+						const uint16 target = testChoices[testIndex++];
+						if (target) {
+							selected = chooseDialogue(data, choices, target);
+							ok = selected == target;
+						}
 					} else {
 						ok = false;
 					}
@@ -4882,6 +5049,28 @@ bool BlackDahliaEngine::verifyErnieSatchel(Common::FSDirectory &data) {
 		return false;
 	}
 	debug(1, "Black Dahlia: verified Ernie's dialogue, the original satchel handlers and the return to Louie");
+	return true;
+}
+
+bool BlackDahliaEngine::verifyMeryloComplaint(Common::FSDirectory &data) {
+	const Common::Path section("P1A");
+	const Common::Path scriptPath("BDAHLIA/SCRIPT/C03A.AEX");
+	AgesScript script;
+	if (!loadAgesScript(data, scriptPath, script))
+		return false;
+	const auto *room = script.getInitialView("start");
+	ViewInteractionState state;
+	bool display = true;
+	const uint merylo = 2;
+	const uint album = 4;
+	if (!room || !enterOfficeView(data, section, script, *room, state, display) ||
+	    !supportsViewHotspot(script, *room, merylo) || state.enabled.getValOrDefault(album, true))
+		return false;
+	state.enabled[merylo] = true;
+	if (!runViewCalls(data, section, script, *room, merylo, state, {0x19b6}) ||
+	    !_sceneFlags.getValOrDefault("pm103ia") || !state.enabled.getValOrDefault(album))
+		return false;
+	debug(1, "Black Dahlia: verified mouse selection of Merylo's Finster complaint topic and the album unlock");
 	return true;
 }
 
@@ -7374,7 +7563,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 				pan += mouse.handleEvent(event, cursorDirty, clicked);
 				if (clicked && clickedLink < 0 && frame) {
 					if (interactiveView) {
-						const int index = hotspotDestination(clickRegions, event.mouse, _projection, offset, false,
+						const int index = hotspotDestination(clickRegions, event.mouse, _projection, offset + pan, false,
 						                                     &interaction.enabled);
 						if (encounter && panorama && index >= 0) {
 							AgesFlags flags = _flags;
@@ -7461,7 +7650,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 							redrawRegions = true;
 						}
 					}
-					clickedLink = hotspotDestination(linkRegions, event.mouse, _projection, offset, showRegions);
+					clickedLink = hotspotDestination(linkRegions, event.mouse, _projection, offset + pan, showRegions);
 					openLinks |= clickedLink >= 0;
 				}
 			}
@@ -7566,6 +7755,14 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 				frame = decoded;
 				++frameCount;
 			}
+		}
+		if (!singlePass && frame) {
+			const auto position = _eventMan->getMousePos();
+			const int viewOffset = offset + pan;
+			const bool actionable = (interactiveView &&
+			                         hotspotDestination(clickRegions, position, _projection, viewOffset, false, &interaction.enabled) >= 0) ||
+			                        hotspotDestination(linkRegions, position, _projection, viewOffset, showRegions) >= 0;
+			cursorDirty |= mouse.setHotspot(actionable);
 		}
 		if (frame && (nextFrame || pan || redrawRegions)) {
 			offset = (offset + pan) % frame->w;
@@ -7840,6 +8037,9 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 44) {
 		if (!verifySeal(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il sigillo di C24B.");
+	} else if (bootMode == 46) {
+		if (!verifyMeryloComplaint(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare il dialogo di Merylo sulla querela.");
 	} else if (bootMode == 45) {
 		if (!verifyCD2C(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il passaggio a CD2C.");

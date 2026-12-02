@@ -43,3 +43,5 @@
 - Il modo 44 verifica il sigillo P22 e il trasferimento C24B → C22B. Usa almeno 160 secondi.
 
 - Il modo 45 verifica la piuma di C12B e il trasferimento C22B → CD2C → C22C. Usa almeno 320 secondi.
+
+- Il modo 46 verifica la selezione con il mouse della querela di Finster nel dialogo di Merylo e lo sblocco dell'album. Usa almeno 150 secondi. Dopo modifiche alla selezione dei dialoghi esegui anche i modi 12 e 26.

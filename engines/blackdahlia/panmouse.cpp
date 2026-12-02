@@ -167,7 +167,7 @@ bool ScriptMouse::select(uint id) {
 	// Native cursor slots 0 and 9 exchange the numbered bitmap names.
 	if (id == _customId && !_images[24].pixels.empty())
 		return showResource(24);
-	return id <= 22 && showResource(id == 0 ? 9 : id == 9 ? 0 : id);
+	return id <= 23 ? showResource(id == 0 ? 9 : id == 9 ? 0 : id) : showDefault();
 }
 
 bool ScriptMouse::showDefault() {
@@ -182,8 +182,10 @@ bool ScriptMouse::loadCustom(uint id, Common::SeekableReadStream &file) {
 }
 
 bool ScriptMouse::showResource(uint resource) {
-	if (_resource == resource)
+	if (_resource == resource) {
+		CursorMan.showMouse(true);
 		return true;
+	}
 	auto &image = _images[resource];
 	if (image.pixels.empty()) {
 		Common::File file;
@@ -256,6 +258,11 @@ uint PanoramaMouse::load(Common::FSDirectory &data) {
 			_images[i].makeFallback(static_cast<CursorKind>(i));
 	}
 	_images[kDrag].makeFallback(kDrag);
+	Common::File interactive;
+	if (interactive.open("BDAHLIA/INTERFAC/MOUSE/MOUSE0.BBM", data) && _images[kHotspot].load(interactive, 15))
+		_images[kHotspot].hotspot = Common::Point(0, 0);
+	else
+		_images[kHotspot].makeFallback(kNormal);
 	return count;
 }
 
@@ -284,14 +291,24 @@ void PanoramaMouse::resetPress(const Common::Point &position) {
 	_press = kReleased;
 	_clickCandidate = false;
 	_fraction = 0;
+	_hotspot = false;
 	refreshCursor();
+	if (_visible)
+		CursorMan.showMouse(true);
+}
+
+bool PanoramaMouse::setHotspot(bool enabled) {
+	const auto previous = _cursor;
+	_hotspot = enabled;
+	refreshCursor();
+	return previous != _cursor;
 }
 
 void PanoramaMouse::refreshCursor() {
 	if (!_visible)
 		return;
 	const int edge = edgeDirection();
-	const CursorKind kind = _press == kDragged ? kDrag : edge < 0 ? kLeft : edge > 0 ? kRight : kNormal;
+	const CursorKind kind = _press == kDragged ? kDrag : edge < 0 ? kLeft : edge > 0 ? kRight : _hotspot ? kHotspot : kNormal;
 	if (kind == _cursor)
 		return;
 	_cursor = kind;
