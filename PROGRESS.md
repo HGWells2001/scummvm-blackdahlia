@@ -414,3 +414,9 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - Riprendere dal cassetto del museo P21 in C23C/N2. Verificare anche la resa della torcia rispetto all'originale e il percorso continuo da CD2C.
 
 - Sullo stesso binario sono passati anche i modi 8, 9 e 10, inclusa l'apertura completa. Log in `%TEMP%/blackdahlia-tests-933912160e2d4b4a89c270d18f884532`.
+
+## Checkpoint dopo le mappe di CD3
+
+- Le mappe di CD3A e CD3B usano WMAP3A/B.PCX, l'animazione WMAP3.SMK e i flag dei luoghi originali. I flag 256 e 257 danno a C30A e C30B l'ingresso exit_dreams attraverso il comando mappa.
+- Build Windows Release x64, rilevamento e modi 50, 30, 7, 13 e 19 passati. Log in `%TEMP%/blackdahlia-tests-2665bbb01ba44a05aac1f171a71a2ddc` e `%TEMP%/blackdahlia-tests-a5df590f2f094435a198d8717755d40b`.
+- Collaudare i percorsi dei sogni e i trasferimenti naturali da C30A. Estendere la mappa alle tre varianti finali.

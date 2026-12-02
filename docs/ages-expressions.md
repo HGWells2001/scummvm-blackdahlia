@@ -250,3 +250,9 @@ C26A/C26N0 ha un ACTIVE a `0x058b`. Il record `0x30` a `0x05a4` ha argomento 50 
 C22C/N2 ha un evento ACTIVE di mezzo secondo con sovrapposizione BBM e oggetto 124. C22C/N3 consuma il disco tramite USEITEM, imposta 304 e apre il percorso degli occhiali. L'inventario conserva i flag di ingresso del nodo durante la selezione degli oggetti.
 
 Nel PE Windows della variante documentata, i comandi AGES 102, 103, 104 e 106 passano rispettivamente da `0x407ab8` a `0x40da78`, `0x407aeb` a `0x40dae4`, `0x407afb` a `0x40db10` e `0x407b57` a `0x40dc30`. C23C usa la tabella C23.LTB di 32 livelli e maschere FLITE da 92×92. Il livello 31 è l'ambiente. Il modo 48 verifica l'installazione delle sei maschere e il trasferimento. La cadenza corrente di 65 ms è provvisoria.
+
+### Mappe di CD3
+
+Le varianti 5 e 6 sono a `0x496ce8` e `0x496e5c`. Caricano WMAP3A/B.PCX da 600×452, poi WMAP3.SMK da 140×160. Il filmato è composto sulle coordinate (460, 0) relative all'immagine a 10 fotogrammi al secondo. A `0x41b543` il tipo 2 evita di caricare la LTB. La variante 5 abilita le foto con 49–55 e la 6 con 56–59. Il ramo di WMAP6 a `0x042f` azzera HELP prima del ritorno. Il motore riconosce l'istruzione del gestore della mappa. La finestra originale di aiuto contestuale resta da implementare.
+
+Il comando 100 a `0x41ae41` dà precedenza a 256, poi a 257. Imposta rispettivamente C30A o C30B con nome di ingresso exit_dreams. Il modo 50 verifica la selezione di quel nome e il gestore WMAP prima del trasferimento. La riproduzione dei sogni e il ritorno completo a C30 restano da collaudare.

@@ -690,6 +690,8 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 				pending.actions.push_back({AgesEntryAction::kSelectDisc, Common::move(location)});
 			} else if (name.equalsIgnoreCase("toolbar") && record[5] == 1) {
 				pending.actions.push_back({AgesEntryAction::kSetToolbar, {}, first});
+			} else if (name.equalsIgnoreCase("help") && record[5] == 1) {
+				pending.actions.push_back({AgesEntryAction::kSetHelp, {}, first});
 			} else if (name.equalsIgnoreCase("cursor") && record[5] == 1) {
 				pending.actions.push_back({AgesEntryAction::kSetCursor, {}, first});
 			} else if (name.equalsIgnoreCase("EXIT_SAVE") && record[5] == 1 && first <= 1) {

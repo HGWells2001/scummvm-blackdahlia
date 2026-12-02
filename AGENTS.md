@@ -49,3 +49,5 @@
 - Il modo 47 verifica le attese degli eventi ACTIVE di C26A e C22B, la voce e la disponibilità della mappa.
 
 - Il modo 48 verifica le camminate di C22C, la raccolta del disco, il suo uso dall'inventario, JP222C e l'ingresso nel museo con la torcia. Usa almeno 190 secondi.
+
+- Il modo 50 verifica le mappe di CD3, le destinazioni abilitate e il ritorno dai sogni via exit_dreams. Dopo modifiche alla mappa esegui anche i modi 13, 19 e 30.

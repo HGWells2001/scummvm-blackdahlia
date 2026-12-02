@@ -201,9 +201,10 @@ private:
 	                    AgesSceneFlags sceneFlags, AgesPanorama &panorama, Common::Array<Audio::SoundHandle> &samples,
 	                    const Common::Point *testTransferClick = nullptr);
 	bool showWorldMap(Common::FSDirectory &data, const Common::String &current, Common::String &selected,
-	                  const Common::Point *testClick = nullptr);
+	                  const Common::Point *testClick = nullptr, Common::String *entry = nullptr);
 	bool verifyWorldMap(Common::FSDirectory &data);
 	bool verifySecondCityMaps(Common::FSDirectory &data);
+	bool verifyThirdCityMaps(Common::FSDirectory &data);
 	bool verifyC06Walks(Common::FSDirectory &data);
 	bool verifyC06Dialogue(Common::FSDirectory &data);
 	bool verifyTaskList(Common::FSDirectory &data);
@@ -4377,7 +4378,7 @@ void BlackDahliaEngine::showNotebook() const {
 }
 
 bool BlackDahliaEngine::showWorldMap(Common::FSDirectory &data, const Common::String &current,
-                                    Common::String &selected, const Common::Point *testClick) {
+                                    Common::String &selected, const Common::Point *testClick, Common::String *entry) {
 	// The detected Windows edition stores map records at 0x496718, 372 bytes each.
 	struct Location { const char *name; int x, y; uint16 flag; };
 	static const Location firstMap[] = {
@@ -4404,20 +4405,71 @@ bool BlackDahliaEngine::showWorldMap(Common::FSDirectory &data, const Common::St
 	static const Location fourthPhotos[] = {
 		{"c15b1", 175, 253, 40}, {"c21b1", 148, 108, 42}, {"c22b1", 318, 49, 43}, {"c24b1", 416, 225, 44}
 	};
+	static const Location fifthMap[] = {
+		{"c29a", 0, 101, 49}, {"c30a", 221, 107, 50}, {"c31a", 299, 12, 51},
+		{"c32a", 20, 233, 52}, {"c33a", 108, 28, 53}, {"c34a", 394, 242, 54}, {"c40", 139, 226, 55}
+	};
+	static const Location fifthPhotos[] = {
+		{"c31a1", 299, 12, 51}, {"c33a1", 108, 28, 53}, {"c34a1", 394, 242, 54}, {"c40a1", 139, 226, 55}
+	};
+	static const Location sixthMap[] = {
+		{"c30b", 221, 107, 56}, {"c32b", 20, 233, 57}, {"c34b", 394, 242, 58}, {"c40", 139, 226, 59}
+	};
 	struct MapLayout {
 		const char *image;
+		const char *animation;
+		const char *lightTable;
+		Common::Point animationOrigin;
 		const Location *locations;
 		uint locationCount;
 		const Location *photos;
 		uint photoCount;
 	};
 	static const MapLayout layouts[] = {
-		{"WMAP1A.PCX", firstMap, ARRAYSIZE(firstMap), firstPhotos, ARRAYSIZE(firstPhotos)},
-		{"WMAP1B.PCX", secondMap, ARRAYSIZE(secondMap), secondPhotos, ARRAYSIZE(secondPhotos)},
-		{"WMAP2A.PCX", thirdMap, ARRAYSIZE(thirdMap), thirdPhotos, ARRAYSIZE(thirdPhotos)},
-		{"WMAP2B.PCX", fourthMap, ARRAYSIZE(fourthMap), fourthPhotos, ARRAYSIZE(fourthPhotos)}
+		{"WMAP1A.PCX", "WMAP1.SMK", "WMAP1.LTB", {0, 0}, firstMap, ARRAYSIZE(firstMap), firstPhotos, ARRAYSIZE(firstPhotos)},
+		{"WMAP1B.PCX", "WMAP1.SMK", "WMAP1.LTB", {0, 0}, secondMap, ARRAYSIZE(secondMap), secondPhotos, ARRAYSIZE(secondPhotos)},
+		{"WMAP2A.PCX", "WMAP2.SMK", "WMAP2.LTB", {0, 0}, thirdMap, ARRAYSIZE(thirdMap), thirdPhotos, ARRAYSIZE(thirdPhotos)},
+		{"WMAP2B.PCX", "WMAP2.SMK", "WMAP2.LTB", {0, 0}, fourthMap, ARRAYSIZE(fourthMap), fourthPhotos, ARRAYSIZE(fourthPhotos)},
+		{"WMAP3A.PCX", "WMAP3.SMK", nullptr, {460, 0}, fifthMap, ARRAYSIZE(fifthMap), fifthPhotos, ARRAYSIZE(fifthPhotos)},
+		{"WMAP3B.PCX", "WMAP3.SMK", nullptr, {460, 0}, sixthMap, ARRAYSIZE(sixthMap), nullptr, 0}
 	};
 	const int geography = readScriptGeography(data, current);
+	const auto finishTransfer = [&]() {
+		if (selected.empty())
+			return true;
+
+		// Command 100 runs the current disc's WMAP script before the destination starts.
+		const Common::Path path(Common::String::format("BDAHLIA/SCRIPT/WMAP%d.AEX", geography / 100));
+		AgesScript script;
+		AgesFlags flags = _flags;
+		AgesSceneFlags scenes = _sceneFlags;
+		AgesEntryResult result;
+		if (!loadAgesScript(data, path, script) || !script.executeEntry({}, current, flags, scenes, result) ||
+		    result.view || !result.script.empty() || result.actions.empty() ||
+		    result.actions.back().kind != AgesEntryAction::kReturnToCaller) {
+			warning("Black Dahlia: unsupported world map transfer script '%s'", path.toString().c_str());
+			return false;
+		}
+		for (uint i = 0; i + 1 < result.actions.size(); ++i) {
+			// WMAP6 dismisses the original contextual help before leaving.
+			if (result.actions[i].kind != AgesEntryAction::kSetHelp || result.actions[i].first != 0)
+				return false;
+		}
+		_flags = Common::move(flags);
+		_sceneFlags = Common::move(scenes);
+		return true;
+	};
+
+	selected.clear();
+	if (entry)
+		entry->clear();
+	if (_flags.getValOrDefault(256) || _flags.getValOrDefault(257)) {
+		selected = _flags.getValOrDefault(256) ? "c30a.aex" : "c30b.aex";
+		if (entry)
+			*entry = "exit_dreams";
+		return finishTransfer();
+	}
+
 	const int mapNumber = geography % 100;
 	if (mapNumber < 1 || mapNumber > int(ARRAYSIZE(layouts)))
 		return false;
@@ -4426,25 +4478,25 @@ bool BlackDahliaEngine::showWorldMap(Common::FSDirectory &data, const Common::St
 	const auto *photos = layout.photos;
 	const uint locationCount = layout.locationCount;
 	const uint photoCount = layout.photoCount;
-	const char *lightingBase = mapNumber <= 2 ? "WMAP1" : "WMAP2";
 	const Common::Path folder("BDAHLIA/INTERFAC/WMAP");
 	Image::PCXDecoder image;
-	if (_flags.getValOrDefault(256) || _flags.getValOrDefault(257) ||
-	    !loadSceneImage(data, folder.appendComponent(layout.image), image) ||
-	    image.getSurface()->w != 600 || image.getSurface()->h != 450)
+	if (!loadSceneImage(data, folder.appendComponent(layout.image), image) ||
+	    image.getSurface()->w != 600 || image.getSurface()->h > kHeight - 15)
 		return false;
 	Graphics::ManagedSurface background;
 	background.copyFrom(*image.getSurface());
-	Common::File lightingTable;
 	Common::Array<byte> lightMap;
-	lightMap.resize(32 * 256);
 	Video::SmackerDecoder lighting;
-	const Common::String lightingName(lightingBase);
-	if (!lightingTable.open(folder.appendComponent(lightingName + ".LTB"), data) || lightingTable.size() != lightMap.size() ||
-	    lightingTable.read(lightMap.data(), lightMap.size()) != lightMap.size() ||
-	    !openSmacker(data, folder.appendComponent(lightingName + ".SMK"), lighting) ||
-	    lighting.getWidth() != 300 || lighting.getHeight() != 224)
+	if (!openSmacker(data, folder.appendComponent(layout.animation), lighting))
 		return false;
+	if (layout.lightTable) {
+		Common::File file;
+		lightMap.resize(32 * 256);
+		if (!file.open(folder.appendComponent(layout.lightTable), data) ||
+		    file.size() != lightMap.size() || file.read(lightMap.data(), lightMap.size()) != lightMap.size() ||
+		    lighting.getWidth() != 300 || lighting.getHeight() != 224)
+			return false;
+	}
 	const Graphics::Surface *illumination = nullptr;
 	Common::Array<Graphics::ManagedSurface> highlights;
 	highlights.resize(locationCount);
@@ -4477,7 +4529,7 @@ bool BlackDahliaEngine::showWorldMap(Common::FSDirectory &data, const Common::St
 			return false;
 		compose(background, *photo.getSurface(), photos[i].x, photos[i].y);
 	}
-	const Common::Point origin((kWidth - background.w) / 2, (kHeight - background.h) / 2);
+	const Common::Point origin(20, 15);
 	const auto hit = [&](const Common::Point &position) {
 		for (int i = int(locationCount) - 1; i >= 0; --i) {
 			const Common::Rect bounds(locations[i].x, locations[i].y,
@@ -4501,7 +4553,9 @@ bool BlackDahliaEngine::showWorldMap(Common::FSDirectory &data, const Common::St
 			mouse.select(9);
 		} else
 			mouse.showDefault();
-		if (illumination) {
+		if (illumination && lightMap.empty())
+			compose(frame, *illumination, layout.animationOrigin.x, layout.animationOrigin.y);
+		else if (illumination) {
 			for (int y = 0; y < frame.h; ++y) {
 				auto *pixels = static_cast<byte *>(frame.getBasePtr(0, y));
 				for (int x = 0; x < frame.w; ++x) {
@@ -4530,28 +4584,6 @@ bool BlackDahliaEngine::showWorldMap(Common::FSDirectory &data, const Common::St
 			selected = Common::String(locations[index].name) + ".aex";
 		return true;
 	};
-	const auto finishTransfer = [&]() {
-		if (selected.empty())
-			return true;
-
-		// Command 100 runs the current disc's WMAP script after choosing a
-		// different location, before the destination script starts.
-		const Common::Path path(Common::String::format("BDAHLIA/SCRIPT/WMAP%d.AEX", geography / 100));
-		AgesScript script;
-		AgesFlags flags = _flags;
-		AgesSceneFlags scenes = _sceneFlags;
-		AgesEntryResult result;
-		if (!loadAgesScript(data, path, script) || !script.executeEntry({}, current, flags, scenes, result) ||
-		    result.view || !result.script.empty() || result.actions.size() != 1 ||
-		    result.actions[0].kind != AgesEntryAction::kReturnToCaller) {
-			warning("Black Dahlia: unsupported world map transfer script '%s'", path.toString().c_str());
-			return false;
-		}
-		_flags = Common::move(flags);
-		_sceneFlags = Common::move(scenes);
-		return true;
-	};
-	selected.clear();
 	if (testClick) {
 		uint frames = 0;
 		bool changed = false;
@@ -4569,18 +4601,20 @@ bool BlackDahliaEngine::showWorldMap(Common::FSDirectory &data, const Common::St
 		}
 		if (frames < 30 || !changed)
 			return false;
-		debug(1, "Black Dahlia: verified %u world map lighting frames through the original LTB", frames);
+		debug(1, "Black Dahlia: verified %u world map animation frames from %s", frames, layout.animation);
 		choose(*testClick);
 		return finishTransfer();
 	}
-	lighting.start();
+	// The CD3 maps play their small overlay at the rate in the map record.
+	const Common::Rational rate = layout.lightTable ? Common::Rational(1) : Common::Rational(10) / lighting.getFrameRate();
+	lighting.setRate(rate);
 	while (!shouldQuit()) {
 		updateSceneMusic();
 		if (lighting.endOfVideo()) {
 			lighting.stop();
 			if (!lighting.rewind())
 				return false;
-			lighting.start();
+			lighting.setRate(rate);
 		}
 		bool lightDirty = false;
 		if (lighting.needsUpdate()) {
@@ -4792,6 +4826,36 @@ bool BlackDahliaEngine::verifySecondCityMaps(Common::FSDirectory &data) {
 	if (!showWorldMap(data, "c12b", selected, &thirdDestination) || !selected.equalsIgnoreCase("c26b.aex"))
 		return false;
 	debug(1, "Black Dahlia: verified both WMAP2 layouts and their independent AGES flags");
+	return true;
+}
+
+bool BlackDahliaEngine::verifyThirdCityMaps(Common::FSDirectory &data) {
+	const Common::Point police(74, 160);
+	const Common::Point museum(80, 277);
+	const Common::Point dream(211, 278);
+	Common::String selected, entry;
+	_flags[50] = true;
+	if (!showWorldMap(data, "c30a", selected, &police) || !selected.empty())
+		return false;
+	_flags[49] = _flags[51] = _flags[52] = _flags[55] = true;
+	if (!showWorldMap(data, "c30a", selected, &police) || !selected.equalsIgnoreCase("c29a.aex") ||
+	    !showWorldMap(data, "c30a", selected, &dream) || !selected.equalsIgnoreCase("c40.aex"))
+		return false;
+	if (!showWorldMap(data, "c30b", selected, &museum) || !selected.empty())
+		return false;
+	_flags[57] = true;
+	if (!showWorldMap(data, "c30b", selected, &museum) || !selected.equalsIgnoreCase("c32b.aex"))
+		return false;
+	_flags[256] = true;
+	if (!showWorldMap(data, "d02a", selected, &museum, &entry) || !selected.equalsIgnoreCase("c30a.aex") ||
+	    !entry.equalsIgnoreCase("exit_dreams"))
+		return false;
+	_flags[256] = false;
+	_flags[257] = true;
+	if (!showWorldMap(data, "d04b", selected, &museum, &entry) || !selected.equalsIgnoreCase("c30b.aex") ||
+	    !entry.equalsIgnoreCase("exit_dreams"))
+		return false;
+	debug(1, "Black Dahlia: verified both CD3 maps and the two scripted dream destinations");
 	return true;
 }
 
@@ -7894,9 +7958,10 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 							current = current.substr(0, current.size() - 4);
 							if (!stillImage)
 								decoder.pauseVideo(true);
-							if (showWorldMap(data, current, selected) && !selected.empty()) {
+							Common::String mapEntry;
+							if (showWorldMap(data, current, selected, nullptr, &mapEntry) && !selected.empty()) {
 								Common::Array<Audio::SoundHandle> samples;
-								if (runScriptChain(data, selected, {}, current, section, _flags, _sceneFlags, next, samples)) {
+								if (runScriptChain(data, selected, mapEntry, current, section, _flags, _sceneFlags, next, samples)) {
 									_mixer->stopHandle(interaction.sound);
 									return true;
 								}
@@ -8359,6 +8424,9 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 46) {
 		if (!verifyMeryloComplaint(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il dialogo di Merylo sulla querela.");
+	} else if (bootMode == 50) {
+		if (!verifyThirdCityMaps(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare le mappe di CD3.");
 	} else if (bootMode == 48) {
 		if (!verifyC22C(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il percorso di C22C.");
