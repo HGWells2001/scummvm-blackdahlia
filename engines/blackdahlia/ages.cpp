@@ -525,16 +525,24 @@ bool AgesScript::executeMenuChoice(const AgesBlock &block, uint index, uint16 ch
 
 bool AgesScript::executeEntry(const Common::String &entry, const Common::String &previousScript,
                              AgesFlags &flags, AgesSceneFlags &sceneFlags, AgesEntryResult &result) const {
+	const AgesBlock *target = nullptr;
 	for (const auto &block : blocks) {
-		if (block.kind != kNamedBlock || !block.name.equalsIgnoreCase(entry.empty() ? "start" : entry))
+		if (block.kind != kNamedBlock)
 			continue;
-		const auto *init = findInit(block);
-		const bool hasHotspots = Common::find_if(block.events.begin(), block.events.end(), [](const AgesEvent &event) {
-			return event.kind == 8 || event.kind == 9;
-		}) != block.events.end();
-		return init && executeEvent(block, *init, previousScript, hasHotspots, flags, sceneFlags, result);
+		if (entry.empty() && !target)
+			target = &block;
+		if (block.name.equalsIgnoreCase(entry.empty() ? "start" : entry)) {
+			target = &block;
+			break;
+		}
 	}
-	return false;
+	const auto *init = target ? findInit(*target) : nullptr;
+	if (!init)
+		return false;
+	const bool hasHotspots = Common::find_if(target->events.begin(), target->events.end(), [](const AgesEvent &event) {
+		return event.kind == 8 || event.kind == 9;
+	}) != target->events.end();
+	return executeEvent(*target, *init, previousScript, hasHotspots, flags, sceneFlags, result);
 }
 
 const AgesEvent *AgesScript::findInit(const AgesBlock &block) const {
@@ -571,6 +579,15 @@ bool AgesScript::executeViewEvent(const AgesBlock &view, uint index, AgesFlags &
 		if (delegate.end - delegate.offset != 6 || record[5])
 			return false;
 		index = READ_LE_UINT16(record + 3);
+	}
+	return false;
+}
+
+bool AgesScript::executeViewKey(const AgesBlock &view, uint16 key, AgesFlags &flags,
+                                AgesSceneFlags &sceneFlags, AgesEntryResult &result) const {
+	for (const auto &event : view.events) {
+		if (event.kind == 0x0a && READ_LE_UINT16(_bytes.data() + event.offset + 3) == key)
+			return executeEvent(view, event, {}, true, flags, sceneFlags, result);
 	}
 	return false;
 }
@@ -854,9 +871,9 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 		case 0x28: {
 			Common::String media;
 			if (size != 15 || !readLiteral(READ_LE_UINT16(record + 3), media) || media.empty() ||
-			    READ_LE_UINT16(record + 5) > 100 || READ_LE_UINT32(record + 7) || READ_LE_UINT32(record + 11))
+			    READ_LE_UINT16(record + 5) > 100 || READ_LE_UINT32(record + 7))
 				return false;
-			pending.actions.push_back({AgesEntryAction::kSetLoopVolume, media + ".wav", READ_LE_UINT16(record + 5)});
+			pending.actions.push_back({AgesEntryAction::kSetLoopVolume, media + ".wav", READ_LE_UINT16(record + 5), READ_LE_UINT16(record + 13)});
 			break;
 		}
 		case 0x26:
@@ -928,15 +945,18 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 				pending.actions.push_back({AgesEntryAction::kDialTelephone, {}, command});
 			else if (command == 9 && (argument == 2 || argument == 3))
 				pending.actions.push_back({AgesEntryAction::kAimTimedMovie, {}, argument});
-			else if ((command == 11 || command == 15 || command == 21 || command == 22 || command == 35) && argument > 0 && argument <= 0x7fff) {
+			else if ((command == 11 || command == 15 || command == 21 || command == 22 || command == 27 || command == 35) && argument > 0 && argument <= 0x7fff) {
 				const auto kind = command == 35 ? AgesEntryAction::kTowerButtons :
+				                  command == 27 ? AgesEntryAction::kDoorSymbols :
 				                  command == 21 ? AgesEntryAction::kMuseumDrawers :
 				                  command == 22 ? AgesEntryAction::kSealLock :
 				                  command == 11 ? AgesEntryAction::kSafeDial : AgesEntryAction::kTurnKey;
 				pending.actions.push_back({kind, {}, argument});
 				if (call)
 					suspend = {AgesCall::kCommand, pc->offset, init.offset, command, choiceEnd};
-			} else if (command == 110 && argument > 0)
+			} else if (command == 111 && (argument == 1 || argument == 2))
+				pending.actions.push_back({AgesEntryAction::kSetSoundProfile, {}, argument});
+			else if (command == 110 && argument > 0)
 				pending.actions.push_back({AgesEntryAction::kUnloadCursor, {}, argument});
 			else if (command == 108 && !argument)
 				pending.actions.push_back({AgesEntryAction::kEmergencySave, {}});

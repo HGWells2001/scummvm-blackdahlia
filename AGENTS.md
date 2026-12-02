@@ -58,6 +58,8 @@
 
 - Il modo 58 verifica le tre camminate di C41A e gli undici dettagli. Abbinalo ai modi 34 e 39 dopo modifiche alla gestione dei dettagli.
 
+- Il modo 57 parte dal colloquio di Cassandra, verifica P27 dentro D02A, segue il primo collegamento di D03A e usa l'uscita per tornare a C30A. Usa un timeout di almeno 310 secondi e abbinalo al modo 55 dopo modifiche a P27.
+
 - Il modo 8 verifica anche il trascinamento verticale, l'accesso alla prima e all'ultima riga della sorgente, le aree interattive ai due limiti e l'animazione del puntatore AGES.
 
 - Il modo 54 collauda l'arrivo a C31A, le 19 schede del fascicolo, i due colloqui, il medaglione e la destinazione C40 sulla mappa. Usa almeno 340 secondi. Dopo modifiche alla gestione dei dettagli esegui anche i modi 34 e 39.

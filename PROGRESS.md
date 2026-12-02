@@ -470,3 +470,9 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - I tre panorami di C41A sono interattivi. Si possono percorrere le tre camminate e aprire e chiudere gli undici dettagli originali degli oggetti esposti.
 - Build Windows Release x64, rilevamento e modi 58, 7, 34 e 39 passati. Log in `%TEMP%/blackdahlia-tests-104dcf1150bb405d831c9ecc6e3f2130`.
 - Riprendere dalla variante C41B. I panorami N4 e N5 contengono il ramo dei candelabri. Il comando 36 a `0x2005` avvia P36 e consegna il risultato al flag 233.
+
+## Ripresa dopo la porta del primo sogno
+
+- Il colloquio con Cassandra conduce a D02S1 e permette di giocare P27. La soluzione riproduce CIN3D2B e apre D03A. I filmati interattivi D03A usano le aree AGES e permettono di rientrare da Cassandra.
+- Build Windows Release x64, rilevamento, modi 57, 56, 58, 55, 7 e 20 e avvio da salvataggio passati. Log in `%TEMP%/blackdahlia-tests-fefb5b3f419a4dd0b03527af28939c29`.
+- Riprendere dai rami degli altri pianeti in D03A e dalle camminate laterali di D02A. La transizione tra filmati fissi, le dissolvenze e il ritorno da un salvataggio in D03A richiedono un collaudo dedicato.

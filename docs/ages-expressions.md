@@ -290,3 +290,9 @@ Il comando 35 a `0x4078cd` chiama `0x426078`. La tabella a `0x498318` dà le sei
 ### Museo C41A
 
 I panorami N1, N2 e N3 si trovano a `0x08f4`, `0x0ac3` e `0x0c7c` in C41A.AEX. Gli undici dettagli statici hanno due eventi e usano la coppia `0x22` e `0x2d` prima di mostrare la pagina con `0x1b` o chiuderla con `0x2f`. Lo stesso dettaglio può essere raggiunto da più aree o panorami. Il modo 58 collauda tutte le risorse distinte e tre trasferimenti.
+
+### D02A e D03A
+
+L'ingresso senza nome di D02A usa il primo blocco nominato, d02. L'evento della porta è a `0x09d6` e sospende l'interpretazione al comando 27 a `0x09fe`. L'esito del puzzle abilita CIN3D2B e l'ingresso D03MNSAT. L'evento di tastiera di tipo `0x0a` usa il codice 27 per Esc. Il comando 111 a `0x407c6a` chiama `0x413f69`. I profili audio a `0x496570` alimentano l'interpolazione dell'intensità del ciclo sdoor_m2 secondo l'orientamento della camera.
+
+I filmati interattivi D03A sono blocchi di tipo 1. I fotogrammi originali 600×452 sono centrati a (20, 14), mentre le regioni del mouse restano riferite a (20, 90), con coordinate y negative per alcune aree in alto. Il modo 57 prova il collegamento a Saturno da `0x09fb` e la regione di uscita a `0x116e`. Il percorso di uscita a `0x2b59` azzera il flag 256 prima di rientrare da Cassandra.
