@@ -64,6 +64,8 @@ struct AgesPanorama {
 	uint16 brightness = 100;
 	bool initDisplay = true;
 	int verticalOffset = -1;
+	uint16 entryColumn = 0;
+	uint16 entryHeading = 0;
 };
 
 struct EncounterAudio {
@@ -117,6 +119,7 @@ struct ViewInteractionState {
 	uint16 loopColumn = 0;
 	uint16 soundProfile = 0;
 	bool watchWinch = false;
+	bool storyEnded = false;
 	uint32 winchHoverStart = 0;
 	Audio::SoundHandle sound;
 };
@@ -273,7 +276,7 @@ private:
 	bool showVaultLock(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
 	                   uint16 resultFlag, bool verifyOnly);
 	bool verifyVault(Common::FSDirectory &data);
-	bool verifyWinchChase(Common::FSDirectory &data);
+	bool verifyWinchChase(Common::FSDirectory &data, int outcome);
 	bool showTreasureKeys(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
 	                      uint16 resultFlag, bool verifyOnly);
 	bool verifyTreasureKeys(Common::FSDirectory &data, int doorCount);
@@ -305,6 +308,8 @@ private:
 	bool consumeLoadedGame(Common::FSDirectory &data, AgesPanorama &panorama);
 	bool playStory(Common::FSDirectory &data, const AgesPanorama &panorama, int bootMode);
 	void resetStory();
+	bool loadCompass(Common::FSDirectory &data);
+	void drawCompass(int offset, int width);
 	bool applyLightingAction(Common::FSDirectory &data, const Common::Path &section, const AgesEntryAction &action);
 	void startMusicFade(uint16 delay, uint16 duration);
 	void updateSceneMusic();
@@ -380,6 +385,13 @@ private:
 	Common::Array<byte> _panoramaPixels;
 	Common::Array<byte> _lightingTable;
 	Common::Array<Graphics::ManagedSurface> _flashlightFrames;
+	uint _lightFrameMillis = 65;
+	Graphics::ManagedSurface _compass;
+	Graphics::Palette _compassPalette;
+	Graphics::Palette _compassScenePalette;
+	byte _compassRemap[256] = {};
+	int _compassColumn = 0;
+	int _compassHeading = 0;
 };
 
 bool BlackDahliaEngine::interrupted() {
@@ -447,7 +459,7 @@ void BlackDahliaEngine::presentPanorama(const Graphics::Surface &frame, int offs
 			row[x] = *static_cast<const byte *>(frame.getBasePtr(columns[x], _projection.sourceY(x, y)));
 	}
 	if (!_lightingTable.empty() && !_flashlightFrames.empty()) {
-		const auto &mask = _flashlightFrames[(_system->getMillis() / 65) % _flashlightFrames.size()];
+		const auto &mask = _flashlightFrames[(_system->getMillis() / _lightFrameMillis) % _flashlightFrames.size()];
 		const auto pointer = _eventMan->getMousePos();
 		const Common::Point origin(pointer.x - mask.w / 2, pointer.y - mask.h / 2);
 		const Common::Rect beam(origin.x, origin.y, origin.x + mask.w, origin.y + mask.h);
@@ -460,6 +472,8 @@ void BlackDahliaEngine::presentPanorama(const Graphics::Surface &frame, int offs
 			}
 		}
 	}
+	if (!_compass.empty())
+		drawCompass(offset, frame.w);
 	if (regions && !regions->empty()) {
 		byte palette[256 * 3];
 		_system->getPaletteManager()->grabPalette(palette, 0, 256);
@@ -1185,7 +1199,7 @@ static const AgesBlock *findView(const AgesScript &script, const AgesPanorama *p
 }
 
 static constexpr uint32 kSaveMagic = MKTAG('B', 'D', 'S', 'V');
-static constexpr uint16 kSaveVersion = 4;
+static constexpr uint16 kSaveVersion = 5;
 
 static bool writeSaveString(Common::WriteStream &stream, const Common::String &value) {
 	if (value.size() > 0xffff)
@@ -1219,6 +1233,8 @@ Common::Error BlackDahliaEngine::saveGameStream(Common::WriteStream *stream, boo
 	stream->writeUint16LE(_savePanorama.blockOffset);
 	stream->writeSint32LE(_savePanorama.horizontalOffset);
 	stream->writeSint32LE(_savePanorama.verticalOffset);
+	stream->writeUint16LE(_savePanorama.entryColumn);
+	stream->writeUint16LE(_savePanorama.entryHeading);
 	stream->writeUint16LE(_savePanorama.brightness);
 	stream->writeByte(_savePanorama.initDisplay);
 	stream->writeUint16LE(_flags.size());
@@ -1268,6 +1284,10 @@ Common::Error BlackDahliaEngine::loadGameStream(Common::SeekableReadStream *stre
 	saved->panorama.horizontalOffset = stream->readSint32LE();
 	if (version >= 3)
 		saved->panorama.verticalOffset = stream->readSint32LE();
+	if (version >= 5) {
+		saved->panorama.entryColumn = stream->readUint16LE();
+		saved->panorama.entryHeading = stream->readUint16LE();
+	}
 	saved->panorama.brightness = stream->readUint16LE();
 	const byte display = stream->readByte();
 	if (!saved->panorama.blockOffset || saved->panorama.horizontalOffset < -16384 || saved->panorama.horizontalOffset > 16384 ||
@@ -1381,10 +1401,13 @@ bool BlackDahliaEngine::consumeLoadedGame(Common::FSDirectory &data, AgesPanoram
 	_flashlightFrames.clear();
 	const auto script = saved->panorama.script.baseName();
 	const bool chase = script.equalsIgnoreCase("e05.aex");
-	if (chase || script.equalsIgnoreCase("c23c.aex")) {
+	const bool crypt = script.equalsIgnoreCase("e07.aex");
+	_compass.free();
+	if (chase || crypt || script.equalsIgnoreCase("c23c.aex")) {
 		const auto section = saved->panorama.media.getParent();
-		if (!applyLightingAction(data, section, {AgesEntryAction::kLoadLightingTable, chase ? "E05.LTB" : "C23.LTB"}) ||
-		    !applyLightingAction(data, section, {AgesEntryAction::kEnableFlashlight, {}}))
+		if (!applyLightingAction(data, section, {AgesEntryAction::kLoadLightingTable, crypt ? "E07.LTB" : chase ? "E05.LTB" : "C23.LTB"}) ||
+		    !applyLightingAction(data, section, {crypt ? AgesEntryAction::kEnableTorch : AgesEntryAction::kEnableFlashlight, {}}) ||
+		    (crypt && !loadCompass(data)))
 			return false;
 	}
 	panorama = Common::move(saved->panorama);
@@ -1763,6 +1786,48 @@ bool BlackDahliaEngine::playTransitionMovies(Common::FSDirectory &data, const Co
 	return !shouldQuit();
 }
 
+bool BlackDahliaEngine::loadCompass(Common::FSDirectory &data) {
+	if (!_compass.empty())
+		return true;
+	Common::File file;
+	Image::IFFDecoder decoder;
+	if (!file.open("BDAHLIA/INTERFAC/COMPASS.BBM", data) || !decoder.loadStream(file) || !decoder.getSurface() ||
+	    decoder.getSurface()->w != 89 || decoder.getSurface()->h != 89 ||
+	    decoder.getSurface()->format.bytesPerPixel != 1 || decoder.getPalette().size() != 256)
+		return false;
+	_compass.copyFrom(*decoder.getSurface());
+	_compassPalette = decoder.getPalette();
+	_compassScenePalette.clear();
+	return true;
+}
+
+void BlackDahliaEngine::drawCompass(int offset, int width) {
+	byte rgb[256 * 3];
+	_system->getPaletteManager()->grabPalette(rgb, 0, 256);
+	if (_compassScenePalette.empty() || memcmp(rgb, _compassScenePalette.data(), sizeof(rgb))) {
+		_compassScenePalette = Graphics::Palette(rgb, 256);
+		const auto *colors = _compassPalette.data();
+		for (uint i = 0; i < 255; ++i)
+			_compassRemap[i] = _compassScenePalette.findBestColor(colors[3 * i], colors[3 * i + 1], colors[3 * i + 2]);
+	}
+	const int shift = (offset + kWidth / 2 - _compassColumn) * 360 / width;
+	const double angle = ((shift + _compassHeading) % 360) * (3.14159265358979323846 / 180.0);
+	const double sine = sin(angle), cosine = cos(angle);
+	const int center = _compass.w / 2;
+	for (int y = 0; y < _compass.h; ++y) {
+		byte *row = _panoramaPixels.data() + (kHeight - _compass.h + y) * kWidth + kWidth - _compass.w;
+		for (int x = 0; x < _compass.w; ++x) {
+			const int sourceX = center + int(round((x - center) * cosine - (y - center) * sine));
+			const int sourceY = center + int(round((x - center) * sine + (y - center) * cosine));
+			if (sourceX < 0 || sourceX >= _compass.w || sourceY < 0 || sourceY >= _compass.h)
+				continue;
+			const byte pixel = *static_cast<const byte *>(_compass.getBasePtr(sourceX, sourceY));
+			if (pixel != 255)
+				row[x] = _compassRemap[pixel];
+		}
+	}
+}
+
 bool BlackDahliaEngine::applyLightingAction(Common::FSDirectory &data, const Common::Path &section, const AgesEntryAction &action) {
 	switch (action.kind) {
 	case AgesEntryAction::kLoadLightingTable: {
@@ -1781,8 +1846,33 @@ bool BlackDahliaEngine::applyLightingAction(Common::FSDirectory &data, const Com
 		_lightingTable.clear();
 		break;
 	case AgesEntryAction::kDisableFlashlight:
+		_compass.free();
 		_flashlightFrames.clear();
 		break;
+	case AgesEntryAction::kEnableTorch: {
+		Video::SmackerDecoder video;
+		if (_lightingTable.empty() || !openSmacker(data, Common::Path("BDAHLIA/INTERFAC/TORCH.SMK"), video) ||
+		    video.getWidth() != 300 || video.getHeight() != 152 || video.getFrameCount() != 11)
+			return false;
+		Common::Array<Graphics::ManagedSurface> frames;
+		for (uint i = 0; i < video.getFrameCount(); ++i) {
+			const auto *mask = video.decodeNextFrame();
+			if (!mask || mask->format.bytesPerPixel != 1)
+				return false;
+			for (int y = 0; y < mask->h; ++y) {
+				const auto *row = static_cast<const byte *>(mask->getBasePtr(0, y));
+				for (int x = 0; x < mask->w; ++x) {
+					if (row[x] > 31)
+						return false;
+				}
+			}
+			frames.push_back(Graphics::ManagedSurface());
+			frames.back().copyFrom(*mask);
+		}
+		_flashlightFrames = Common::move(frames);
+		_lightFrameMillis = 71;
+		break;
+	}
 	case AgesEntryAction::kEnableFlashlight: {
 		if (_lightingTable.empty())
 			return false;
@@ -1807,6 +1897,7 @@ bool BlackDahliaEngine::applyLightingAction(Common::FSDirectory &data, const Com
 			frames[i].copyFrom(*mask);
 		}
 		_flashlightFrames = Common::move(frames);
+		_lightFrameMillis = 65;
 		break;
 	}
 	default:
@@ -3741,12 +3832,18 @@ static bool isPanoramaPuzzleCall(const AgesCall &call) {
 	return call.kind == AgesCall::kCommand && (call.target == 21 || call.target == 27 || call.target == 35 || call.target == 38 || call.target == 39 || call.target == 40 || call.target == 41 || call.target == 42);
 }
 
+static bool supportsGameEnd(const AgesEntryResult &result) {
+	return !result.actions.empty() && result.actions.back().kind == AgesEntryAction::kEndGame &&
+	       !result.view && result.script.empty();
+}
+
 static bool supportsScriptTransfer(const AgesEntryResult &result) {
 	if (result.script.empty() || result.view)
 		return false;
 	for (const auto &action : result.actions) {
 		if (action.kind != AgesEntryAction::kPlayMovie && action.kind != AgesEntryAction::kSetSubtitle &&
-		    action.kind != AgesEntryAction::kStopSample &&
+		    action.kind != AgesEntryAction::kStopSample && action.kind != AgesEntryAction::kClearLightingTable &&
+		    action.kind != AgesEntryAction::kDisableFlashlight &&
 		    !(action.kind == AgesEntryAction::kSetMusic && (action.media.equalsIgnoreCase("stop") ||
 		      action.media.equalsIgnoreCase("fade") || action.media.equalsIgnoreCase("restore"))))
 			return false;
@@ -3850,7 +3947,7 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 	} else if (!state.enabled.getValOrDefault(index, false) ||
 	           !script.executeViewEvent(view, index, flags, scenes, result, &initial) ||
 	           (initial.kind != AgesCall::kMenu && !isPanoramaDocumentCall(script, initial) && !isPanoramaPuzzleCall(initial) &&
-	            !supportsScriptTransfer(result) && !supportsMovieTransfer(result)) ||
+	            !supportsScriptTransfer(result) && !supportsMovieTransfer(result) && !supportsGameEnd(result)) ||
 	           (result.view && !supportsMovieTransfer(result))) {
 		return false;
 	}
@@ -3870,6 +3967,13 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 			return false;
 		for (const auto &action : step.actions) {
 			switch (action.kind) {
+			case AgesEntryAction::kSetExitSave:
+				if (action.first || !supportsGameEnd(step))
+					return false;
+				break;
+			case AgesEntryAction::kEndGame:
+				state.storyEnded = true;
+				break;
 			case AgesEntryAction::kCancelEvent:
 				// This view hosts dialogue and inventory use synchronously.
 				if (!itemFlag)
@@ -3984,6 +4088,7 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 			case AgesEntryAction::kClearLightingTable:
 			case AgesEntryAction::kEnableFlashlight:
 			case AgesEntryAction::kDisableFlashlight:
+			case AgesEntryAction::kEnableTorch:
 				if (!applyLightingAction(data, section, action))
 					return false;
 				break;
@@ -4196,6 +4301,8 @@ bool BlackDahliaEngine::supportsViewHotspot(const AgesScript &script, const Ages
 	AgesCall call;
 	if (!script.executeViewEvent(view, index, flags, scenes, plan, &call))
 		return false;
+	if (supportsGameEnd(plan))
+		return true;
 	if (plan.view)
 		return supportsMovieTransfer(plan);
 	if (!plan.script.empty())
@@ -4522,6 +4629,12 @@ bool BlackDahliaEngine::walkScriptView(Common::FSDirectory &data, const Common::
 		case AgesEntryAction::kSetNextNode:
 			destination.horizontalOffset = int(action.second) - kWidth / 2;
 			destination.verticalOffset = action.first;
+			destination.entryColumn = action.second;
+			destination.entryHeading = action.third;
+			break;
+		case AgesEntryAction::kSetViewVisibility:
+			if (action.first)
+				_system->updateScreen();
 			break;
 		case AgesEntryAction::kPlayMovie: {
 			const bool iavf = isLocalName(action.media, ".tsh");
@@ -6309,12 +6422,15 @@ bool BlackDahliaEngine::showTreasureWinch(Common::FSDirectory &data, const Commo
 			}
 			lowered = true;
 			draw();
+			debug(1, "Black Dahlia: lowered the P42 rope with both winch switches");
 		}
 		return true;
 	};
 	draw();
 	bool ok = true;
-	if (verifyOnly) {
+	if (verifyOnly && lowered) {
+		ok = hit(switches[1] + origin + Common::Point(15, 15)) == 1 && press(1) && left && !right;
+	} else if (verifyOnly) {
 		for (int target : {0, 2, 0, 3}) {
 			const auto point = switches[target] + origin + Common::Point(15, 15);
 			if (hit(point) != target || !press(target)) {
@@ -6358,8 +6474,6 @@ bool BlackDahliaEngine::showTreasureWinch(Common::FSDirectory &data, const Commo
 	flags[firstFlag] = left;
 	flags[firstFlag + 1] = right;
 	flags[firstFlag + 2] = lowered;
-	if (lowered)
-		debug(1, "Black Dahlia: lowered the P42 rope with both winch switches");
 	return true;
 }
 
@@ -9527,7 +9641,7 @@ bool BlackDahliaEngine::verifyTreasureKeys(Common::FSDirectory &data, int doorCo
 	return true;
 }
 
-bool BlackDahliaEngine::verifyWinchChase(Common::FSDirectory &data) {
+bool BlackDahliaEngine::verifyWinchChase(Common::FSDirectory &data, int outcome) {
 	const auto section = readDiscSection(data, 7);
 	AgesPanorama current;
 	Common::Array<Audio::SoundHandle> samples;
@@ -9587,10 +9701,44 @@ bool BlackDahliaEngine::verifyWinchChase(Common::FSDirectory &data) {
 	AgesPanorama next;
 	if (!supportsViewHotspot(script, *winchRoom, index) ||
 	    !runViewCalls(data, section, script, *winchRoom, index, controls, {}, true, current.script, &next) ||
-	    !_flags.getValOrDefault(239) || !_flags.getValOrDefault(240) || !_flags.getValOrDefault(241) ||
-	    !walk(0x0ab6))
+	    !_flags.getValOrDefault(239) || !_flags.getValOrDefault(240) || !_flags.getValOrDefault(241))
+		return false;
+	if (outcome == 2 &&
+	    (!runViewCalls(data, section, script, *winchRoom, index, controls, {}, true, current.script, &next) ||
+	     !_flags.getValOrDefault(239) || _flags.getValOrDefault(240) || !_flags.getValOrDefault(241)))
+		return false;
+	if (!walk(0x0ab6))
 		return false;
 	debug(1, "Black Dahlia: verified E05's flashlight hint, working winch and return to N1B");
+	if (!outcome)
+		return true;
+	const auto *trap = findView(script, &current, current.media);
+	ViewInteractionState result;
+	if (!trap || !enterOfficeView(data, section, script, *trap, result, display))
+		return false;
+	const auto exit = Common::find_if(trap->events.begin(), trap->events.end(), [](const AgesEvent &candidate) {
+		return candidate.offset == 0x0ba3;
+	});
+	if (exit == trap->events.end())
+		return false;
+	const uint exitIndex = exit - trap->events.begin();
+	result.enabled[exitIndex] = true;
+	if (!supportsViewHotspot(script, *trap, exitIndex) ||
+	    !runViewCalls(data, section, script, *trap, exitIndex, result, {}, false, current.script, &next))
+		return false;
+	if (outcome == 2) {
+		if (result.storyEnded || !next.script.baseName().equalsIgnoreCase("e07.aex") || next.blockOffset != 0x3e7e ||
+		    _flashlightFrames.size() != 11 || _compass.empty() || !previewScene(data, 1, &next))
+			return false;
+		debug(1, "Black Dahlia: verified the escape from E05 and the torch and compass of E07");
+		return true;
+	}
+	if (!result.storyEnded || !next.script.empty() || !_sceneFlags.getValOrDefault("e05lose")) {
+		warning("Black Dahlia: E05 loss state terminal=%d transfer=%s film=%d", result.storyEnded,
+		        next.script.toString().c_str(), _sceneFlags.getValOrDefault("e05lose"));
+		return false;
+	}
+	debug(1, "Black Dahlia: verified E05's trap and game over");
 	return true;
 }
 
@@ -10496,12 +10644,17 @@ bool BlackDahliaEngine::runScriptChain(Common::FSDirectory &data, Common::String
 					// view. The preview projection includes half a screen of bias.
 					horizontalOffset = action.second - kWidth / 2;
 					verticalOffset = action.first;
+					panorama.entryColumn = action.second;
+					panorama.entryHeading = action.third;
 					break;
 				case AgesEntryAction::kSetBrightness:
 					panorama.brightness = action.first;
 					break;
 				case AgesEntryAction::kSetInitDisplay:
 					panorama.initDisplay = action.first != 0;
+					break;
+				case AgesEntryAction::kRestorePalette:
+					// The destination view installs its palette when it opens.
 					break;
 				case AgesEntryAction::kSetInteraction:
 				case AgesEntryAction::kLoadCursor:
@@ -10511,6 +10664,7 @@ bool BlackDahliaEngine::runScriptChain(Common::FSDirectory &data, Common::String
 				case AgesEntryAction::kClearLightingTable:
 				case AgesEntryAction::kEnableFlashlight:
 				case AgesEntryAction::kDisableFlashlight:
+				case AgesEntryAction::kEnableTorch:
 					if (!applyLightingAction(data, section, action))
 						return false;
 					break;
@@ -10521,6 +10675,10 @@ bool BlackDahliaEngine::runScriptChain(Common::FSDirectory &data, Common::String
 					_notebook.push_back(Common::move(text));
 					break;
 				}
+				case AgesEntryAction::kShowCompass:
+					if (!loadCompass(data))
+						return false;
+					break;
 				case AgesEntryAction::kEmergencySave:
 					emergencySave = true;
 					break;
@@ -10546,6 +10704,10 @@ bool BlackDahliaEngine::runScriptChain(Common::FSDirectory &data, Common::String
 			if (!showTransferView(data, section, script, *view, flags, sceneFlags, result, testTransferClick))
 				return false;
 			emergencySave = true;
+		}
+		if (result.view && result.view->kind == 2 && result.view->media.empty()) {
+			entry = result.view->name;
+			continue;
 		}
 		if (result.view) {
 			const auto viewPath = resolveDiscFile(data, section, discs, result.view->media, false);
@@ -10620,6 +10782,7 @@ void BlackDahliaEngine::resetStory() {
 	_sceneMusicFading = false;
 	_lightingTable.clear();
 	_flashlightFrames.clear();
+	_compass.free();
 }
 
 bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, const AgesPanorama *panorama,
@@ -10769,6 +10932,11 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	const bool firstDream = scriptName.equalsIgnoreCase("D02A.AEX");
 	const bool vault = scriptName.equalsIgnoreCase("E02.AEX") || scriptName.equalsIgnoreCase("E03.AEX");
 	const bool chase = scriptName.equalsIgnoreCase("E05.AEX");
+	const bool crypt = scriptName.equalsIgnoreCase("E07.AEX");
+	if (panorama && crypt) {
+		_compassColumn = panorama->entryColumn;
+		_compassHeading = panorama->entryHeading;
+	}
 	const bool towerAnnex = scriptName.equalsIgnoreCase("C41B.AEX");
 	const bool towerMuseum = scriptName.equalsIgnoreCase("C41A.AEX") || towerAnnex;
 	const bool thirdCity = scriptName.equalsIgnoreCase("C29A.AEX") || scriptName.equalsIgnoreCase("C30A.AEX") ||
@@ -10777,7 +10945,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	const bool timedExterior = scriptName.equalsIgnoreCase("C26A.AEX") || scriptName.equalsIgnoreCase("C22B.AEX");
 	if (!singlePass && (ownOffice || firstLocation || depot || library || club || ernie || encounter || school ||
 	                   residence || office || apartment || c26b || c22c || museum || timedExterior || thirdCity ||
-	                   firstDream || poolDream || towerMuseum || vault || chase)) {
+	                   firstDream || poolDream || towerMuseum || vault || chase || crypt)) {
 		const auto *view = findView(sceneScript, panorama, media);
 		if (view && ((ownOffice && (view->name.equalsIgnoreCase("C02N1") || view->name.equalsIgnoreCase("N2"))) ||
 		             ((firstLocation || encounter || school || thirdCity) && view->name.equalsIgnoreCase("N1")) ||
@@ -10789,7 +10957,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 		             ((museum || towerMuseum) && (view->name.equalsIgnoreCase("N1") || view->name.equalsIgnoreCase("N2") ||
 		                         view->name.equalsIgnoreCase("N3"))) ||
 		             (towerAnnex && (view->name.equalsIgnoreCase("N4") || view->name.equalsIgnoreCase("N5"))) ||
-		             (vault && (view->name.equalsIgnoreCase("N1") || view->name.equalsIgnoreCase("N2"))) || chase ||
+		             (vault && (view->name.equalsIgnoreCase("N1") || view->name.equalsIgnoreCase("N2"))) || chase || crypt ||
 		             (c22c && (view->name.equalsIgnoreCase("N1") || view->name.equalsIgnoreCase("N2") ||
 		                       view->name.equalsIgnoreCase("C22N3"))) ||
 		             (timedExterior && (view->name.equalsIgnoreCase("C26N0") || view->name.equalsIgnoreCase("C22N0"))) ||
@@ -10996,12 +11164,12 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 						if (index >= 0 && sceneScript.executeViewEvent(*interactiveView, index, mapFlags, mapScenes, mapPlan, &call) &&
 						    ((call.kind == AgesCall::kMenu && supportsMenuPrefix(mapPlan)) || isPanoramaDocumentCall(sceneScript, call) ||
 						     isPanoramaPuzzleCall(call) ||
-						     supportsScriptTransfer(mapPlan) || supportsMovieTransfer(mapPlan))) {
+						     supportsScriptTransfer(mapPlan) || supportsMovieTransfer(mapPlan) || supportsGameEnd(mapPlan))) {
 							if (!stillImage)
 								decoder.pauseVideo(true);
 							const bool handled = runViewCalls(data, section, sceneScript, *interactiveView, index, interaction,
 							                                  {}, false, scriptPath, &next);
-							if (handled && !next.script.empty()) {
+							if (handled && (!next.script.empty() || interaction.storyEnded)) {
 								_mixer->stopHandle(interaction.sound);
 								return true;
 							}
@@ -11491,8 +11659,8 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 63) {
 		if (!verifyVault(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare la serratura di E02.");
-	} else if (bootMode == 68) {
-		if (!verifyWinchChase(data))
+	} else if (bootMode >= 68 && bootMode <= 70) {
+		if (!verifyWinchChase(data, bootMode - 68))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il percorso dell'argano in E05.");
 	} else if (bootMode >= 64 && bootMode <= 66) {
 		if (!verifyTreasureKeys(data, bootMode - 63))

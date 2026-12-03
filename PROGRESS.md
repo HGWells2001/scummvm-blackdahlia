@@ -551,3 +551,9 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - E05 permette di seguire i collegamenti N2 → N3 → N2 → N1 → N4. La torcia in N3 rivela l'indizio quando il puntatore rimane nell'area dell'argano. In N4 il comando 42 apre P42. Dopo la discesa della corda lo script sceglie la camminata verso N1B. Il caricamento di un salvataggio in E05 ricarica la tabella e i fotogrammi della torcia.
 - Build Windows Release x64, rilevamento, modi 68, 7, 20, 48 e avvio da salvataggio superati. Log in `%TEMP%/blackdahlia-tests-85483a4dc47940529986718aa326751d`.
 - Riprendere dall'evento a `0x0ba3` di N1B. Con entrambi i comandi ancora attivi si apre il ramo E05LOSE e il comando 999. Con 239 attivo e 240 spento si riproduce CIN405E e si entra in E07. Il ripristino specifico di E05 e i due esiti restano da collaudare.
+
+## Ripresa dalla cripta E07
+
+- La trappola di E05 termina la partita dopo i filmati originali. Tornando all'argano e spegnendo il comando destro, la scena a N1B porta invece a E07/N1. Il motore decodifica TORCH.SMK e ruota la bussola rispetto all'angolo AGES. L'orientamento iniziale e la colonna di riferimento sono inclusi nella versione 5 dei salvataggi.
+- Build Windows Release x64, rilevamento, modi 69, 70, 7 e 20 e avvio da salvataggio passati. Log rispettivamente in `%TEMP%/blackdahlia-tests-17c918b84cd448ecb3e3abb45941e4ef`, `%TEMP%/blackdahlia-tests-f24c961faaec47b387962ed915ef0a0e` e `%TEMP%/blackdahlia-tests-c1e51e5edbfa40f59c2e31f72558378c`. La build ha aperto anche un salvataggio creato con la versione 4. Log in `%TEMP%/blackdahlia-v4-to-v5-a6c535328b3f4a5a8a48db471ce04a86`.
+- Riprendere da E07/N1. Il percorso più breve per la terza porta di E11 segue N2, N17, N18, N6 e N19. Verificare ingresso nel tempio, il ripristino in una stanza con angolo diverso da zero, le altre diramazioni della cripta e il confronto con l'eseguibile originale.

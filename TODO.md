@@ -51,3 +51,5 @@
 - [ ] Il modo 66 verifica P41 e il trasferimento a E05. P42 viene avviato in E05 tramite il comando 42. Verificare la presentazione, la persistenza dei tre flag e la prosecuzione da E05 con torcia, esiti di sconfitta e finale.
 
 - [ ] Collaudare da N1B il filmato di sconfitta e l'apertura verso E07, compresa la riapertura di P42 e il ripristino della torcia da un salvataggio in E05. Il modo 68 copre già la camminata, l'indizio e il primo azionamento dell'argano.
+
+- [ ] Collaudare dal ramo di fuga di E05 tutte le diramazioni della cripta. I modi 69 e 70 verificano trappola e fuga fino a E07/N1. Verificare il ripristino della bussola e i percorsi verso ciascuna porta del tempio.

@@ -87,3 +87,5 @@
 - Il modo 67 apre il fascicolo di Finster per una prova manuale. Muovi il puntatore tra il rapporto e la cartolina senza cambiare pagina, apri i dettagli e controlla che il puntatore segua il mouse anche al ritorno. Per la regressione automatica del fascicolo esegui il modo 12.
 
 - Il modo 68 entra in E05, verifica la torcia e l'attesa dell'indizio in N3, attraversa N1 e N4, aziona P42 e raggiunge N1B. Dopo modifiche alla torcia abbinalo al modo 48. Dopo modifiche al ripristino abbinalo al modo 20.
+
+- Il modo 69 verifica il ramo della trappola di E05 e la fine della partita. Il modo 70 disattiva il comando destro dell'argano, verifica l'ingresso in E07 con torcia e bussola e mostra il primo panorama. Usa almeno 300 secondi per includere i filmati. Dopo modifiche alla persistenza esegui anche il modo 20.

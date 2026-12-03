@@ -538,6 +538,8 @@ bool AgesScript::executeEntry(const Common::String &entry, const Common::String 
 		}
 	}
 	const auto *init = target ? findInit(*target) : nullptr;
+	if (!init && target && target->events.size() == 1 && target->events.front().kind == 8)
+		init = &target->events.front();
 	if (!init)
 		return false;
 	const bool hasHotspots = Common::find_if(target->events.begin(), target->events.end(), [](const AgesEvent &event) {
@@ -735,7 +737,9 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 			} else if (name.equalsIgnoreCase("active") && record[5] == 1 && first <= 1) {
 				pending.actions.push_back({AgesEntryAction::kSetCurrentActive, {}, first});
 			} else if (name.equalsIgnoreCase("NEXTNODE") && record[5] == 1 && record[8] == 1) {
-				pending.actions.push_back({AgesEntryAction::kSetNextNode, {}, first, READ_LE_UINT16(record + 9)});
+				pending.actions.push_back({AgesEntryAction::kSetNextNode, {}, first, READ_LE_UINT16(record + 9), {}, false, READ_LE_UINT16(record + 12)});
+			} else if (name.equalsIgnoreCase("show") && record[5] == 1 && first <= 1) {
+				pending.actions.push_back({AgesEntryAction::kSetViewVisibility, {}, first});
 			} else if (name.equalsIgnoreCase("CENTERING") && record[5] == 1 && record[8] == 1) {
 				pending.actions.push_back({AgesEntryAction::kSetCentering, {}, first, READ_LE_UINT16(record + 9)});
 			} else if ((name.equalsIgnoreCase("bright") || name.equalsIgnoreCase("brightness")) && record[5] == 1 && first <= 100) {
@@ -941,6 +945,8 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 				pending.actions.push_back({AgesEntryAction::kClearLightingTable, {}});
 			else if (command == 104 && !argument)
 				pending.actions.push_back({AgesEntryAction::kEnableFlashlight, {}});
+			else if (command == 105 && !argument)
+				pending.actions.push_back({AgesEntryAction::kEnableTorch, {}});
 			else if (command == 106 && !argument)
 				pending.actions.push_back({AgesEntryAction::kDisableFlashlight, {}});
 			else if ((command == 4 || command == 16 || command == 90) && !argument)
@@ -968,8 +974,12 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 				pending.actions.push_back({AgesEntryAction::kSetSoundProfile, {}, argument});
 			else if (command == 110 && argument > 0)
 				pending.actions.push_back({AgesEntryAction::kUnloadCursor, {}, argument});
+			else if (command == 31 && !argument)
+				pending.actions.push_back({AgesEntryAction::kShowCompass, {}});
 			else if (command == 43 && !argument)
 				pending.actions.push_back({AgesEntryAction::kWatchWinch, {}});
+			else if (command == 999 && !argument)
+				pending.actions.push_back({AgesEntryAction::kEndGame, {}});
 			else if (command == 108 && !argument)
 				pending.actions.push_back({AgesEntryAction::kEmergencySave, {}});
 			else if (command == 8 && argument <= 1)
@@ -1002,7 +1012,7 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 		}
 		case 0x24: {
 			Common::String media;
-			if (size != 8 || record[7] || !readMedia(READ_LE_UINT16(record + 5), media) ||
+			if (size != 8 || record[7] > 1 || !readMedia(READ_LE_UINT16(record + 5), media) ||
 			    !media.hasSuffixIgnoreCase(".wav"))
 				return false;
 			pending.actions.push_back({AgesEntryAction::kPlaySample, Common::move(media)});

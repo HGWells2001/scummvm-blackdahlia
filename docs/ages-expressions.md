@@ -342,3 +342,9 @@ E02 esegue il comando 38 a `0x1707`. Il dispatch a `0x4078f9` chiama P38 a `0x42
 ### Indizio dell'argano in E05
 
 L'ACTIVE di E05/N3 a `0x0dc3` richiama 43 quando VO405F non è ancora stato eseguito. Il dispatch a `0x407967` installa il controllo a `0x42ae18`. I campi `+0x394` e `+0x398`, valorizzati da `0x40d947–0x40d9fc`, sono la riga e la colonna del puntatore nella proiezione. Il callback richiede `240 < y < 375` e `1210 < x < 1320` per più di 500 ms e poi invia `found_winch`. Il gestore a `0x0ebd` riproduce VO405F. La prova 68 verifica anche l'azzeramento dell'attesa quando il puntatore esce dall'area.
+
+### Fuga da E05 e torcia della cripta
+
+A `0x0ba3` di E05/N1B il ramo con 239 e 240 attivi riproduce CIN405C ed E05LOSE, disabilita il salvataggio all'uscita e invoca 999. Il PE a `0x407c97` restituisce -4. Con 239 attivo e 240 spento si riproduce CIN405E, si disabilita la torcia e si trasferisce a E07.
+
+In E07 il trasferimento `0x3e0f` raggiunge il blocco nominato `start2` a `0x3e25`. Il suo ACTIVE prepara la prima vista. Il comando 105 a `0x3e52` usa il dispatcher `0x407b29` e la routine `0x40db84` per TORCH.SMK. Il comando 31 a `0x3e5d` installa la bussola tramite `0x407882` e `0x423d24`. A `0x423eb3` l'angolo viene calcolato dalla differenza tra colonna corrente e colonna iniziale, scalata di 360 gradi sulla larghezza del panorama, poi sommata al terzo operando di NEXTNODE. Il modo 70 verifica il trasferimento e il primo panorama. Il confronto visivo con la bussola nativa resta da fare.
