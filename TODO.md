@@ -42,4 +42,6 @@
 
 - [ ] Collaudare tutto il percorso dei sogni dalla partita. Il modo 57 verifica il primo colloquio di Cassandra, D02S1, P27 e l'uscita da Saturno. Il modo 60 verifica la sequenza dei pianeti e l'ingresso in D04A. Il modo 61 verifica le visioni della vasca, il secondo colloquio in C30B e l'arrivo a C41B/N4. Restano le camminate laterali di D02A, la resa delle dissolvenze e dell'audio posizionale, il ramo D04B senza l'oggetto 131 e il collaudo del ripristino durante i filmati fissi.
 
-- [ ] Proseguire dai vani N4 e N5 di C41B. Il modo 58 copre la camminata circolare e gli undici dettagli di C41A. Il modo 59 verifica il percorso ai candelabri e l'oggetto 131 dopo CIN339B2. Il modo 61 verifica il trasferimento da D04B dopo DE3D4B. Restano il percorso che sblocca CIN339B2 e il passaggio da N4 al quarto disco. Verificare la resa delle rotazioni, dei suoni e delle aree di uscita di P36 sullo schermo originale.
+- [ ] Collaudare tutto il percorso nel museo e l'accesso a CD4. Il modo 58 copre C41A. Il modo 59 verifica i candelabri e l'oggetto 131 dopo CIN339B2. Il modo 61 arriva a N4 da D04B. Il modo 62 copre i due vani segreti fino a E02. Restano il percorso che sblocca CIN339B2, il confronto con l'originale e la ripresa in N5 da salvataggio.
+
+- [ ] Completare E02 ed E03. Il comando 38 a `0x1707` apre P39. La soluzione imposta il flag 234 e il ramo a `0x178e` porta a E03.

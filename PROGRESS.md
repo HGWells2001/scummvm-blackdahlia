@@ -496,3 +496,9 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - D04A e D04B usano la camminata originale, il ciclo audio della cascata e le aree AGES della vasca. D04A consente di rientrare da Cassandra. C30B offre la scelta di trance e D04B, con l'oggetto 131, riproduce DE3D4B e apre C41B/N4.
 - Build Windows Release x64, rilevamento, modi 61, 60, 57, 7, 8, 10, 20 e 28 e avvio da salvataggio passati. Log in `%TEMP%/blackdahlia-tests-f47ece5be1af467ca194f68346871ae1`. Il modo 9 ha completato l'apertura sulla stessa build. Log in `%TEMP%/blackdahlia-tests-d0f644c859be41d0a0ca0f6f0ba2acca`.
 - Riprendere da C41B/N4 a `0x1c8e`. La camminata a `0x1c9c` apre N5 e l'evento a `0x1e65` passa a CD4 dopo i filmati. Il modo 61 predispone l'oggetto 131 e la visione precedente di Cassandra. Restano da collaudare la loro acquisizione lungo un'unica partita e il ripristino all'interno della vasca.
+
+## Ripresa all'ingresso del quarto disco
+
+- I due vani segreti di C41B permettono il colloquio, la camminata N4 → N5, il filmato differito e il passaggio a CD4. Il quarto disco entra nel panorama N1 di E02 e registra la voce 326.
+- Build Windows Release x64, rilevamento e modi 62, 59, 58, 47 e 7 passati. Log in `%TEMP%/blackdahlia-tests-7902fce41f79464f84e8d950707f2bda`.
+- Riprendere da E02/N1 a `0x1656`. L'evento della serratura a `0x16de` invoca P39. Il modo 62 predispone DE3D4B, prodotto nel percorso della prova 61. La sequenza completa attraverso CD3B resta da verificare.

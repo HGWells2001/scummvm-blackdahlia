@@ -309,4 +309,6 @@ In D04A il gestore a `0x08c5` apre la vasca. Le sette regioni mostrano le vision
 
 C41B/N2 a `0x1812` rende disponibile il dettaglio dei candelabri dopo CIN339B2. Il suo comando 36 a `0x2005` sospende INIT finché P36 consegna il flag 233. Il ramo di successo riproduce JP341A, apre la pagina C41Z14 e consente di prendere l'oggetto 131. Il ramo di rinuncia chiude il dettaglio P36 e torna ai candelabri.
 
+C41B usa DE3D4B all'ingresso per selezionare N4 a `0x1c8e`. Il colloquio a `0x1cf0` disabilita entrambi gli hotspot del personaggio. In N5 l'evento ACTIVE a `0x1d8c` verifica PM341PA e lo riproduce dopo 100 decimi di secondo. La selezione a `0x1e65` riproduce JP341B e CIN342A e passa a CD4. Il modo 62 verifica l'attesa, le transizioni e l'ingresso in E02.
+
 Il comando 36 a `0x4078e3` chiama `0x426460`. Le tabelle a `0x49835c`, `0x4983ac` e `0x4983d4` definiscono le dieci maschere del mouse, le posizioni dei cinque filmati e le posizioni degli indicatori. Il gioco legge le variazioni per le cinque parti da P36.INI, le somma o sottrae a seconda del verso e limita gli indicatori a 0–2. Il confronto con i cinque valori di `0x498348` avviene a `0x426c62`. Il modo 59 verifica entrambe le direzioni di rotazione e il ramo positivo dello script.

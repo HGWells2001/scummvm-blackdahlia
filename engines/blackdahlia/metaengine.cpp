@@ -263,6 +263,7 @@ private:
 	bool showCandlePins(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
 	                    uint16 resultFlag, bool verifyOnly);
 	bool verifyC41Candles(Common::FSDirectory &data);
+	bool verifySecretHall(Common::FSDirectory &data);
 	bool showDoorSymbols(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
 	                     uint16 resultFlag, bool verifyOnly);
 	bool verifyC29Sullivan(Common::FSDirectory &data);
@@ -3696,7 +3697,8 @@ static bool supportsScriptTransfer(const AgesEntryResult &result) {
 	for (const auto &action : result.actions) {
 		if (action.kind != AgesEntryAction::kPlayMovie && action.kind != AgesEntryAction::kSetSubtitle &&
 		    action.kind != AgesEntryAction::kStopSample &&
-		    !(action.kind == AgesEntryAction::kSetMusic && action.media.equalsIgnoreCase("stop")))
+		    !(action.kind == AgesEntryAction::kSetMusic && (action.media.equalsIgnoreCase("stop") ||
+		      action.media.equalsIgnoreCase("fade") || action.media.equalsIgnoreCase("restore"))))
 			return false;
 	}
 	return true;
@@ -3868,6 +3870,9 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 			case AgesEntryAction::kSetMusic:
 				if (action.media.equalsIgnoreCase("fade")) {
 					startMusicFade(action.first, action.second);
+				} else if (action.media.equalsIgnoreCase("restore")) {
+					_sceneMusicFading = false;
+					_sceneMusic.setVolume(Audio::Mixer::kMaxChannelVolume);
 				} else if (action.media.equalsIgnoreCase("stop")) {
 					_sceneMusic.close();
 					_sceneMusicPath.clear();
@@ -4149,9 +4154,11 @@ bool BlackDahliaEngine::supportsViewHotspot(const AgesScript &script, const Ages
 	    actions[actions.size() - 2].kind == Action::kRestorePalette && actions.back().kind == Action::kRefreshView)
 		return actions.size() == 3 || (actions[0].kind == Action::kBlackPalette &&
 		                              actions[1].kind == Action::kClearScreen && actions[2].kind == Action::kPlayMovie);
-	return (actions.size() == 1 && actions[0].kind == Action::kPlayMovie) ||
-	       (actions.size() >= 2 && actions.size() <= 3 && actions[0].kind == Action::kSetSubtitle &&
-	       actions[1].kind == Action::kPlayMovie && (actions.size() == 2 || actions[2].kind == Action::kSetInteraction));
+	const uint movie = !actions.empty() && actions.front().kind == Action::kSetSubtitle ? 1 : 0;
+	return movie < actions.size() && actions[movie].kind == Action::kPlayMovie &&
+	       Common::find_if(actions.begin() + movie + 1, actions.end(), [](const AgesEntryAction &action) {
+		       return action.kind != Action::kSetInteraction;
+	       }) == actions.end();
 }
 
 bool BlackDahliaEngine::applyViewEvent(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
@@ -4335,6 +4342,9 @@ bool BlackDahliaEngine::enterOfficeView(Common::FSDirectory &data, const Common:
 			break;
 		case AgesEntryAction::kLoadCursor:
 			// A movie encounter installs its own cursor when it opens.
+			break;
+		case AgesEntryAction::kEmergencySave:
+			// The interactive host makes the view saveable when its first frame is shown.
 			break;
 		default:
 			return false;
@@ -8344,6 +8354,57 @@ bool BlackDahliaEngine::verifyC41Candles(Common::FSDirectory &data) {
 	return true;
 }
 
+bool BlackDahliaEngine::verifySecretHall(Common::FSDirectory &data) {
+	const auto section = readDiscSection(data, 6);
+	_sceneFlags["de3d4b"] = true;
+	AgesPanorama entrance;
+	Common::Array<Audio::SoundHandle> samples;
+	AgesScript script;
+	if (section.empty() || !runScriptChain(data, "c41b", {}, "c30b", section, _flags, _sceneFlags, entrance, samples) ||
+	    entrance.blockOffset != 0x1c8e || !loadAgesScript(data, entrance.script, script))
+		return false;
+	const auto *room = findView(script, &entrance, entrance.media);
+	ViewInteractionState roomState;
+	bool display = true;
+	if (!room || !enterOfficeView(data, section, script, *room, roomState, display) ||
+	    !supportsViewHotspot(script, *room, 1) || !applyViewEvent(data, section, script, *room, 1, roomState) ||
+	    roomState.enabled.getValOrDefault(1, true))
+		return false;
+	Common::Array<Common::String> labels;
+	Common::Array<PanoramaHotspot> regions;
+	const auto links = linkedPanoramas(data, script, &entrance, entrance.script, entrance.media, labels, regions, &_flags, &_sceneFlags);
+	const auto link = Common::find_if(links.begin(), links.end(), [](const PanoramaLink &candidate) {
+		return candidate.view.blockOffset == 0x1d63;
+	});
+	Video::SmackerDecoder video;
+	if (link == links.end() || !openSmacker(data, entrance.media, video))
+		return false;
+	const auto *frame = video.decodeNextFrame();
+	AgesPanorama hall;
+	if (!frame || !walkScriptView(data, section, script, *room, *link, roomState, hall, frame))
+		return false;
+	const auto *view = findView(script, &hall, hall.media);
+	ViewInteractionState state;
+	if (!view || !enterOfficeView(data, section, script, *view, state, display) || state.delayedEvents.size() != 1)
+		return false;
+	const auto event = state.delayedEvents.front();
+	bool fired = false;
+	if (event.delay != 10000 || !runDelayedViewEvents(data, section, script, *view, state, event.started + event.delay - 1, fired) ||
+	    fired || !runDelayedViewEvents(data, section, script, *view, state, event.started + event.delay, fired) ||
+	    !fired || !_sceneFlags.getValOrDefault("pm341pa"))
+		return false;
+	const uint exit = 4;
+	if (view->events.size() <= exit || view->events[exit].offset != 0x1e65 || !supportsViewHotspot(script, *view, exit))
+		return false;
+	state.enabled[exit] = true;
+	AgesPanorama flashback;
+	if (!runViewCalls(data, section, script, *view, exit, state, {}, false, hall.script, &flashback) ||
+	    !flashback.script.baseName().equalsIgnoreCase("e02.aex"))
+		return false;
+	debug(1, "Black Dahlia: verified C41B's secret hall, timed vision, and CD4 transfer");
+	return true;
+}
+
 bool BlackDahliaEngine::verifyC22C(Common::FSDirectory &data) {
 	const auto section = readDiscSection(data, 4);
 	const Common::Path scriptPath("BDAHLIA/SCRIPT/C22C.AEX");
@@ -9516,7 +9577,8 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	const bool c22c = scriptName.equalsIgnoreCase("C22C.AEX");
 	const bool museum = scriptName.equalsIgnoreCase("C23C.AEX");
 	const bool firstDream = scriptName.equalsIgnoreCase("D02A.AEX");
-	const bool towerMuseum = scriptName.equalsIgnoreCase("C41A.AEX") || scriptName.equalsIgnoreCase("C41B.AEX");
+	const bool towerAnnex = scriptName.equalsIgnoreCase("C41B.AEX");
+	const bool towerMuseum = scriptName.equalsIgnoreCase("C41A.AEX") || towerAnnex;
 	const bool thirdCity = scriptName.equalsIgnoreCase("C29A.AEX") || scriptName.equalsIgnoreCase("C30A.AEX") ||
 	                       scriptName.equalsIgnoreCase("C30B.AEX") ||
 	                       scriptName.equalsIgnoreCase("C31A.AEX") || scriptName.equalsIgnoreCase("C40.AEX");
@@ -9534,6 +9596,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 		             (poolDream && (view->name.equalsIgnoreCase("N1") || view->name.equalsIgnoreCase("N2"))) ||
 		             ((museum || towerMuseum) && (view->name.equalsIgnoreCase("N1") || view->name.equalsIgnoreCase("N2") ||
 		                         view->name.equalsIgnoreCase("N3"))) ||
+		             (towerAnnex && (view->name.equalsIgnoreCase("N4") || view->name.equalsIgnoreCase("N5"))) ||
 		             (c22c && (view->name.equalsIgnoreCase("N1") || view->name.equalsIgnoreCase("N2") ||
 		                       view->name.equalsIgnoreCase("C22N3"))) ||
 		             (timedExterior && (view->name.equalsIgnoreCase("C26N0") || view->name.equalsIgnoreCase("C22N0"))) ||
@@ -10214,6 +10277,9 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 61) {
 		if (!verifyDreamPool(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare le visioni del sogno D04.");
+	} else if (bootMode == 62) {
+		if (!verifySecretHall(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare il passaggio segreto verso CD4.");
 	} else if (bootMode == 55) {
 		if (!showDoorSymbols(data, readDiscSection(data, 5), _flags, 228, true) || !_flags.getValOrDefault(228))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il puzzle della porta.");
