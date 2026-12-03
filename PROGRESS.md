@@ -527,3 +527,8 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - Il primo collaudo del modo 66 ha raggiunto il tesoro della seconda porta e poi si è fermato. La versione successiva cerca l'evento della terza porta tramite l'offset `0x0f54` e aggiunge messaggi per distinguere il gestore AGES, la decodifica delle risorse e il trasferimento.
 - Ripetere il modo 66 e leggere il primo messaggio di errore dopo P41. Confermare i flag 237–239, l'arrivo a E05 e i modi 7, 34 e 39 prima di integrare il ramo in main.
 - L'ingresso di E05 è a `0x0931` e richiama la tabella di illuminazione, la torcia e il salvataggio d'emergenza. Il primo ambiente del ramo ordinario è a `0x0ca9`. Verificare anche la resa dell'argano nell'eseguibile originale.
+
+## Ripresa dopo la terza porta di E03
+
+- La build Windows Release x64 ha superato rilevamento e modi 66, 7, 34 e 39. Il modo 66 ha verificato la riattivazione del primo comando, P42ROPE.TSH, la terza porta, la Dalia e il trasferimento a E05. Log in `%TEMP%/blackdahlia-tests-60846e41c668492788c6c381a79365c3` e `%TEMP%/blackdahlia-tests-08329271fda346afa3e7f3a4ec81b91a`.
+- Riprendere da E05, inizializzazione a `0x0931` e primo panorama a `0x0ca9`. Verificare torcia, transizioni, inseguimento, sconfitta e finale. Per P42 restano il confronto visivo con l'originale e la ripresa da salvataggio dopo l'uscita dall'argano.
