@@ -508,3 +508,9 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - E02 presenta il dettaglio E02Z1 e la serratura P39 da entrambi i lati. La leva segue i collegamenti originali e le sequenze di P39_INI.INI aprono e richiudono le otto sbarre. L'esito imposta 234, riproduce CIN402A e apre E03/N1.
 - Build Windows Release x64, rilevamento e modi 63, 7, 34 e 39 passati. Log in `%TEMP%/blackdahlia-tests-bd604f7887654cc48c80b4810c6b533b` e `%TEMP%/blackdahlia-tests-21fd9c9a4aec4bf38d927131cbb46a8d`.
 - Riprendere da E03/N1 a `0x0b16`. La prima porta a `0x0b4c` apre il puzzle delle chiavi P40. Le due porte successive usano P41 e P42. Verificare anche la resa della leva e dei suoni di P39 sull'eseguibile originale.
+
+## Ripresa dopo la prima porta di E03
+
+- P40 permette di spostare e girare le otto chiavi. Le compatibilità e l'ordine finale si leggono da P40.INI. E03 mostra i filmati della prima porta, la battuta e il dettaglio interattivo del tesoro.
+- Build Windows Release x64, rilevamento e modi 64, 7, 34 e 39 passati. Log in `%TEMP%/blackdahlia-tests-514afc3b0a3e4843b09a6da985f0da6d`.
+- Riprendere dalla seconda porta a `0x0d3d` e dalla terza a `0x0f54`. Il ramo `dahlia_treasure` deve raggiungere E05 con tutti gli esiti ottenuti in partita.

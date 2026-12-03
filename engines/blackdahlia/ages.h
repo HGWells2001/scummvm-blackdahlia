@@ -62,7 +62,7 @@ struct AgesEntryAction {
 	            kRestorePalette, kAppendNotebook, kSetCurrentActive, kPlayLoop, kSetLoopVolume, kShowTaskList,
 	            kDialTelephone, kStopSample, kPlayOverlayMovie, kEmergencySave, kLightTable, kReturnToCaller, kCancelEvent, kPromptText,
 	            kOpenSatchel, kLoadCursor, kUnloadCursor, kSetCursor, kSetExitSave, kAimTimedMovie, kFillRectangle, kSetToolbar, kTurnKey, kSafeDial, kSealLock, kMuseumDrawers, kLoadLightingTable, kClearLightingTable, kEnableFlashlight, kDisableFlashlight, kRefreshInventory, kSelectDisc, kSetHelp,
-	            kTowerButtons, kDoorSymbols, kSetSoundProfile, kCandlePins, kVaultLock };
+	            kTowerButtons, kDoorSymbols, kSetSoundProfile, kCandlePins, kVaultLock, kTreasureKeys };
 	Kind kind;
 	Common::String media;
 	uint16 first = 0;
@@ -144,7 +144,7 @@ private:
 	bool readLiteral(uint16 offset, Common::String &value) const;
 	bool readMedia(uint16 offset, Common::String &value) const;
 	bool readSymbol(uint16 offset, Common::String &value) const;
-	const AgesBlock *findExternalMovie(uint16 offset) const;
+	const AgesBlock *findExternalMedia(uint16 offset) const;
 	bool resolveNavigation(const AgesEvent &event, const AgesFlags &flags, const AgesSceneFlags *sceneFlags,
 	                       Common::Array<AgesInstruction> &path) const;
 	Common::Array<byte> _bytes;

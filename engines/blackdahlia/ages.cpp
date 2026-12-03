@@ -336,12 +336,13 @@ bool AgesScript::readSymbol(uint16 offset, Common::String &value) const {
 	       readString(_bytes.data() + table, length, offset - table, value) && !value.empty();
 }
 
-const AgesBlock *AgesScript::findExternalMovie(uint16 offset) const {
+const AgesBlock *AgesScript::findExternalMedia(uint16 offset) const {
 	const auto *external = Common::find_if(blocks.begin(), blocks.end(), [offset](const AgesBlock &candidate) {
 		return candidate.offset == offset && candidate.kind == kExternalBlock;
 	});
 	if (external == blocks.end() || (!external->media.hasSuffixIgnoreCase(".tsh") &&
-	                                 !external->media.hasSuffixIgnoreCase(".ssk")))
+	                                 !external->media.hasSuffixIgnoreCase(".ssk") &&
+	                                 !external->media.hasSuffixIgnoreCase(".wav")))
 		return nullptr;
 	return external;
 }
@@ -763,10 +764,11 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 		case kCall: {
 			if (size != 5)
 				return false;
-			const auto *external = findExternalMovie(READ_LE_UINT16(record + 3));
+			const auto *external = findExternalMedia(READ_LE_UINT16(record + 3));
 			if (!external)
 				return false;
-			pending.actions.push_back({AgesEntryAction::kPlayMovie, external->media});
+			const auto kind = external->media.hasSuffixIgnoreCase(".wav") ? AgesEntryAction::kPlaySpeech : AgesEntryAction::kPlayMovie;
+			pending.actions.push_back({kind, external->media});
 			pendingScenes[external->name] = true;
 			break;
 		}
@@ -946,8 +948,9 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 			else if (command == 9 && (argument == 2 || argument == 3))
 				pending.actions.push_back({AgesEntryAction::kAimTimedMovie, {}, argument});
 			else if ((command == 11 || command == 15 || command == 21 || command == 22 ||
-			          command == 27 || command == 35 || command == 36 || command == 38) && argument > 0 && argument <= 0x7fff) {
-				const auto kind = command == 38 ? AgesEntryAction::kVaultLock :
+			          command == 27 || command == 35 || command == 36 || command == 38 || command == 39) && argument > 0 && argument <= 0x7fff) {
+				const auto kind = command == 39 ? AgesEntryAction::kTreasureKeys :
+				                  command == 38 ? AgesEntryAction::kVaultLock :
 				                  command == 36 ? AgesEntryAction::kCandlePins :
 				                  command == 35 ? AgesEntryAction::kTowerButtons :
 				                  command == 27 ? AgesEntryAction::kDoorSymbols :
@@ -1143,7 +1146,8 @@ Common::Array<AgesViewLink> AgesScript::getLinkedViews(const AgesBlock &view, co
 			const uint16 size = instruction.end - instruction.offset;
 			Common::String movie;
 			if (instruction.opcode == kCall && size == 5) {
-				if (const auto *external = findExternalMovie(READ_LE_UINT16(record + 3)))
+				const auto *external = findExternalMedia(READ_LE_UINT16(record + 3));
+				if (external && !external->media.hasSuffixIgnoreCase(".wav"))
 					movie = external->media;
 			} else if (instruction.opcode == kMovieRecord && size == 16 &&
 			           !record[9] && record[10] <= 1 && record[11] <= 1 && !READ_LE_UINT32(record + 12)) {

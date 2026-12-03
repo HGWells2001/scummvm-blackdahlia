@@ -318,3 +318,9 @@ Il comando 36 a `0x4078e3` chiama `0x426460`. Le tabelle a `0x49835c`, `0x4983ac
 L'evento di E02 a `0x17a8` delega alla serratura a `0x16de` tramite `0x2b`. Il comando 38 in `0x1707` arriva alla routine P39 `0x427a4c` dal dispatch a `0x40790f`. I fotogrammi di P39_HS.SMK descrivono l'area della leva e P39_SMK.SMK ne descrive la resa. Il centro corrisponde al fotogramma 90. I tratti fra gli incroci sono costruiti a `0x427fc3` e gli incroci sono nelle tabelle `0x4984a8` e `0x4985a8`.
 
 La routine a `0x4283de` riconosce le dieci posizioni di arresto. Mantiene le ultime quattro posizioni distinte e a `0x428468` confronta la sequenza con le regole di apertura o chiusura di P39_INI.INI. Lo zero nelle regole accetta qualunque posizione. Dopo l'apertura delle otto sbarre, `0x4287bd` imposta 234. La prova 63 conferma l'entrata in E02, il dettaglio, la soluzione dal secondo hotspot e la ripresa dello script fino a E03.
+
+### Chiavi della prima porta di E03
+
+Il comando 39 a `0x0b75` invoca P40 tramite il dispatch a `0x407925` e la routine `0x42888c`. P40.INI contiene sia le chiavi che si possono girare in ogni serratura sia la combinazione vincente. Il PE controlla le posizioni girate e il valore di ciascuna chiave a `0x42971c`, poi imposta 235 a `0x429751`. Le coordinate a `0x4985e8`, `0x4987e8` e `0x4989e8` distinguono chiavi sul supporto, inserite e girate.
+
+Le chiamate di tipo 5 possono anche riprodurre WAV. E03 a `0x0cab` chiama VO403B durante il dettaglio, lasciando a schermo il fotogramma di E03_Z1. Il modo 64 verifica la ripresa del gestore dopo il comando, la battuta e il ritorno dalla pagina del tesoro.
