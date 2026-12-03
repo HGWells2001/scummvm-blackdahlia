@@ -520,3 +520,10 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - P41 legge pesi e somma richiesta da P41.INI. Il braccio torna indietro dopo una somma errata. Otto avanzamenti corretti impostano 236 e i filmati della seconda porta portano al tesoro.
 - Build Windows Release x64, rilevamento e modi 65, 64, 7, 34 e 39 passati. Log in `%TEMP%/blackdahlia-tests-2fab418b36e74e6688bcc4068654b77d`.
 - Riprendere dalla terza porta a `0x0f54`. P42 salva 237–239, riproduce P42ROPE.TSH e permette di raggiungere E05 dal dettaglio `dahlia_treasure`.
+
+## Ripresa della terza porta di E03
+
+- Punto di ripristino sul ramo `codex/blackdahlia-p42-checkpoint`, a partire dalla seconda porta collaudata su main. P42 ha il caricamento delle risorse, la selezione tramite maschere, i tre flag e il filmato della corda. Build Windows Release x64 riuscita.
+- Il primo collaudo del modo 66 ha raggiunto il tesoro della seconda porta e poi si è fermato. La versione successiva cerca l'evento della terza porta tramite l'offset `0x0f54` e aggiunge messaggi per distinguere il gestore AGES, la decodifica delle risorse e il trasferimento.
+- Ripetere il modo 66 e leggere il primo messaggio di errore dopo P41. Confermare i flag 237–239, l'arrivo a E05 e i modi 7, 34 e 39 prima di integrare il ramo in main.
+- L'ingresso di E05 è a `0x0931` e richiama la tabella di illuminazione, la torcia e il salvataggio d'emergenza. Il primo ambiente del ramo ordinario è a `0x0ca9`. Verificare anche la resa dell'argano nell'eseguibile originale.

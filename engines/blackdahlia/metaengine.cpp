@@ -271,7 +271,9 @@ private:
 	bool verifyVault(Common::FSDirectory &data);
 	bool showTreasureKeys(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
 	                      uint16 resultFlag, bool verifyOnly);
-	bool verifyTreasureKeys(Common::FSDirectory &data, bool secondDoor = false);
+	bool verifyTreasureKeys(Common::FSDirectory &data, int doorCount);
+	bool showTreasureWinch(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
+	                       uint16 firstFlag, bool verifyOnly);
 	bool showTreasureGear(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
 	                      uint16 resultFlag, bool verifyOnly);
 	bool showDoorSymbols(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
@@ -3435,8 +3437,9 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 			return block.name.equalsIgnoreCase("show_casefile");
 		}) != script.blocks.end();
 	if (verifyOnly && retainedFrame) {
+		const bool takeDahlia = document.name.equalsIgnoreCase("dahlia_treasure") && flags.getValOrDefault(239);
 		const auto exit = Common::find_if(document.events.begin(), document.events.end(), [&](const AgesEvent &event) {
-			return script.getHotspotCursor(event) == 11;
+			return takeDahlia ? event.offset == 0x11d9 : script.getHotspotCursor(event) == 11;
 		});
 		if (exit == document.events.end() || !execute(exit - document.events.begin()) || !closed)
 			return false;
@@ -3714,7 +3717,7 @@ static bool isPanoramaDocumentCall(const AgesScript &script, const AgesCall &cal
 }
 
 static bool isPanoramaPuzzleCall(const AgesCall &call) {
-	return call.kind == AgesCall::kCommand && (call.target == 21 || call.target == 27 || call.target == 35 || call.target == 38 || call.target == 39 || call.target == 40);
+	return call.kind == AgesCall::kCommand && (call.target == 21 || call.target == 27 || call.target == 35 || call.target == 38 || call.target == 39 || call.target == 40 || call.target == 41);
 }
 
 static bool supportsScriptTransfer(const AgesEntryResult &result) {
@@ -3916,6 +3919,10 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 				_notebook.push_back(Common::move(text));
 				break;
 			}
+			case AgesEntryAction::kTreasureWinch:
+				if (!showTreasureWinch(data, section, flags, action.first, testDetail))
+					return false;
+				break;
 			case AgesEntryAction::kTreasureGear:
 				if (!showTreasureGear(data, section, flags, action.first, testDetail))
 					return false;
@@ -5975,6 +5982,136 @@ bool BlackDahliaEngine::showTreasureGear(Common::FSDirectory &data, const Common
 		return false;
 	flags[resultFlag] = true;
 	debug(1, "Black Dahlia: verified all eight advances of the P41 gear");
+	return true;
+}
+
+bool BlackDahliaEngine::showTreasureWinch(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
+                                         uint16 firstFlag, bool verifyOnly) {
+	static const Common::Point switches[] = {{171, 293}, {265, 310}, {174, 334}, {265, 352}};
+	const Common::Point origin(20, 15);
+	const auto folder = section.join("PUZZLE/P42");
+	const auto package = folder.appendComponent("PUZZLE.PL");
+	bool left = flags.getValOrDefault(firstFlag);
+	bool right = flags.getValOrDefault(firstFlag + 1);
+	bool lowered = flags.getValOrDefault(firstFlag + 2);
+
+	Image::PCXDecoder backgrounds[2];
+	for (uint i = 0; i < ARRAYSIZE(backgrounds); ++i) {
+		Common::ScopedPtr<Common::SeekableReadStream> file(openPuzzleMember(data, package, i ? "P42_BG2.PCX" : "P42_BG.PCX"));
+		if (!file || !backgrounds[i].loadStream(*file) || backgrounds[i].getSurface()->w != 600 ||
+		    backgrounds[i].getSurface()->h > 465 || backgrounds[i].getSurface()->format.bytesPerPixel != 1) {
+			warning("Black Dahlia: cannot load P42 background %u", i);
+			return false;
+		}
+	}
+	Graphics::ManagedSurface mechanisms[4], knobs[4], masks[4], display;
+	const auto loadSprite = [&](const char *prefix, uint i, Graphics::ManagedSurface &surface) {
+		const auto name = Common::String::format("P42_%s%u.BBM", prefix, i);
+		Common::ScopedPtr<Common::SeekableReadStream> file(openPuzzleMember(data, package, name));
+		if (file && loadPaddedPbm(*file, surface))
+			return true;
+		warning("Black Dahlia: cannot load P42 sprite %s", name.c_str());
+		return false;
+	};
+	for (uint i = 0; i < ARRAYSIZE(switches); ++i) {
+		if (!loadSprite("L", i, mechanisms[i]) || !loadSprite("O", i, knobs[i]) || !loadSprite("PR", i, masks[i]))
+			return false;
+	}
+	const auto draw = [&]() {
+		display.copyFrom(*backgrounds[lowered].getSurface());
+		display.transBlitFrom(mechanisms[left ? 2 : 0], Common::Point(145, 148), 255);
+		display.transBlitFrom(mechanisms[right ? 1 : 3], Common::Point(332, 181), 255);
+		display.transBlitFrom(knobs[left ? 2 : 0], Common::Point(159, 267), 255);
+		display.transBlitFrom(knobs[right ? 1 : 3], Common::Point(255, 290), 255);
+		_system->getPaletteManager()->setPalette(backgrounds[lowered].getPalette());
+		_system->fillScreen(0);
+		_system->copyRectToScreen(display.getPixels(), display.pitch, origin.x, origin.y, display.w, display.h);
+		_system->updateScreen();
+	};
+	const auto hit = [&](const Common::Point &pos) {
+		const bool enabled[] = {!left, right, left, !right};
+		for (uint i = 0; i < ARRAYSIZE(switches); ++i) {
+			const auto xy = pos - origin - switches[i];
+			if (enabled[i] && xy.x >= 0 && xy.y >= 0 && xy.x < masks[i].w && xy.y < masks[i].h &&
+			    *static_cast<const byte *>(masks[i].getBasePtr(xy.x, xy.y)) != 255)
+				return int(i);
+		}
+		return -1;
+	};
+	const auto leave = [&](const Common::Point &pos) {
+		return Common::Rect(origin.x, origin.y, origin.x + 600, origin.y + 75).contains(pos);
+	};
+	Audio::SoundHandle movement;
+	const auto press = [&](int target) {
+		const bool useLeft = target == 0 || target == 2;
+		if (useLeft)
+			left = target == 0;
+		else
+			right = target == 3;
+		_mixer->stopHandle(movement);
+		auto *file = openPuzzleMember(data, package, target == 0 || target == 3 ? "P42LEFT.WAV" : "P42RIGHT.WAV");
+		auto *wave = file ? Audio::makeWAVStream(file, DisposeAfterUse::YES) : nullptr;
+		if (wave)
+			_mixer->playStream(Audio::Mixer::kSFXSoundType, &movement, wave);
+		draw();
+		if (left && right && !lowered) {
+			if (!playSceneMovie(data, folder.appendComponent("P42ROPE.TSH"))) {
+				warning("Black Dahlia: cannot play P42 rope movie");
+				return false;
+			}
+			lowered = true;
+			draw();
+		}
+		return true;
+	};
+	draw();
+	bool ok = true;
+	if (verifyOnly) {
+		for (int target : {0, 2, 0, 3}) {
+			const auto point = switches[target] + origin + Common::Point(15, 15);
+			if (hit(point) != target || !press(target)) {
+				warning("Black Dahlia: cannot activate P42 switch %d", target);
+				ok = false;
+				break;
+			}
+		}
+		ok = ok && left && right && lowered;
+	} else {
+		ScriptMouse mouse(data);
+		if (!mouse.showDefault())
+			return false;
+		bool closed = false;
+		while (!closed && ok && !shouldQuit()) {
+			const auto pos = _eventMan->getMousePos();
+			mouse.select(hit(pos) >= 0 ? 9 : leave(pos) ? 11 : 0);
+			mouse.advance(_system->getMillis());
+			updateSceneMusic();
+			_system->updateScreen();
+			Common::Event event;
+			while (!closed && ok && _eventMan->pollEvent(event)) {
+				if (event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE) {
+					closed = true;
+				} else if (event.type == Common::EVENT_LBUTTONUP) {
+					const int target = hit(event.mouse);
+					if (target >= 0) {
+						ok = press(target);
+						mouse.showDefault();
+					} else {
+						closed = leave(event.mouse);
+					}
+				}
+			}
+			_system->delayMillis(10);
+		}
+	}
+	_mixer->stopHandle(movement);
+	if (!ok || shouldQuit())
+		return false;
+	flags[firstFlag] = left;
+	flags[firstFlag + 1] = right;
+	flags[firstFlag + 2] = lowered;
+	if (lowered)
+		debug(1, "Black Dahlia: lowered the P42 rope with both winch switches");
 	return true;
 }
 
@@ -9076,7 +9213,7 @@ bool BlackDahliaEngine::verifyVault(Common::FSDirectory &data) {
 	return true;
 }
 
-bool BlackDahliaEngine::verifyTreasureKeys(Common::FSDirectory &data, bool secondDoor) {
+bool BlackDahliaEngine::verifyTreasureKeys(Common::FSDirectory &data, int doorCount) {
 	const auto section = readDiscSection(data, 7);
 	AgesPanorama entrance;
 	Common::Array<Audio::SoundHandle> samples;
@@ -9097,7 +9234,7 @@ bool BlackDahliaEngine::verifyTreasureKeys(Common::FSDirectory &data, bool secon
 	    !_flags.getValOrDefault(235) || !_flags.getValOrDefault(341) || !next.script.empty())
 		return false;
 	debug(1, "Black Dahlia: verified the first E03 door, treasure film and interactive return");
-	if (secondDoor) {
+	if (doorCount >= 2) {
 		const uint door = 2;
 		if (room->events.size() <= door || room->events[door].offset != 0x0d3d || !supportsViewHotspot(script, *room, door))
 			return false;
@@ -9106,6 +9243,28 @@ bool BlackDahliaEngine::verifyTreasureKeys(Common::FSDirectory &data, bool secon
 		    !_flags.getValOrDefault(236) || !_flags.getValOrDefault(345) || !next.script.empty())
 			return false;
 		debug(1, "Black Dahlia: verified the second E03 door and its treasure film");
+	}
+	if (doorCount >= 3) {
+		const auto event = Common::find_if(room->events.begin(), room->events.end(), [](const AgesEvent &candidate) {
+			return candidate.offset == 0x0f54;
+		});
+		if (event == room->events.end()) {
+			warning("Black Dahlia: cannot find the third E03 door");
+			return false;
+		}
+		const uint door = event - room->events.begin();
+		if (!supportsViewHotspot(script, *room, door)) {
+			warning("Black Dahlia: unsupported third E03 door event");
+			return false;
+		}
+		state.enabled[door] = true;
+		if (!runViewCalls(data, section, script, *room, door, state, {}, true, entrance.script, &next) ||
+		    !_flags.getValOrDefault(237) || !_flags.getValOrDefault(238) || !_flags.getValOrDefault(239) ||
+		    !next.script.baseName().equalsIgnoreCase("e05.aex")) {
+			warning("Black Dahlia: third E03 door did not transfer to E05");
+			return false;
+		}
+		debug(1, "Black Dahlia: verified the third E03 door and the transfer to E05");
 	}
 	return true;
 }
@@ -10990,8 +11149,8 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 63) {
 		if (!verifyVault(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare la serratura di E02.");
-	} else if (bootMode == 64 || bootMode == 65) {
-		if (!verifyTreasureKeys(data, bootMode == 65))
+	} else if (bootMode >= 64 && bootMode <= 66) {
+		if (!verifyTreasureKeys(data, bootMode - 63))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare le porte del tesoro di E03.");
 	} else if (bootMode == 55) {
 		if (!showDoorSymbols(data, readDiscSection(data, 5), _flags, 228, true) || !_flags.getValOrDefault(228))

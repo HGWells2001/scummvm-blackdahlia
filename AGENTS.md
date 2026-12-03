@@ -81,3 +81,5 @@
 - Il modo 56 collauda la mappa della torre C40, il secondo hotspot che richiama P35, il reset della sequenza e il trasferimento a C41A. Dopo modifiche alla mappa abbinalo ai modi 13, 19, 30 e 50.
 
 - Il modo 65 verifica P40 e P41 in sequenza, inclusi il tentativo errato, gli otto avanzamenti e il ritorno dal tesoro. Dopo modifiche ai dettagli abbinalo ai modi 34 e 39.
+
+- Il modo 66 collauda le tre porte di E03 e cerca il trasferimento a E05. Durante la ripresa del ramo di sviluppo abbinalo ai modi 7, 34 e 39, con timeout di 590 secondi.

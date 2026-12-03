@@ -328,3 +328,7 @@ Le chiamate di tipo 5 possono anche riprodurre WAV. E03 a `0x0cab` chiama VO403B
 ### Leve della seconda porta di E03
 
 Il comando 40 a `0x0d66` invoca P41 tramite il dispatch a `0x40793b` e la routine `0x429828`. P41.INI fornisce i pesi delle sette leve e la somma obiettivo. La routine a `0x429f0b` calcola la somma in funzione delle posizioni. Con esito corretto la tabella a `0x498de0` definisce gli otto segmenti del filmato. Ogni tentativo errato riproduce un breve avanzamento seguito dal ritorno del braccio. L'ottavo segmento corretto arriva al fotogramma 205 e `0x429ffc` imposta 236. La prova 65 copre entrambi gli esiti e la ripresa della porta fino al tesoro.
+
+### Argano della terza porta di E03
+
+Nel PE Windows con SHA256 `df9a2634e3f6403d37a019a28b2a16ea53e66fbbdbd1fb647fb29cde810c9c43`, il comando 41 a `0x0f7d` invoca P42 dal dispatch a `0x407951` verso `0x42a498`. A `0x42a539`, `0x42a553` e `0x42a56f` legge il flag di base e i due successivi. La tabella a `0x498e00` contiene le quattro posizioni delle maschere. Gli hotspot 0 e 3 impostano rispettivamente 237 e 238. Gli hotspot 2 e 1 li azzerano. Quando i due sono attivi, `0x42acec` imposta 239 e `0x42ad03` richiama P42ROPE.TSH. L'uscita registra i tre valori a `0x42adba`, `0x42add1` e `0x42adea`. Gli asset sono in P4A/PUZZLE/P42 e sono letti sul posto. L'evento del tesoro a `0x11d9` contiene il trasferimento verso E05.
