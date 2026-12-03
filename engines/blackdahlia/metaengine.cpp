@@ -277,6 +277,7 @@ private:
 	                   uint16 resultFlag, bool verifyOnly);
 	bool verifyVault(Common::FSDirectory &data);
 	bool verifyWinchChase(Common::FSDirectory &data, int outcome);
+	bool verifyCryptRoute(Common::FSDirectory &data);
 	bool showTreasureKeys(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
 	                      uint16 resultFlag, bool verifyOnly);
 	bool verifyTreasureKeys(Common::FSDirectory &data, int doorCount);
@@ -3843,7 +3844,9 @@ static bool supportsScriptTransfer(const AgesEntryResult &result) {
 	for (const auto &action : result.actions) {
 		if (action.kind != AgesEntryAction::kPlayMovie && action.kind != AgesEntryAction::kSetSubtitle &&
 		    action.kind != AgesEntryAction::kStopSample && action.kind != AgesEntryAction::kClearLightingTable &&
-		    action.kind != AgesEntryAction::kDisableFlashlight &&
+		    action.kind != AgesEntryAction::kDisableFlashlight && action.kind != AgesEntryAction::kSetViewVisibility &&
+		    action.kind != AgesEntryAction::kSetNextNode && action.kind != AgesEntryAction::kSetCentering &&
+		    action.kind != AgesEntryAction::kSetHelp &&
 		    !(action.kind == AgesEntryAction::kSetMusic && (action.media.equalsIgnoreCase("stop") ||
 		      action.media.equalsIgnoreCase("fade") || action.media.equalsIgnoreCase("restore"))))
 			return false;
@@ -3967,6 +3970,10 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 			return false;
 		for (const auto &action : step.actions) {
 			switch (action.kind) {
+			case AgesEntryAction::kSetViewVisibility:
+				if (action.first)
+					_system->updateScreen();
+				break;
 			case AgesEntryAction::kSetExitSave:
 				if (action.first || !supportsGameEnd(step))
 					return false;
@@ -3986,6 +3993,12 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 				break;
 			case AgesEntryAction::kSetInteraction:
 				enabled[action.first] = action.second != 0;
+				break;
+			case AgesEntryAction::kSetHelp:
+				break;
+			case AgesEntryAction::kSetCentering:
+				if (!state.panorama.empty())
+					presentPanorama(*state.panorama.surfacePtr(), int(action.second) - kWidth / 2, nullptr, action.first);
 				break;
 			case AgesEntryAction::kSetNextNode:
 				horizontalOffset = int(action.second) - kWidth / 2;
@@ -9742,6 +9755,74 @@ bool BlackDahliaEngine::verifyWinchChase(Common::FSDirectory &data, int outcome)
 	return true;
 }
 
+bool BlackDahliaEngine::verifyCryptRoute(Common::FSDirectory &data) {
+	AgesPanorama current;
+	Common::Array<Audio::SoundHandle> samples;
+	const auto section = readDiscSection(data, 8);
+	AgesScript script;
+	if (section.empty() || !runScriptChain(data, "e07", {}, "e05", section, _flags, _sceneFlags, current, samples) ||
+	    current.blockOffset != 0x3e7e || !loadAgesScript(data, current.script, script))
+		return false;
+	static const uint16 destinations[] = {0x3f5b, 0x55f3, 0x5712, 0x446f, 0x58f1};
+	for (const uint16 target : destinations) {
+		const auto *view = findView(script, &current, current.media);
+		ViewInteractionState state;
+		Image::PCXDecoder frame;
+		bool display = true;
+		if (!view || !loadSceneImage(data, current.media, frame, true) ||
+		    !enterOfficeView(data, section, script, *view, state, display))
+			return false;
+		Common::Array<Common::String> labels;
+		Common::Array<PanoramaHotspot> regions;
+		const auto links = linkedPanoramas(data, script, &current, current.script, current.media, labels, regions, &_flags, &_sceneFlags);
+		const auto link = Common::find_if(links.begin(), links.end(), [target](const PanoramaLink &candidate) {
+			return candidate.view.blockOffset == target && !candidate.movies.empty();
+		});
+		AgesPanorama next;
+		if (link == links.end() || !walkScriptView(data, section, script, *view, *link, state, next, frame.getSurface())) {
+			warning("Black Dahlia: could not walk to E07 block 0x%x", target);
+			return false;
+		}
+		current = Common::move(next);
+	}
+	if (current.entryHeading != 300 || !previewScene(data, 1, &current))
+		return false;
+	_savePanorama = current;
+	_saveAvailable = true;
+	const auto saved = saveGameState(76, "E07 compass regression");
+	_saveAvailable = false;
+	AgesPanorama restored;
+	if (saved.getCode() != Common::kNoError || loadGameState(76).getCode() != Common::kNoError ||
+	    !consumeLoadedGame(data, restored) || restored.entryColumn != current.entryColumn ||
+	    restored.entryHeading != current.entryHeading || _flashlightFrames.size() != 11 || _compass.empty())
+		return false;
+	const auto *room = findView(script, &restored, restored.media);
+	if (!room)
+		return false;
+	const auto event = Common::find_if(room->events.begin(), room->events.end(), [](const AgesEvent &candidate) {
+		return candidate.offset == 0x59e3;
+	});
+	if (event == room->events.end())
+		return false;
+	const uint exit = event - room->events.begin();
+	ViewInteractionState state;
+	bool display = true;
+	AgesPanorama temple;
+	if (!enterOfficeView(data, section, script, *room, state, display) || !supportsViewHotspot(script, *room, exit)) {
+		warning("Black Dahlia: E07/N19 exit is unavailable");
+		return false;
+	}
+	state.enabled[exit] = true;
+	if (!runViewCalls(data, section, script, *room, exit, state, {}, false, current.script, &temple) ||
+	    !temple.script.baseName().equalsIgnoreCase("E11.AEX") || temple.blockOffset != 0x0c6f ||
+	    !_flashlightFrames.empty() || !_compass.empty()) {
+		warning("Black Dahlia: E07/N19 exit did not reach E11's third door");
+		return false;
+	}
+	debug(1, "Black Dahlia: verified the crypt route through E07/N19 to the third temple door");
+	return true;
+}
+
 bool BlackDahliaEngine::verifyC22C(Common::FSDirectory &data) {
 	const auto section = readDiscSection(data, 4);
 	const Common::Path scriptPath("BDAHLIA/SCRIPT/C22C.AEX");
@@ -10483,6 +10564,7 @@ bool BlackDahliaEngine::runScriptChain(Common::FSDirectory &data, Common::String
 	Common::Path ambientPath;
 	byte ambientVolume = 100;
 	bool emergencySave = false;
+	bool preserveAmbient = false;
 	int horizontalOffset = 0;
 	int verticalOffset = -1;
 	for (uint transfers = 0; transfers < 32 && !shouldQuit(); ++transfers) {
@@ -10578,11 +10660,24 @@ bool BlackDahliaEngine::runScriptChain(Common::FSDirectory &data, Common::String
 					break;
 				}
 				case AgesEntryAction::kSetLoopVolume:
-					if (!ambientName.equalsIgnoreCase(action.media))
-						return false;
 					ambientVolume = action.first;
-					_mixer->setChannelVolume(ambient.handle, action.first * Audio::Mixer::kMaxChannelVolume / 100);
+					if (ambientName.equalsIgnoreCase(action.media)) {
+						_mixer->setChannelVolume(ambient.handle, action.first * Audio::Mixer::kMaxChannelVolume / 100);
+					} else if (ambientName.empty() && _sceneAmbientPath.baseName().equalsIgnoreCase(action.media)) {
+						preserveAmbient = true;
+					} else {
+						return false;
+					}
 					break;
+				case AgesEntryAction::kOpenDetail: {
+					const auto *subroutine = script.findDetail(action.first);
+					AgesEntryResult nested;
+					if (!subroutine || subroutine->kind != 2 || !subroutine->media.empty() ||
+					    !script.executeViewInit(*subroutine, previousScript, flags, sceneFlags, nested) ||
+					    nested.view || !nested.script.empty() || !nested.actions.empty())
+						return false;
+					break;
+				}
 				case AgesEntryAction::kSelectDisc: {
 					const int target = readScriptGeography(data, action.media) / 100;
 					if (target > 0) {
@@ -10718,11 +10813,15 @@ bool BlackDahliaEngine::runScriptChain(Common::FSDirectory &data, Common::String
 			panorama.blockOffset = result.view->offset;
 			panorama.horizontalOffset = horizontalOffset;
 			panorama.verticalOffset = verticalOffset;
-			_mixer->stopHandle(_sceneAmbient);
-			_sceneAmbient = ambient.handle;
-			_sceneAmbientPath = Common::move(ambientPath);
+			if (preserveAmbient && ambientPath.empty()) {
+				_mixer->setChannelVolume(_sceneAmbient, ambientVolume * Audio::Mixer::kMaxChannelVolume / 100);
+			} else {
+				_mixer->stopHandle(_sceneAmbient);
+				_sceneAmbient = ambient.handle;
+				_sceneAmbientPath = Common::move(ambientPath);
+				ambient.transferred = true;
+			}
 			_sceneAmbientVolume = ambientVolume;
-			ambient.transferred = true;
 			_flags = Common::move(flags);
 			_sceneFlags = Common::move(sceneFlags);
 			if (emergencySave && _playingStory) {
@@ -11659,6 +11758,9 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 63) {
 		if (!verifyVault(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare la serratura di E02.");
+	} else if (bootMode == 71) {
+		if (!verifyCryptRoute(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare il percorso nella cripta E07.");
 	} else if (bootMode >= 68 && bootMode <= 70) {
 		if (!verifyWinchChase(data, bootMode - 68))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il percorso dell'argano in E05.");
