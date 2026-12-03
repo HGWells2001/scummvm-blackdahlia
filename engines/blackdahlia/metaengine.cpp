@@ -5,6 +5,7 @@
 #include "blackdahlia/ages.h"
 #include "blackdahlia/iavf.h"
 #include "blackdahlia/panmouse.h"
+#include "blackdahlia/vaultlock.h"
 
 #include "audio/audiostream.h"
 #include "audio/decoders/raw.h"
@@ -264,6 +265,9 @@ private:
 	                    uint16 resultFlag, bool verifyOnly);
 	bool verifyC41Candles(Common::FSDirectory &data);
 	bool verifySecretHall(Common::FSDirectory &data);
+	bool showVaultLock(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
+	                   uint16 resultFlag, bool verifyOnly);
+	bool verifyVault(Common::FSDirectory &data);
 	bool showDoorSymbols(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
 	                     uint16 resultFlag, bool verifyOnly);
 	bool verifyC29Sullivan(Common::FSDirectory &data);
@@ -3064,16 +3068,16 @@ uint16 BlackDahliaEngine::chooseDialogue(Common::FSDirectory &data, const Common
 }
 
 static bool isSinglePageDocument(const AgesBlock &document) {
-	if (document.kind != 2 || document.events.size() != 2 ||
-	    document.events[0].kind != 6 || document.events[1].kind != 9)
-		return false;
 	const auto oneAction = [](const AgesEvent &event, byte opcode) {
 		const auto &instructions = event.instructions;
 		return (instructions.size() == 2 && instructions[0].opcode == opcode) ||
 		       (instructions.size() == 4 && instructions[0].opcode == 0x22 &&
 		        instructions[1].opcode == 0x2d && instructions[2].opcode == opcode);
 	};
-	return oneAction(document.events[0], 0x1b) && oneAction(document.events[1], 0x2f);
+	if (document.kind == 0 && isLocalName(document.media, ".pcx"))
+		return document.events.size() == 1 && document.events[0].kind == 9 && oneAction(document.events[0], 0x2f);
+	return document.kind == 2 && document.events.size() == 2 && document.events[0].kind == 6 &&
+	       document.events[1].kind == 9 && oneAction(document.events[0], 0x1b) && oneAction(document.events[1], 0x2f);
 }
 
 static Common::String inventorySignal(Common::FSDirectory &data, uint16 flag, const Common::String &viewName,
@@ -3688,7 +3692,7 @@ static bool isPanoramaDocumentCall(const AgesScript &script, const AgesCall &cal
 }
 
 static bool isPanoramaPuzzleCall(const AgesCall &call) {
-	return call.kind == AgesCall::kCommand && (call.target == 21 || call.target == 27 || call.target == 35);
+	return call.kind == AgesCall::kCommand && (call.target == 21 || call.target == 27 || call.target == 35 || call.target == 38);
 }
 
 static bool supportsScriptTransfer(const AgesEntryResult &result) {
@@ -3888,6 +3892,10 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 				_notebook.push_back(Common::move(text));
 				break;
 			}
+			case AgesEntryAction::kVaultLock:
+				if (!showVaultLock(data, section, flags, action.first, testDetail))
+					return false;
+				break;
 			case AgesEntryAction::kTowerButtons:
 				if (!showTowerButtons(data, section, flags, action.first, testDetail))
 					return false;
@@ -5722,6 +5730,186 @@ static bool loadPaddedPbm(Common::SeekableReadStream &stream, Graphics::ManagedS
 	return false;
 }
 
+
+bool BlackDahliaEngine::showVaultLock(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
+                                       uint16 resultFlag, bool verifyOnly) {
+	if (flags.getValOrDefault(resultFlag))
+		return true;
+	static const Common::Point barPositions[] = {{223, 16}, {311, 16}, {456, 159}, {456, 244},
+	                                             {312, 377}, {226, 377}, {78, 243}, {78, 160}};
+	const auto folder = section.join("PUZZLE/P39");
+	const auto package = folder.appendComponent("PUZZLE.PL");
+	Common::File rulesFile;
+	Common::INIFile config;
+	if (!rulesFile.open(folder.appendComponent("P39_INI.INI"), data) || !config.loadFromStream(rulesFile))
+		return false;
+	VaultLock::Rule rules[VaultLock::kBars];
+	for (int bar = 0; bar < VaultLock::kBars; ++bar) {
+		const auto sectionName = Common::String::format("BAR %d", bar);
+		for (int i = 0; i < VaultLock::kSteps; ++i) {
+			const auto readPoint = [&](const char *name, byte &point) {
+				Common::String value;
+				if (!config.getKey(Common::String::format("%s pt%d", name, i), sectionName, value))
+					return false;
+				value.trim();
+				char *end;
+				const long number = strtol(value.c_str(), &end, 10);
+				if (end == value.c_str() || *end || number < 0 || number > VaultLock::kFrames)
+					return false;
+				point = number;
+				return true;
+			};
+			if (!readPoint("open", rules[bar].opens[i]) || !readPoint("close", rules[bar].closes[i]))
+				return false;
+		}
+	}
+	Common::ScopedPtr<Common::SeekableReadStream> backgroundFile(openPuzzleMember(data, package, "P39_BG.PCX"));
+	Image::PCXDecoder background;
+	if (!backgroundFile || !background.loadStream(*backgroundFile) ||
+	    background.getSurface()->w > kWidth || background.getSurface()->h > kHeight)
+		return false;
+	Graphics::ManagedSurface bars[VaultLock::kBars][11];
+	for (int bar = 0; bar < VaultLock::kBars; ++bar) {
+		for (int i = 0; i < 11; ++i) {
+			Common::ScopedPtr<Common::SeekableReadStream> sprite(
+			    openPuzzleMember(data, package, Common::String::format("P39_K%d%d.BBM", bar, i)));
+			if (!sprite || !loadPaddedPbm(*sprite, bars[bar][i]))
+				return false;
+		}
+	}
+	Common::Array<Graphics::ManagedSurface> images, masks;
+	const auto loadFrames = [&](const char *member, Common::Array<Graphics::ManagedSurface> &frames) {
+		Video::SmackerDecoder movie;
+		auto *stream = openPuzzleMember(data, package, member);
+		if (!stream || !movie.loadStream(stream) || movie.getWidth() != 312 || movie.getHeight() != 300 ||
+		    movie.getFrameCount() != VaultLock::kFrames)
+			return false;
+		frames.resize(VaultLock::kFrames);
+		for (auto &frame : frames) {
+			const auto *next = movie.decodeNextFrame();
+			if (!next || next->format.bytesPerPixel != 1)
+				return false;
+			frame.copyFrom(*next);
+		}
+		return true;
+	};
+	if (!loadFrames("P39_SMK.SMK", images) || !loadFrames("P39_HS.SMK", masks))
+		return false;
+
+	VaultLock lock(rules);
+	Graphics::ManagedSurface display;
+	const Common::Point origin(20, 15), lever(126, 76);
+	const auto draw = [&](byte changed = 0, int animation = 10) {
+		display.copyFrom(*background.getSurface());
+		display.transBlitFrom(images[lock.frame() - 1], lever, 4);
+		for (int bar = 0; bar < VaultLock::kBars; ++bar) {
+			const int phase = changed & (1U << bar) ? animation : 10;
+			display.transBlitFrom(bars[bar][lock.isOpen(bar) ? 10 - phase : phase], barPositions[bar], 255);
+		}
+		_system->getPaletteManager()->setPalette(background.getPalette());
+		_system->fillScreen(0);
+		_system->copyRectToScreen(display.getPixels(), display.pitch, origin.x, origin.y, display.w, display.h);
+		_system->updateScreen();
+	};
+	const auto grip = [&](const Common::Point &pos) {
+		const auto local = pos - origin - lever;
+		const auto &mask = masks[lock.frame() - 1];
+		return Common::Rect(mask.w, mask.h).contains(local) &&
+		       *static_cast<const byte *>(mask.getBasePtr(local.x, local.y)) != 255;
+	};
+	const auto playSound = [&](const char *name) {
+		auto *sample = openPuzzleMember(data, package, name);
+		auto *wave = sample ? Audio::makeWAVStream(sample, DisposeAfterUse::YES) : nullptr;
+		Audio::SoundHandle handle;
+		if (wave)
+			_mixer->playStream(Audio::Mixer::kSFXSoundType, &handle, wave);
+		return handle;
+	};
+	const auto move = [&](VaultLock::Direction direction, bool animate) {
+		byte changed;
+		bool detent;
+		if (!lock.move(direction, changed, detent))
+			return false;
+		if (animate && detent)
+			playSound("P39_LEVR.WAV");
+		if (animate && changed) {
+			const auto piston = playSound("P39PISTN.WAV");
+			for (int step = 0; step < 11 && !shouldQuit(); ++step) {
+				draw(changed, step);
+				updateSceneMusic();
+				_system->delayMillis(56);
+			}
+			_mixer->stopHandle(piston);
+			playSound("P39_END.WAV");
+		}
+		draw();
+		return true;
+	};
+	draw();
+	if (verifyOnly) {
+		if (!grip(origin + lever + Common::Point(155, 146)) || lock.solved())
+			return false;
+		struct Drag {
+			VaultLock::Direction direction;
+			int frames;
+		};
+		const Drag route[] = {{VaultLock::kUp, 10}, {VaultLock::kLeft, 10}, {VaultLock::kRight, 10},
+		                      {VaultLock::kDown, 10}, {VaultLock::kUp, 10}, {VaultLock::kRight, 10},
+		                      {VaultLock::kLeft, 20}, {VaultLock::kDown, 20}, {VaultLock::kRight, 10},
+		                      {VaultLock::kUp, 10}, {VaultLock::kDown, 10}, {VaultLock::kRight, 10},
+		                      {VaultLock::kUp, 10}, {VaultLock::kLeft, 20}, {VaultLock::kRight, 10}};
+		for (const auto &step : route) {
+			for (int frame = 0; frame < step.frames && !lock.solved(); ++frame) {
+				if (!move(step.direction, false))
+					return false;
+			}
+		}
+	} else {
+		ScriptMouse mouse(data);
+		if (!mouse.showDefault())
+			return false;
+		bool dragging = false;
+		Common::Point anchor;
+		const auto canLeave = [](const Common::Point &pos) {
+			return Common::Rect(15, 20, 129, 470).contains(pos) || Common::Rect(475, 20, 615, 470).contains(pos);
+		};
+		while (!shouldQuit() && !lock.solved()) {
+			Common::Event event;
+			while (!lock.solved() && _eventMan->pollEvent(event)) {
+				if (event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE)
+					return true;
+				if (event.type == Common::EVENT_LBUTTONDOWN) {
+					dragging = grip(event.mouse);
+					anchor = event.mouse;
+					if (!dragging && canLeave(event.mouse))
+						return true;
+				} else if (event.type == Common::EVENT_LBUTTONUP || event.type == Common::EVENT_FOCUS_LOST) {
+					dragging = false;
+				} else if (event.type == Common::EVENT_MOUSEMOVE && dragging) {
+					const int dx = event.mouse.x - anchor.x;
+					const int dy = event.mouse.y - anchor.y;
+					if (MAX(ABS(dx), ABS(dy)) <= 10)
+						continue;
+					const auto direction = ABS(dx) > ABS(dy) ? (dx > 0 ? VaultLock::kRight : VaultLock::kLeft) :
+					                                           (dy > 0 ? VaultLock::kDown : VaultLock::kUp);
+					if (move(direction, true))
+						anchor = event.mouse;
+				}
+			}
+			const auto pos = _eventMan->getMousePos();
+			mouse.select(dragging || grip(pos) ? 9 : canLeave(pos) ? 11 : 0);
+			mouse.advance(_system->getMillis());
+			updateSceneMusic();
+			_system->updateScreen();
+			_system->delayMillis(10);
+		}
+	}
+	if (!lock.solved() || shouldQuit())
+		return false;
+	flags[resultFlag] = true;
+	debug(1, "Black Dahlia: opened all eight P39 vault bars");
+	return true;
+}
 
 bool BlackDahliaEngine::showCandlePins(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
                                         uint16 resultFlag, bool verifyOnly) {
@@ -8405,6 +8593,37 @@ bool BlackDahliaEngine::verifySecretHall(Common::FSDirectory &data) {
 	return true;
 }
 
+bool BlackDahliaEngine::verifyVault(Common::FSDirectory &data) {
+	const auto section = readDiscSection(data, 7);
+	AgesPanorama entrance;
+	Common::Array<Audio::SoundHandle> samples;
+	AgesScript script;
+	Common::String entryNote;
+	if (section.empty() || !readGameText(data, 326, entryNote) ||
+	    !runScriptChain(data, "e02", {}, "cd4", section, _flags, _sceneFlags, entrance, samples) ||
+	    entrance.blockOffset != 0x1656 || Common::find(_notebook.begin(), _notebook.end(), entryNote) == _notebook.end() ||
+	    !loadAgesScript(data, entrance.script, script))
+		return false;
+	const auto *room = findView(script, &entrance, entrance.media);
+	ViewInteractionState state;
+	bool display = true;
+	const uint detail = 0, lock = 2, otherSide = 3;
+	if (!room || room->events.size() <= otherSide || room->events[lock].offset != 0x16de ||
+	    !enterOfficeView(data, section, script, *room, state, display) ||
+	    !supportsViewHotspot(script, *room, detail) || !supportsViewHotspot(script, *room, lock) ||
+	    !supportsViewHotspot(script, *room, otherSide))
+		return false;
+	state.enabled[detail] = true;
+	state.enabled[otherSide] = true;
+	AgesPanorama passage;
+	if (!runViewCalls(data, section, script, *room, detail, state, {}, true) ||
+	    !runViewCalls(data, section, script, *room, otherSide, state, {}, true, entrance.script, &passage) ||
+	    !_flags.getValOrDefault(234) || !passage.script.baseName().equalsIgnoreCase("e03.aex"))
+		return false;
+	debug(1, "Black Dahlia: verified E02's detail, delegated lock hotspot and transfer into E03");
+	return true;
+}
+
 bool BlackDahliaEngine::verifyC22C(Common::FSDirectory &data) {
 	const auto section = readDiscSection(data, 4);
 	const Common::Path scriptPath("BDAHLIA/SCRIPT/C22C.AEX");
@@ -9577,6 +9796,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	const bool c22c = scriptName.equalsIgnoreCase("C22C.AEX");
 	const bool museum = scriptName.equalsIgnoreCase("C23C.AEX");
 	const bool firstDream = scriptName.equalsIgnoreCase("D02A.AEX");
+	const bool vault = scriptName.equalsIgnoreCase("E02.AEX");
 	const bool towerAnnex = scriptName.equalsIgnoreCase("C41B.AEX");
 	const bool towerMuseum = scriptName.equalsIgnoreCase("C41A.AEX") || towerAnnex;
 	const bool thirdCity = scriptName.equalsIgnoreCase("C29A.AEX") || scriptName.equalsIgnoreCase("C30A.AEX") ||
@@ -9585,7 +9805,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	const bool timedExterior = scriptName.equalsIgnoreCase("C26A.AEX") || scriptName.equalsIgnoreCase("C22B.AEX");
 	if (!singlePass && (ownOffice || firstLocation || depot || library || club || ernie || encounter || school ||
 	                   residence || office || apartment || c26b || c22c || museum || timedExterior || thirdCity ||
-	                   firstDream || poolDream || towerMuseum)) {
+	                   firstDream || poolDream || towerMuseum || vault)) {
 		const auto *view = findView(sceneScript, panorama, media);
 		if (view && ((ownOffice && (view->name.equalsIgnoreCase("C02N1") || view->name.equalsIgnoreCase("N2"))) ||
 		             ((firstLocation || encounter || school || thirdCity) && view->name.equalsIgnoreCase("N1")) ||
@@ -9597,6 +9817,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 		             ((museum || towerMuseum) && (view->name.equalsIgnoreCase("N1") || view->name.equalsIgnoreCase("N2") ||
 		                         view->name.equalsIgnoreCase("N3"))) ||
 		             (towerAnnex && (view->name.equalsIgnoreCase("N4") || view->name.equalsIgnoreCase("N5"))) ||
+		             (vault && (view->name.equalsIgnoreCase("N1") || view->name.equalsIgnoreCase("N2"))) ||
 		             (c22c && (view->name.equalsIgnoreCase("N1") || view->name.equalsIgnoreCase("N2") ||
 		                       view->name.equalsIgnoreCase("C22N3"))) ||
 		             (timedExterior && (view->name.equalsIgnoreCase("C26N0") || view->name.equalsIgnoreCase("C22N0"))) ||
@@ -10280,6 +10501,9 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 62) {
 		if (!verifySecretHall(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il passaggio segreto verso CD4.");
+	} else if (bootMode == 63) {
+		if (!verifyVault(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare la serratura di E02.");
 	} else if (bootMode == 55) {
 		if (!showDoorSymbols(data, readDiscSection(data, 5), _flags, 228, true) || !_flags.getValOrDefault(228))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il puzzle della porta.");

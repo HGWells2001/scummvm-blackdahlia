@@ -312,3 +312,9 @@ C41B/N2 a `0x1812` rende disponibile il dettaglio dei candelabri dopo CIN339B2. 
 C41B usa DE3D4B all'ingresso per selezionare N4 a `0x1c8e`. Il colloquio a `0x1cf0` disabilita entrambi gli hotspot del personaggio. In N5 l'evento ACTIVE a `0x1d8c` verifica PM341PA e lo riproduce dopo 100 decimi di secondo. La selezione a `0x1e65` riproduce JP341B e CIN342A e passa a CD4. Il modo 62 verifica l'attesa, le transizioni e l'ingresso in E02.
 
 Il comando 36 a `0x4078e3` chiama `0x426460`. Le tabelle a `0x49835c`, `0x4983ac` e `0x4983d4` definiscono le dieci maschere del mouse, le posizioni dei cinque filmati e le posizioni degli indicatori. Il gioco legge le variazioni per le cinque parti da P36.INI, le somma o sottrae a seconda del verso e limita gli indicatori a 0–2. Il confronto con i cinque valori di `0x498348` avviene a `0x426c62`. Il modo 59 verifica entrambe le direzioni di rotazione e il ramo positivo dello script.
+
+### Serratura di E02
+
+L'evento di E02 a `0x17a8` delega alla serratura a `0x16de` tramite `0x2b`. Il comando 38 in `0x1707` arriva alla routine P39 `0x427a4c` dal dispatch a `0x40790f`. I fotogrammi di P39_HS.SMK descrivono l'area della leva e P39_SMK.SMK ne descrive la resa. Il centro corrisponde al fotogramma 90. I tratti fra gli incroci sono costruiti a `0x427fc3` e gli incroci sono nelle tabelle `0x4984a8` e `0x4985a8`.
+
+La routine a `0x4283de` riconosce le dieci posizioni di arresto. Mantiene le ultime quattro posizioni distinte e a `0x428468` confronta la sequenza con le regole di apertura o chiusura di P39_INI.INI. Lo zero nelle regole accetta qualunque posizione. Dopo l'apertura delle otto sbarre, `0x4287bd` imposta 234. La prova 63 conferma l'entrata in E02, il dettaglio, la soluzione dal secondo hotspot e la ripresa dello script fino a E03.

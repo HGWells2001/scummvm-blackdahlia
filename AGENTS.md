@@ -68,6 +68,8 @@
 
 - Il modo 62 verifica il colloquio in C41B/N4, la camminata verso N5, l'evento differito e il passaggio a E02 tramite CD4. Usa almeno 590 secondi e abbinalo al modo 47 dopo modifiche agli eventi ACTIVE.
 
+- Il modo 63 verifica l'ingresso in E02, la voce 326, il dettaglio e la soluzione di P39 attraverso il secondo hotspot. Usa almeno 590 secondi fino a E03. Abbinalo ai modi 34 e 39 dopo modifiche ai dettagli statici.
+
 - Il modo 8 verifica anche il trascinamento verticale, l'accesso alla prima e all'ultima riga della sorgente, le aree interattive ai due limiti e l'animazione del puntatore AGES.
 
 - Il modo 54 collauda l'arrivo a C31A, le 19 schede del fascicolo, i due colloqui, il medaglione e la destinazione C40 sulla mappa. Usa almeno 340 secondi. Dopo modifiche alla gestione dei dettagli esegui anche i modi 34 e 39.

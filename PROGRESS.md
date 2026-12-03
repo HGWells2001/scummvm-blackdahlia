@@ -502,3 +502,9 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - I due vani segreti di C41B permettono il colloquio, la camminata N4 → N5, il filmato differito e il passaggio a CD4. Il quarto disco entra nel panorama N1 di E02 e registra la voce 326.
 - Build Windows Release x64, rilevamento e modi 62, 59, 58, 47 e 7 passati. Log in `%TEMP%/blackdahlia-tests-7902fce41f79464f84e8d950707f2bda`.
 - Riprendere da E02/N1 a `0x1656`. L'evento della serratura a `0x16de` invoca P39. Il modo 62 predispone DE3D4B, prodotto nel percorso della prova 61. La sequenza completa attraverso CD3B resta da verificare.
+
+## Ripresa dopo la serratura di E02
+
+- E02 presenta il dettaglio E02Z1 e la serratura P39 da entrambi i lati. La leva segue i collegamenti originali e le sequenze di P39_INI.INI aprono e richiudono le otto sbarre. L'esito imposta 234, riproduce CIN402A e apre E03/N1.
+- Build Windows Release x64, rilevamento e modi 63, 7, 34 e 39 passati. Log in `%TEMP%/blackdahlia-tests-bd604f7887654cc48c80b4810c6b533b` e `%TEMP%/blackdahlia-tests-21fd9c9a4aec4bf38d927131cbb46a8d`.
+- Riprendere da E03/N1 a `0x0b16`. La prima porta a `0x0b4c` apre il puzzle delle chiavi P40. Le due porte successive usano P41 e P42. Verificare anche la resa della leva e dei suoni di P39 sull'eseguibile originale.
