@@ -1919,6 +1919,7 @@ bool BlackDahliaEngine::showTaskList(Common::FSDirectory &data, const Common::Pa
 			}
 		}
 		mouse.advance(_system->getMillis());
+		_system->updateScreen();
 		_system->delayMillis(10);
 	}
 	return false;
@@ -2150,6 +2151,7 @@ bool BlackDahliaEngine::showLightTable(Common::FSDirectory &data, const Common::
 			}
 		}
 		mouse.advance(_system->getMillis());
+		_system->updateScreen();
 		_system->delayMillis(10);
 	}
 	_mixer->stopHandle(glass);
@@ -2319,6 +2321,7 @@ bool BlackDahliaEngine::showSatchel(Common::FSDirectory &data, const Common::Pat
 			}
 		}
 		mouse.advance(_system->getMillis());
+		_system->updateScreen();
 		_system->delayMillis(10);
 	}
 	return false;
@@ -2507,6 +2510,7 @@ bool BlackDahliaEngine::showTelephone(Common::FSDirectory &data, const Common::P
 			event.kbd.keycode = *testDial ? Common::KeyCode(*testDial++) : Common::KEYCODE_ESCAPE;
 		} else if (!_eventMan->pollEvent(event)) {
 			mouse.advance(_system->getMillis());
+			_system->updateScreen();
 			_system->delayMillis(10);
 			continue;
 		}
@@ -2676,6 +2680,7 @@ bool BlackDahliaEngine::visitDepotPhone(Common::FSDirectory &data, const Common:
 				mouse.showDefault();
 		}
 		mouse.advance(_system->getMillis());
+		_system->updateScreen();
 		_system->delayMillis(10);
 	}
 	return false;
@@ -3275,6 +3280,9 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 					updateSceneMusic();
 					Common::Event ignored;
 					while (_eventMan->pollEvent(ignored)) {}
+					updateCursor(_eventMan->getMousePos());
+					mouse.advance(_system->getMillis());
+					_system->updateScreen();
 					_system->delayMillis(5);
 				}
 				if (shouldQuit())
@@ -3665,9 +3673,7 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 		Common::Event event;
 		while (!closed && !shouldQuit()) {
 			updateSceneMusic();
-			updateCursor(_eventMan->getMousePos());
-			mouse.advance(_system->getMillis());
-			while (_eventMan->pollEvent(event)) {
+			while (!closed && _eventMan->pollEvent(event)) {
 				if (event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE)
 					closed = true;
 				if (armoireHandle && event.type == Common::EVENT_KEYDOWN && !event.kbdRepeat &&
@@ -3686,7 +3692,13 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 				if (index >= 0)
 					execute(index);
 			}
-			_system->delayMillis(10);
+			if (!closed && !shouldQuit()) {
+				updateCursor(_eventMan->getMousePos());
+				mouse.advance(_system->getMillis());
+				// The backend composites the cursor even when the page pixels are unchanged.
+				_system->updateScreen();
+				_system->delayMillis(10);
+			}
 		}
 	}
 	if (shouldQuit())
@@ -7334,6 +7346,8 @@ bool BlackDahliaEngine::showSealLock(Common::FSDirectory &data, const Common::Pa
 				draw();
 			}
 		}
+		mouse.advance(_system->getMillis());
+		_system->updateScreen();
 		_system->delayMillis(10);
 	}
 	return !shouldQuit();
@@ -7507,6 +7521,8 @@ bool BlackDahliaEngine::showSafeDial(Common::FSDirectory &data, const Common::Pa
 			if (flags.getValOrDefault(flag))
 				break;
 		}
+		mouse.advance(_system->getMillis());
+		_system->updateScreen();
 		_system->delayMillis(10);
 	}
 	return !shouldQuit();
@@ -7617,6 +7633,8 @@ bool BlackDahliaEngine::showTurnKey(Common::FSDirectory &data, const Common::Pat
 			if (flags.getValOrDefault(flag))
 				break;
 		}
+		mouse.advance(_system->getMillis());
+		_system->updateScreen();
 		_system->delayMillis(10);
 	}
 	return !shouldQuit();
@@ -7715,6 +7733,8 @@ bool BlackDahliaEngine::showDresserLock(Common::FSDirectory &data, const Common:
 				show();
 			}
 		}
+		mouse.advance(_system->getMillis());
+		_system->updateScreen();
 		_system->delayMillis(10);
 	}
 	return false;
@@ -8223,6 +8243,8 @@ bool BlackDahliaEngine::visitMovieDialogue(Common::FSDirectory &data, const Ages
 			_system->getPaletteManager()->setPalette(movie.getPalette(), 0, 256);
 			present(movie, *frame);
 		}
+		mouse.advance(_system->getMillis());
+		_system->updateScreen();
 		_system->delayMillis(10);
 	}
 	return true;
@@ -9969,6 +9991,7 @@ bool BlackDahliaEngine::pollTransferHotspots(Common::FSDirectory &data, const Ag
 				mouse.showDefault();
 		}
 		mouse.advance(_system->getMillis());
+		_system->updateScreen();
 		_system->delayMillis(10);
 	}
 	return false;
@@ -11037,6 +11060,13 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 11) {
 		if (!verifyOfficeWalk(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare i trasferimenti nell'ufficio.");
+	} else if (bootMode == 67) {
+		AgesScript script;
+		const AgesBlock *casefile = nullptr;
+		if (loadAgesScript(data, Common::Path("BDAHLIA/SCRIPT/C01A.AEX"), script))
+			casefile = script.findDetail(0x0b72);
+		if (!casefile || (!showPagedDocument(data, Common::Path("P1A"), script, *casefile, false) && !shouldQuit()))
+			result = Common::Error(Common::kUnknownError, "Impossibile aprire il fascicolo di Finster.");
 	} else if (bootMode == 12) {
 		if (!verifyOfficeDetails(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare i dettagli dell'ufficio.");

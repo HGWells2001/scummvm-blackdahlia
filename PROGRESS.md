@@ -532,3 +532,10 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 
 - La build Windows Release x64 ha superato rilevamento e modi 66, 7, 34 e 39. Il modo 66 ha verificato la riattivazione del primo comando, P42ROPE.TSH, la terza porta, la Dalia e il trasferimento a E05. Log in `%TEMP%/blackdahlia-tests-60846e41c668492788c6c381a79365c3` e `%TEMP%/blackdahlia-tests-08329271fda346afa3e7f3a4ec81b91a`.
 - Riprendere da E05, inizializzazione a `0x0931` e primo panorama a `0x0ca9`. Verificare torcia, transizioni, inseguimento, sconfitta e finale. Per P42 restano il confronto visivo con l'originale e la ripresa da salvataggio dopo l'uscita dall'argano.
+
+## Puntatore nei documenti e nelle schermate statiche
+
+- Il motore aggiorna lo schermo anche quando cambiano solo la posizione e il fotogramma del puntatore. Il fascicolo, i dettagli annidati, le attese AGES e le altre schermate statiche interessate continuano a presentare il cursore senza ridisegnare la risorsa della pagina.
+- Build Windows Release x64 e rilevamento riusciti. Verifica nella finestra OpenGL con il modo 67 sul fascicolo araldico di Finster, sul rapporto, sull'invito e al ritorno al fascicolo. Log in `%TEMP%/blackdahlia-live-cursor-66039f060d294546a191c32da0781102`.
+- Regressioni superate nei modi 7, 12, 16, 17, 18, 22, 23, 25, 26, 31, 34, 39, 40, 44 e 46. Log in `%TEMP%/blackdahlia-tests-170674a5c4b74b89b334eb985497ab6c`, `%TEMP%/blackdahlia-tests-bcf1b9ee2db848149045de22d7967bb4` e `%TEMP%/blackdahlia-tests-8a5886512a654cd2b9aaa697203b54b4`.
+- Riprendere il quarto disco. Il dispatch del PE conferma P38 per E02, P39–P41 per E03 e P42 per E05. Il trasferimento a E05/N2 è già collaudato. Resta da verificare la sequenza con le assegnazioni originali e proseguire da E05 verso E07.

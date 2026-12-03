@@ -83,3 +83,5 @@
 - Il modo 65 verifica P40 e P41 in sequenza, inclusi il tentativo errato, gli otto avanzamenti e il ritorno dal tesoro. Dopo modifiche ai dettagli abbinalo ai modi 34 e 39.
 
 - Il modo 66 collauda le tre porte di E03 e cerca il trasferimento a E05. Durante la ripresa del ramo di sviluppo abbinalo ai modi 7, 34 e 39, con timeout di 590 secondi.
+
+- Il modo 67 apre il fascicolo di Finster per una prova manuale. Muovi il puntatore tra il rapporto e la cartolina senza cambiare pagina, apri i dettagli e controlla che il puntatore segua il mouse anche al ritorno. Per la regressione automatica del fascicolo esegui il modo 12.
