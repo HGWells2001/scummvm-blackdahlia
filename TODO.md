@@ -53,3 +53,5 @@
 - [ ] Collaudare da N1B il filmato di sconfitta e l'apertura verso E07, compresa la riapertura di P42 e il ripristino della torcia da un salvataggio in E05. Il modo 68 copre già la camminata, l'indizio e il primo azionamento dell'argano.
 
 - [ ] Collaudare dal ramo di fuga di E05 tutte le diramazioni della cripta. I modi 69 e 70 verificano trappola e fuga fino a E07/N1. Verificare il ripristino della bussola e i percorsi verso ciascuna porta del tempio.
+
+- [ ] Integrare P44 dal ramo di ripresa dopo aver collaudato i quattro hotspot di E11, il salvataggio dei cilindri e il trasferimento a E13. Verificare gli altri rami della cripta verso E08–E12.

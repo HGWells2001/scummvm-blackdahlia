@@ -557,3 +557,9 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - La trappola di E05 termina la partita dopo i filmati originali. Tornando all'argano e spegnendo il comando destro, la scena a N1B porta invece a E07/N1. Il motore decodifica TORCH.SMK e ruota la bussola rispetto all'angolo AGES. L'orientamento iniziale e la colonna di riferimento sono inclusi nella versione 5 dei salvataggi.
 - Build Windows Release x64, rilevamento, modi 69, 70, 7 e 20 e avvio da salvataggio passati. Log rispettivamente in `%TEMP%/blackdahlia-tests-17c918b84cd448ecb3e3abb45941e4ef`, `%TEMP%/blackdahlia-tests-f24c961faaec47b387962ed915ef0a0e` e `%TEMP%/blackdahlia-tests-c1e51e5edbfa40f59c2e31f72558378c`. La build ha aperto anche un salvataggio creato con la versione 4. Log in `%TEMP%/blackdahlia-v4-to-v5-a6c535328b3f4a5a8a48db471ce04a86`.
 - Riprendere da E07/N1. Il percorso più breve per la terza porta di E11 segue N2, N17, N18, N6 e N19. Verificare ingresso nel tempio, il ripristino in una stanza con angolo diverso da zero, le altre diramazioni della cripta e il confronto con l'eseguibile originale.
+
+## Ripresa del tempio E11
+
+- Il ramo di ripristino `codex/blackdahlia-temple-checkpoint` conserva la verifica del percorso E07/N1 → N2 → N17 → N18 → N6 → N19 e il lavoro su P44. Ripetere i modi 71 e 72 dalla build di questo ramo prima di integrarlo.
+- Il modo 72 ha collaudato tutti i sedici cilindri e il flag 243 nella build di sviluppo. Log in `%TEMP%/blackdahlia-tests-dd3779c47a10454b9a60350fa4143ba2`.
+- Riprendere da E11/N1 a `0x0c6f` e verificare il percorso fino a N2 a `0x10fd`, la soluzione di P44 tramite i quattro hotspot AGES, la persistenza dei cilindri e il passaggio a E13 tramite `solve_p44` a `0x1092`. Verificare anche la resa delle maschere, del trascinamento e dell'audio rispetto all'originale.
