@@ -545,3 +545,9 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - Il PE e gli script confermano P38 in E02, P39–P41 nelle tre porte di E03 e P42 in E05. Questa sezione corregge le assegnazioni delle prove precedenti. P38 compone sette pianeti dai dati originali e propaga il trascinamento alle orbite secondo P38.INI.
 - La build Windows Release x64 del quarto disco ha superato rilevamento e modi 7, 34, 39, 63 e 66. La prova 63 risolve P38 da E02. La prova 66 attraversa le tre porte con P39, P40 e P41, prende la Dalia e raggiunge E05/N2. Log in `%TEMP%/blackdahlia-tests-9d01354629054539aca1a1c051c69765` e `%TEMP%/blackdahlia-tests-29db0a5d50f44715bac0169fc97d2869`. Rilevamento e modo 7 sulla build con entrambi i checkpoint in `%TEMP%/blackdahlia-tests-443526739b2f4deab41bf83349ae4a31`.
 - Riprendere da E05/N2. Il comando 43 osserva il puntatore in N3 e il comando 42 apre P42 in N4 con i flag 239–241. Restano da verificare la camminata, i rami della sconfitta e del passaggio a E07 e il confronto visivo di P38.
+
+## Ripresa dall'argano di E05
+
+- E05 permette di seguire i collegamenti N2 → N3 → N2 → N1 → N4. La torcia in N3 rivela l'indizio quando il puntatore rimane nell'area dell'argano. In N4 il comando 42 apre P42. Dopo la discesa della corda lo script sceglie la camminata verso N1B. Il caricamento di un salvataggio in E05 ricarica la tabella e i fotogrammi della torcia.
+- Build Windows Release x64, rilevamento, modi 68, 7, 20, 48 e avvio da salvataggio superati. Log in `%TEMP%/blackdahlia-tests-85483a4dc47940529986718aa326751d`.
+- Riprendere dall'evento a `0x0ba3` di N1B. Con entrambi i comandi ancora attivi si apre il ramo E05LOSE e il comando 999. Con 239 attivo e 240 spento si riproduce CIN405E e si entra in E07. Il ripristino specifico di E05 e i due esiti restano da collaudare.

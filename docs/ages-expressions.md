@@ -338,3 +338,7 @@ Nel PE Windows con SHA256 `df9a2634e3f6403d37a019a28b2a16ea53e66fbbdbd1fb647fb29
 Nel PE Windows con SHA256 `df9a2634e3f6403d37a019a28b2a16ea53e66fbbdbd1fb647fb29cde810c9c43`, `0x407745` cerca il comando nelle parole a `0x4075d8` e `0x407748` indicizza i puntatori a `0x40763a` con il numero di iterazioni rimanenti. I comandi 38, 39, 40, 41 e 42 corrispondono rispettivamente a P38, P39, P40, P41 e P42.
 
 E02 esegue il comando 38 a `0x1707`. Il dispatch a `0x4078f9` chiama P38 a `0x426d84`. P38.INI fornisce angolo di base, angolo iniziale, raggio e accoppiamento di ciascuna orbita. A `0x4278c2` il motore presenta i pianeti dopo la rotazione. Vengono usate otto immagini per orbita, una per banda di 45 gradi rispetto alla base. La verifica a `0x4279a6` abilita la soluzione quando tutti i pianeti sono nella prima banda. Premendo il Sole, `0x427556` imposta 234 e il gestore prosegue con CIN402A. La prova 63 verifica un tentativo iniziale fallito, l'allineamento e il trasferimento a E03.
+
+### Indizio dell'argano in E05
+
+L'ACTIVE di E05/N3 a `0x0dc3` richiama 43 quando VO405F non è ancora stato eseguito. Il dispatch a `0x407967` installa il controllo a `0x42ae18`. I campi `+0x394` e `+0x398`, valorizzati da `0x40d947–0x40d9fc`, sono la riga e la colonna del puntatore nella proiezione. Il callback richiede `240 < y < 375` e `1210 < x < 1320` per più di 500 ms e poi invia `found_winch`. Il gestore a `0x0ebd` riproduce VO405F. La prova 68 verifica anche l'azzeramento dell'attesa quando il puntatore esce dall'area.

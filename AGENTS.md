@@ -85,3 +85,5 @@
 - Il modo 66 collauda le tre porte di E03, gli otto avanzamenti di P41 e il trasferimento a E05. Dopo modifiche alla gestione dei dettagli abbinalo ai modi 7, 34 e 39, con timeout di 590 secondi.
 
 - Il modo 67 apre il fascicolo di Finster per una prova manuale. Muovi il puntatore tra il rapporto e la cartolina senza cambiare pagina, apri i dettagli e controlla che il puntatore segua il mouse anche al ritorno. Per la regressione automatica del fascicolo esegui il modo 12.
+
+- Il modo 68 entra in E05, verifica la torcia e l'attesa dell'indizio in N3, attraversa N1 e N4, aziona P42 e raggiunge N1B. Dopo modifiche alla torcia abbinalo al modo 48. Dopo modifiche al ripristino abbinalo al modo 20.

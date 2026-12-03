@@ -968,6 +968,8 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 				pending.actions.push_back({AgesEntryAction::kSetSoundProfile, {}, argument});
 			else if (command == 110 && argument > 0)
 				pending.actions.push_back({AgesEntryAction::kUnloadCursor, {}, argument});
+			else if (command == 43 && !argument)
+				pending.actions.push_back({AgesEntryAction::kWatchWinch, {}});
 			else if (command == 108 && !argument)
 				pending.actions.push_back({AgesEntryAction::kEmergencySave, {}});
 			else if (command == 8 && argument <= 1)

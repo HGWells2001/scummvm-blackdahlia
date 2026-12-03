@@ -116,6 +116,8 @@ struct ViewInteractionState {
 	uint16 loopVolume = 100;
 	uint16 loopColumn = 0;
 	uint16 soundProfile = 0;
+	bool watchWinch = false;
+	uint32 winchHoverStart = 0;
 	Audio::SoundHandle sound;
 };
 
@@ -271,6 +273,7 @@ private:
 	bool showVaultLock(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
 	                   uint16 resultFlag, bool verifyOnly);
 	bool verifyVault(Common::FSDirectory &data);
+	bool verifyWinchChase(Common::FSDirectory &data);
 	bool showTreasureKeys(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
 	                      uint16 resultFlag, bool verifyOnly);
 	bool verifyTreasureKeys(Common::FSDirectory &data, int doorCount);
@@ -348,9 +351,11 @@ private:
 	                          const AgesBlock &view, ViewInteractionState &state, uint32 now, bool &fired);
 	void fadePaletteToBlack(int steps);
 	bool supportsViewHotspot(const AgesScript &script, const AgesBlock &view, uint index) const;
+	bool pollWinchWatch(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
+	                    const AgesBlock &view, ViewInteractionState &state, const Common::Point &source, uint32 now);
 	bool applyViewEvent(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
 	                    const AgesBlock &view, uint index, ViewInteractionState &state,
-	                    const Common::Point *testClick = nullptr, bool delayElapsed = false);
+	                    const Common::Point *testClick = nullptr, bool delayElapsed = false, const char *signal = nullptr);
 	AgesFlags _flags;
 	AgesSceneFlags _sceneFlags;
 	Common::Array<Common::String> _notebook;
@@ -1374,9 +1379,11 @@ bool BlackDahliaEngine::consumeLoadedGame(Common::FSDirectory &data, AgesPanoram
 	_doorSymbols = Common::move(saved->doorSymbols);
 	_lightingTable.clear();
 	_flashlightFrames.clear();
-	if (saved->panorama.script.baseName().equalsIgnoreCase("c23c.aex")) {
+	const auto script = saved->panorama.script.baseName();
+	const bool chase = script.equalsIgnoreCase("e05.aex");
+	if (chase || script.equalsIgnoreCase("c23c.aex")) {
 		const auto section = saved->panorama.media.getParent();
-		if (!applyLightingAction(data, section, {AgesEntryAction::kLoadLightingTable, "C23.LTB"}) ||
+		if (!applyLightingAction(data, section, {AgesEntryAction::kLoadLightingTable, chase ? "E05.LTB" : "C23.LTB"}) ||
 		    !applyLightingAction(data, section, {AgesEntryAction::kEnableFlashlight, {}}))
 			return false;
 	}
@@ -4239,13 +4246,15 @@ bool BlackDahliaEngine::supportsViewHotspot(const AgesScript &script, const Ages
 
 bool BlackDahliaEngine::applyViewEvent(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
                                       const AgesBlock &view, uint index, ViewInteractionState &state,
-                                      const Common::Point *testClick, bool delayElapsed) {
-	if (!state.enabled.getValOrDefault(index, true))
+                                      const Common::Point *testClick, bool delayElapsed, const char *signal) {
+	if (!signal && !state.enabled.getValOrDefault(index, true))
 		return false;
 	AgesFlags flags = _flags;
 	AgesSceneFlags sceneFlags = _sceneFlags;
 	AgesEntryResult result;
-	if (!script.executeViewEvent(view, index, flags, sceneFlags, result) || result.view || !result.script.empty())
+	const bool evaluated = signal ? script.executeSignal(view, signal, 0, flags, sceneFlags, result) :
+	                               script.executeViewEvent(view, index, flags, sceneFlags, result);
+	if (!evaluated || result.view || !result.script.empty())
 		return false;
 
 	Graphics::ManagedSurface updated;
@@ -4264,6 +4273,9 @@ bool BlackDahliaEngine::applyViewEvent(Common::FSDirectory &data, const Common::
 		case AgesEntryAction::kPlayLoop:
 			if (!applySceneAmbient(data, section, action))
 				return false;
+			break;
+		case AgesEntryAction::kWatchWinch:
+			state.watchWinch = true;
 			break;
 		case AgesEntryAction::kSetSoundProfile:
 			state.soundProfile = action.first;
@@ -4463,6 +4475,24 @@ bool BlackDahliaEngine::runDelayedViewEvents(Common::FSDirectory &data, const Co
 		fired = true;
 	}
 	return true;
+}
+
+bool BlackDahliaEngine::pollWinchWatch(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
+                                       const AgesBlock &view, ViewInteractionState &state, const Common::Point &source,
+                                       uint32 now) {
+	if (!state.watchWinch)
+		return true;
+	// The original checks the projected mouse coordinates, including when the camera moves.
+	if (!Common::Rect(1211, 241, 1320, 375).contains(source)) {
+		state.winchHoverStart = 0;
+		return true;
+	}
+	if (!state.winchHoverStart)
+		state.winchHoverStart = now;
+	if (now - state.winchHoverStart <= 500)
+		return true;
+	state.watchWinch = false;
+	return applyViewEvent(data, section, script, view, 0, state, nullptr, false, "found_winch");
 }
 
 bool BlackDahliaEngine::walkScriptView(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
@@ -9497,6 +9527,73 @@ bool BlackDahliaEngine::verifyTreasureKeys(Common::FSDirectory &data, int doorCo
 	return true;
 }
 
+bool BlackDahliaEngine::verifyWinchChase(Common::FSDirectory &data) {
+	const auto section = readDiscSection(data, 7);
+	AgesPanorama current;
+	Common::Array<Audio::SoundHandle> samples;
+	AgesScript script;
+	if (section.empty() || !runScriptChain(data, "e05", {}, "e03", section, _flags, _sceneFlags, current, samples) ||
+	    current.blockOffset != 0x0ca9 || _lightingTable.empty() || _flashlightFrames.empty() ||
+	    !loadAgesScript(data, current.script, script))
+		return false;
+	const auto walk = [&](uint16 target) {
+		const auto *view = findView(script, &current, current.media);
+		ViewInteractionState state;
+		Image::PCXDecoder image;
+		bool display = true;
+		if (!view || !loadSceneImage(data, current.media, image, true) ||
+		    !enterOfficeView(data, section, script, *view, state, display))
+			return false;
+		Common::Array<Common::String> labels;
+		Common::Array<PanoramaHotspot> regions;
+		const auto links = linkedPanoramas(data, script, &current, current.script, current.media, labels, regions, &_flags, &_sceneFlags);
+		const auto link = Common::find_if(links.begin(), links.end(), [target](const PanoramaLink &candidate) {
+			return candidate.view.blockOffset == target && !candidate.movies.empty();
+		});
+		AgesPanorama next;
+		if (link == links.end() || !walkScriptView(data, section, script, *view, *link, state, next, image.getSurface()))
+			return false;
+		current = Common::move(next);
+		return true;
+	};
+	if (!walk(0x0db5))
+		return false;
+	const auto *room = findView(script, &current, current.media);
+	ViewInteractionState state;
+	bool display = true;
+	const Common::Point winch(1250, 300);
+	if (!room || !enterOfficeView(data, section, script, *room, state, display) || !state.watchWinch ||
+	    !pollWinchWatch(data, section, script, *room, state, winch, 1000) ||
+	    !pollWinchWatch(data, section, script, *room, state, winch, 1500) || _sceneFlags.getValOrDefault("vo405f") ||
+	    !pollWinchWatch(data, section, script, *room, state, Common::Point(1250, 375), 1501) ||
+	    !pollWinchWatch(data, section, script, *room, state, winch, 1600) ||
+	    !pollWinchWatch(data, section, script, *room, state, winch, 2101) || !_sceneFlags.getValOrDefault("vo405f") ||
+	    state.watchWinch)
+		return false;
+	_mixer->stopHandle(state.sound);
+	if (!walk(0x0ca9) || !walk(0x099d) || !walk(0x0ef3))
+		return false;
+	const auto *winchRoom = findView(script, &current, current.media);
+	ViewInteractionState controls;
+	if (!winchRoom || !enterOfficeView(data, section, script, *winchRoom, controls, display))
+		return false;
+	const auto event = Common::find_if(winchRoom->events.begin(), winchRoom->events.end(), [](const AgesEvent &candidate) {
+		return candidate.offset == 0x0f7e;
+	});
+	if (event == winchRoom->events.end())
+		return false;
+	const uint index = event - winchRoom->events.begin();
+	controls.enabled[index] = true;
+	AgesPanorama next;
+	if (!supportsViewHotspot(script, *winchRoom, index) ||
+	    !runViewCalls(data, section, script, *winchRoom, index, controls, {}, true, current.script, &next) ||
+	    !_flags.getValOrDefault(239) || !_flags.getValOrDefault(240) || !_flags.getValOrDefault(241) ||
+	    !walk(0x0ab6))
+		return false;
+	debug(1, "Black Dahlia: verified E05's flashlight hint, working winch and return to N1B");
+	return true;
+}
+
 bool BlackDahliaEngine::verifyC22C(Common::FSDirectory &data) {
 	const auto section = readDiscSection(data, 4);
 	const Common::Path scriptPath("BDAHLIA/SCRIPT/C22C.AEX");
@@ -10671,6 +10768,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	const bool museum = scriptName.equalsIgnoreCase("C23C.AEX");
 	const bool firstDream = scriptName.equalsIgnoreCase("D02A.AEX");
 	const bool vault = scriptName.equalsIgnoreCase("E02.AEX") || scriptName.equalsIgnoreCase("E03.AEX");
+	const bool chase = scriptName.equalsIgnoreCase("E05.AEX");
 	const bool towerAnnex = scriptName.equalsIgnoreCase("C41B.AEX");
 	const bool towerMuseum = scriptName.equalsIgnoreCase("C41A.AEX") || towerAnnex;
 	const bool thirdCity = scriptName.equalsIgnoreCase("C29A.AEX") || scriptName.equalsIgnoreCase("C30A.AEX") ||
@@ -10679,7 +10777,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	const bool timedExterior = scriptName.equalsIgnoreCase("C26A.AEX") || scriptName.equalsIgnoreCase("C22B.AEX");
 	if (!singlePass && (ownOffice || firstLocation || depot || library || club || ernie || encounter || school ||
 	                   residence || office || apartment || c26b || c22c || museum || timedExterior || thirdCity ||
-	                   firstDream || poolDream || towerMuseum || vault)) {
+	                   firstDream || poolDream || towerMuseum || vault || chase)) {
 		const auto *view = findView(sceneScript, panorama, media);
 		if (view && ((ownOffice && (view->name.equalsIgnoreCase("C02N1") || view->name.equalsIgnoreCase("N2"))) ||
 		             ((firstLocation || encounter || school || thirdCity) && view->name.equalsIgnoreCase("N1")) ||
@@ -10691,7 +10789,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 		             ((museum || towerMuseum) && (view->name.equalsIgnoreCase("N1") || view->name.equalsIgnoreCase("N2") ||
 		                         view->name.equalsIgnoreCase("N3"))) ||
 		             (towerAnnex && (view->name.equalsIgnoreCase("N4") || view->name.equalsIgnoreCase("N5"))) ||
-		             (vault && (view->name.equalsIgnoreCase("N1") || view->name.equalsIgnoreCase("N2"))) ||
+		             (vault && (view->name.equalsIgnoreCase("N1") || view->name.equalsIgnoreCase("N2"))) || chase ||
 		             (c22c && (view->name.equalsIgnoreCase("N1") || view->name.equalsIgnoreCase("N2") ||
 		                       view->name.equalsIgnoreCase("C22N3"))) ||
 		             (timedExterior && (view->name.equalsIgnoreCase("C26N0") || view->name.equalsIgnoreCase("C22N0"))) ||
@@ -10771,6 +10869,14 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 		int clickedLink = -1;
 		bool goBack = false;
 		bool redrawRegions = !_flashlightFrames.empty();
+		if (interactiveView && interaction.watchWinch) {
+			const auto pointer = _eventMan->getMousePos();
+			const Common::Point source = _projection.viewport().contains(pointer) ?
+				Common::Point(_projection.sourceX(pointer.x, offset + pan), _projection.sourceY(pointer.x, pointer.y)) :
+				Common::Point();
+			if (!pollWinchWatch(data, section, sceneScript, *interactiveView, interaction, source, now))
+				return false;
+		}
 		if (interactiveView && !interaction.delayedEvents.empty()) {
 			if (!runDelayedViewEvents(data, section, sceneScript, *interactiveView, interaction, now, redrawRegions))
 				return false;
@@ -11385,6 +11491,9 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 63) {
 		if (!verifyVault(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare la serratura di E02.");
+	} else if (bootMode == 68) {
+		if (!verifyWinchChase(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare il percorso dell'argano in E05.");
 	} else if (bootMode >= 64 && bootMode <= 66) {
 		if (!verifyTreasureKeys(data, bootMode - 63))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare le porte del tesoro di E03.");
