@@ -862,10 +862,10 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 			Common::String media;
 			if (size != 14 || !readLiteral(READ_LE_UINT16(record + 3), media) || media.empty() ||
 			    READ_LE_UINT16(record + 5) > 100 || READ_LE_UINT16(record + 7) || record[9] > 1 ||
-			    READ_LE_UINT32(record + 10))
+			    (!record[9] && READ_LE_UINT32(record + 10)))
 				return false;
 			pending.actions.push_back({record[9] ? AgesEntryAction::kPlayLoop : AgesEntryAction::kPlaySample,
-			                           media + ".wav", READ_LE_UINT16(record + 5)});
+			                           media + ".wav", READ_LE_UINT16(record + 5), READ_LE_UINT16(record + 12)});
 			break;
 		}
 		case 0x28: {

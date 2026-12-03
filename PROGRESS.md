@@ -490,3 +490,9 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - Riprendere da D04A/N2 al blocco `0x0800`. L'evento a `0x082c` riproduce la camminata verso il nodo a `0x0898`. Verificare luce, audio, scelte di uscita e continuità con il sogno successivo. Il ramo di C41B dopo DE3D4B e tutte le attività ancora aperte in TODO.md restano da completare.
 
 - Verifica finale sulla stessa build. Modi 10, 20 e 28 e avvio da salvataggio passati con i log di D04A. Modi 12, 26 e 46 passati. I log dei dialoghi sono in `%TEMP%/blackdahlia-tests-f090f0a96ffd4becac472b6694a577b1`. L'ultima lettura della finestra di cinque ore dava l'1% residuo. La verifica della partita completa e il confronto visivo diretto dei panorami con l'eseguibile originale restano aperti.
+
+## Ripresa dopo le visioni della vasca
+
+- D04A e D04B usano la camminata originale, il ciclo audio della cascata e le aree AGES della vasca. D04A consente di rientrare da Cassandra. C30B offre la scelta di trance e D04B, con l'oggetto 131, riproduce DE3D4B e apre C41B/N4.
+- Build Windows Release x64, rilevamento, modi 61, 60, 57, 7, 8, 10, 20 e 28 e avvio da salvataggio passati. Log in `%TEMP%/blackdahlia-tests-f47ece5be1af467ca194f68346871ae1`. Il modo 9 ha completato l'apertura sulla stessa build. Log in `%TEMP%/blackdahlia-tests-d0f644c859be41d0a0ca0f6f0ba2acca`.
+- Riprendere da C41B/N4 a `0x1c8e`. La camminata a `0x1c9c` apre N5 e l'evento a `0x1e65` passa a CD4 dopo i filmati. Il modo 61 predispone l'oggetto 131 e la visione precedente di Cassandra. Restano da collaudare la loro acquisizione lungo un'unica partita e il ripristino all'interno della vasca.

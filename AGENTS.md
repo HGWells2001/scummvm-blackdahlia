@@ -64,6 +64,8 @@
 
 - Il modo 60 verifica la sequenza dei pianeti di D03A fino al panorama iniziale di D04A. Abbinalo al modo 57 per controllare anche la porta e l'uscita verso Cassandra.
 
+- Il modo 61 verifica la vasca in D04A, il ritorno con Esc, il secondo colloquio con Cassandra e la visione di D04B fino a C41B/N4. Predispone l'oggetto 131, ottenibile con la prova 59. Usa almeno 500 secondi.
+
 - Il modo 8 verifica anche il trascinamento verticale, l'accesso alla prima e all'ultima riga della sorgente, le aree interattive ai due limiti e l'animazione del puntatore AGES.
 
 - Il modo 54 collauda l'arrivo a C31A, le 19 schede del fascicolo, i due colloqui, il medaglione e la destinazione C40 sulla mappa. Usa almeno 340 secondi. Dopo modifiche alla gestione dei dettagli esegui anche i modi 34 e 39.

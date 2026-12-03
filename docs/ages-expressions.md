@@ -299,6 +299,12 @@ I filmati interattivi D03A sono blocchi di tipo 1. I fotogrammi originali 600×4
 
 Il passaggio corretto tra i pianeti conserva il flag 301 inizializzato da d03. Giove usa quel flag a `0x0cd9` per raggiungere la Terra con il punto nascosto a `0x1659`. Il punto esegue il blocco nominato d03thule a `0x1688`, riproduce CIN3D3A e apre D04A. La prova 60 percorre le aree AGES con il flag impostato dall'entrata dello script.
 
+### Visioni della vasca in D04
+
+N2 avvia D04WATER tramite `0x25` nell'evento ACTIVE di D04A a `0x0817` e di D04B a `0x0b1b`. Il PE passa da `0x41a3fc` a `0x414200` prima di aggiornare le componenti spaziali a `0x41408c`. Il campione resta attivo nei due panorami e nella vasca. Gli opcode `0x28` portano il livello da 10 a 20 sulla riva e a 30 nella vasca. L'attenuazione delle due componenti in funzione della camera resta da implementare.
+
+In D04A il gestore a `0x08c5` apre la vasca. Le sette regioni mostrano le visioni delle singole figure e i relativi filmati di ritorno. Il flag 328 viene impostato dalla visione. La fascia superiore torna a N1 e l'evento Esc a `0x0902` conduce a Cassandra. D04B usa il flag 131 a `0x0bf7` per scegliere la seconda vista della vasca. L'evento a `0x104c` riproduce DE3D4B e passa a C30B/exit_dreams. Il ramo a `0x0caf` riproduce le scene di Cassandra e apre C41B/N4. La scelta di Cassandra a `0x0b72` entra in D04B con il flag 257. Il modo 61 copre questi due percorsi.
+
 ### Candelabri C41B e P36
 
 C41B/N2 a `0x1812` rende disponibile il dettaglio dei candelabri dopo CIN339B2. Il suo comando 36 a `0x2005` sospende INIT finché P36 consegna il flag 233. Il ramo di successo riproduce JP341A, apre la pagina C41Z14 e consente di prendere l'oggetto 131. Il ramo di rinuncia chiude il dettaglio P36 e torna ai candelabri.

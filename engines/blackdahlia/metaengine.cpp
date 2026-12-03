@@ -255,6 +255,10 @@ private:
 	                     const AgesBlock &view, AgesPanorama &next, uint16 testEvent = 0);
 	bool verifyCassandraTrance(Common::FSDirectory &data, bool solve = false);
 	bool verifyPlanetPath(Common::FSDirectory &data);
+	bool verifyDreamPool(Common::FSDirectory &data);
+	bool followDreamExit(Common::FSDirectory &data, const Common::Path &scriptPath, const Common::Path &section,
+	                     const AgesScript &script, const AgesBlock &view, AgesPanorama &next);
+	bool applySceneAmbient(Common::FSDirectory &data, const Common::Path &section, const AgesEntryAction &action);
 	bool verifyC41Museum(Common::FSDirectory &data);
 	bool showCandlePins(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
 	                    uint16 resultFlag, bool verifyOnly);
@@ -3698,6 +3702,14 @@ static bool supportsScriptTransfer(const AgesEntryResult &result) {
 	return true;
 }
 
+static bool supportsMovieTransfer(const AgesEntryResult &result) {
+	if (!result.view || result.view->kind != 1 || !result.script.empty())
+		return false;
+	return Common::find_if(result.actions.begin(), result.actions.end(), [](const AgesEntryAction &action) {
+		return action.kind != AgesEntryAction::kBlackPalette && action.kind != AgesEntryAction::kClearScreen;
+	}) == result.actions.end();
+}
+
 static Common::String inventorySignal(Common::FSDirectory &data, uint16 flag, const Common::String &viewName,
                                       const AgesFlags &flags) {
 	if (flag < 100 || flag >= 160)
@@ -3786,8 +3798,8 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 	} else if (!state.enabled.getValOrDefault(index, false) ||
 	           !script.executeViewEvent(view, index, flags, scenes, result, &initial) ||
 	           (initial.kind != AgesCall::kMenu && !isPanoramaDocumentCall(script, initial) && !isPanoramaPuzzleCall(initial) &&
-	            !supportsScriptTransfer(result)) ||
-	           result.view) {
+	            !supportsScriptTransfer(result) && !supportsMovieTransfer(result)) ||
+	           (result.view && !supportsMovieTransfer(result))) {
 		return false;
 	}
 
@@ -3800,7 +3812,7 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 	Common::String nextEntry;
 	const auto apply = [&](const AgesEntryResult &step) {
 		if (((step.view || !step.script.empty()) && (!nextView || scriptPath.empty())) ||
-		    (step.view && step.view->kind != 2 && step.view->kind != 3) || shouldQuit())
+		    (step.view && step.view->kind != 2 && step.view->kind != 3 && !supportsMovieTransfer(step)) || shouldQuit())
 			return false;
 		for (const auto &action : step.actions) {
 			switch (action.kind) {
@@ -4094,8 +4106,10 @@ bool BlackDahliaEngine::supportsViewHotspot(const AgesScript &script, const Ages
 	AgesSceneFlags scenes = _sceneFlags;
 	AgesEntryResult plan;
 	AgesCall call;
-	if (!script.executeViewEvent(view, index, flags, scenes, plan, &call) || plan.view)
+	if (!script.executeViewEvent(view, index, flags, scenes, plan, &call))
 		return false;
+	if (plan.view)
+		return supportsMovieTransfer(plan);
 	if (!plan.script.empty())
 		return supportsScriptTransfer(plan);
 	if (call.kind == AgesCall::kMenu)
@@ -4164,10 +4178,19 @@ bool BlackDahliaEngine::applyViewEvent(Common::FSDirectory &data, const Common::
 	Audio::Mixer::SoundType soundType = Audio::Mixer::kSFXSoundType;
 	for (const auto &action : result.actions) {
 		switch (action.kind) {
+		case AgesEntryAction::kPlayLoop:
+			if (!applySceneAmbient(data, section, action))
+				return false;
+			break;
 		case AgesEntryAction::kSetSoundProfile:
 			state.soundProfile = action.first;
 			break;
 		case AgesEntryAction::kSetLoopVolume:
+			if (_sceneAmbientPath.baseName().equalsIgnoreCase(action.media)) {
+				if (!applySceneAmbient(data, section, action))
+					return false;
+				break;
+			}
 			if (!state.loopName.equalsIgnoreCase(action.media))
 				return false;
 			state.loopVolume = action.first;
@@ -7698,6 +7721,43 @@ bool BlackDahliaEngine::verifyCassandraBook(Common::FSDirectory &data) {
 	return true;
 }
 
+bool BlackDahliaEngine::applySceneAmbient(Common::FSDirectory &data, const Common::Path &section, const AgesEntryAction &action) {
+	if (action.kind == AgesEntryAction::kPlayLoop) {
+		const auto path = resolveDiscFile(data, section, listDiscSections(data), action.media, false);
+		auto *stream = path.empty() ? nullptr : data.createReadStreamForMember(path);
+		auto *wave = stream ? Audio::makeWAVStream(stream, DisposeAfterUse::YES) : nullptr;
+		if (!wave)
+			return false;
+		_mixer->stopHandle(_sceneAmbient);
+		_mixer->playStream(Audio::Mixer::kSFXSoundType, &_sceneAmbient, Audio::makeLoopingAudioStream(wave, 0));
+		_sceneAmbientPath = path;
+		_sceneAmbientVolume = action.first ? action.first : 100;
+	} else {
+		if (!_sceneAmbientPath.baseName().equalsIgnoreCase(action.media))
+			return false;
+		_sceneAmbientVolume = action.first;
+	}
+	_mixer->setChannelVolume(_sceneAmbient, _sceneAmbientVolume * Audio::Mixer::kMaxChannelVolume / 100);
+	return true;
+}
+
+bool BlackDahliaEngine::followDreamExit(Common::FSDirectory &data, const Common::Path &scriptPath, const Common::Path &section,
+                                       const AgesScript &script, const AgesBlock &view, AgesPanorama &next) {
+	AgesFlags flags = _flags;
+	AgesSceneFlags scenes = _sceneFlags;
+	AgesEntryResult result;
+	if (!script.executeViewKey(view, 27, flags, scenes, result) || result.script.empty() || result.view)
+		return false;
+	for (const auto &action : result.actions) {
+		if (action.kind != AgesEntryAction::kBlackPalette)
+			return false;
+		fadePaletteToBlack(action.first);
+	}
+	const auto name = scriptPath.baseName();
+	Common::Array<Audio::SoundHandle> samples;
+	return runScriptChain(data, result.script, result.entry, name.substr(0, name.size() - 4), section, flags, scenes, next, samples);
+}
+
 bool BlackDahliaEngine::visitDreamMovie(Common::FSDirectory &data, const AgesPanorama &current, const AgesScript &script,
                                          const AgesBlock &view, AgesPanorama &next, uint16 testEvent) {
 	Video::SmackerDecoder movie;
@@ -7707,6 +7767,13 @@ bool BlackDahliaEngine::visitDreamMovie(Common::FSDirectory &data, const AgesPan
 		return false;
 	const auto section = current.media.getParent();
 	const Common::Point origin((kWidth - movie.getWidth()) / 2, (kHeight - movie.getHeight()) / 2);
+	AgesEntryResult init;
+	if (!script.executeViewInit(view, {}, _flags, _sceneFlags, init) || init.view || !init.script.empty())
+		return false;
+	for (const auto &action : init.actions) {
+		if (action.kind != AgesEntryAction::kSetLoopVolume || !applySceneAmbient(data, section, action))
+			return false;
+	}
 	// Movie frames are centered separately. The AGES hotspots retain the
 	// panorama reference origin, including the exit strips above and below it.
 	const Common::Point controlOrigin(20, 90);
@@ -7719,16 +7786,18 @@ bool BlackDahliaEngine::visitDreamMovie(Common::FSDirectory &data, const AgesPan
 	};
 	const auto prepare = [&](int index, AgesFlags &flags, AgesSceneFlags &scenes, AgesEntryResult &result) {
 		if (index < 0 || !script.executeViewEvent(view, index, flags, scenes, result) ||
-		    (!result.view && result.script.empty()))
+		    (!result.view && result.script.empty() && result.actions.empty()))
 			return false;
 		for (const auto &action : result.actions) {
 			if (action.kind != AgesEntryAction::kPlaySample && action.kind != AgesEntryAction::kBlackPalette &&
-			    action.kind != AgesEntryAction::kClearScreen && action.kind != AgesEntryAction::kSetCurrentActive)
+			    action.kind != AgesEntryAction::kClearScreen && action.kind != AgesEntryAction::kSetCurrentActive &&
+			    action.kind != AgesEntryAction::kPlayMovie && action.kind != AgesEntryAction::kRestorePalette)
 				return false;
 		}
 		return true;
 	};
 	const auto follow = [&](AgesFlags &flags, AgesSceneFlags &scenes, const AgesEntryResult &result) {
+		_saveAvailable = false;
 		movie.close();
 		for (const auto &action : result.actions) {
 			if (action.kind == AgesEntryAction::kBlackPalette)
@@ -7743,20 +7812,30 @@ bool BlackDahliaEngine::visitDreamMovie(Common::FSDirectory &data, const AgesPan
 					return false;
 				Audio::SoundHandle effects;
 				_mixer->playStream(Audio::Mixer::kSFXSoundType, &effects, wave);
+			} else if (action.kind == AgesEntryAction::kPlayMovie) {
+				const auto path = resolveDiscFile(data, section, listDiscSections(data), action.media, true);
+				if (path.empty() || !playSceneMovie(data, path))
+					return false;
 			}
 		}
 		if (!result.script.empty() || (result.view && result.view->kind == 2)) {
 			const auto target = result.script.empty() ? current.script.baseName() : result.script;
 			const auto entry = result.view ? result.view->name : result.entry;
+			const auto name = current.script.baseName();
 			Common::Array<Audio::SoundHandle> samples;
-			return runScriptChain(data, target, entry, "d03a", section, flags, scenes, next, samples);
+			if (!runScriptChain(data, target, entry, name.substr(0, name.size() - 4), section, flags, scenes, next, samples))
+				return false;
+		} else {
+			next = current;
+			if (result.view) {
+				const auto path = resolveDiscFile(data, section, listDiscSections(data), result.view->media, false);
+				if (path.empty())
+					return false;
+				next = {current.script, path, result.view->offset};
+			}
+			_flags = Common::move(flags);
+			_sceneFlags = Common::move(scenes);
 		}
-		const auto path = resolveDiscFile(data, section, listDiscSections(data), result.view->media, false);
-		if (path.empty())
-			return false;
-		next = {current.script, path, result.view->offset};
-		_flags = Common::move(flags);
-		_sceneFlags = Common::move(scenes);
 		return true;
 	};
 
@@ -7786,6 +7865,7 @@ bool BlackDahliaEngine::visitDreamMovie(Common::FSDirectory &data, const AgesPan
 	}
 	_system->fillScreen(0);
 	movie.start();
+	bool displayed = false;
 	while (!shouldQuit()) {
 		updateSceneMusic();
 		if (ring && movie.endOfVideo() && !movie.rewind())
@@ -7797,7 +7877,11 @@ bool BlackDahliaEngine::visitDreamMovie(Common::FSDirectory &data, const AgesPan
 			if (movie.hasDirtyPalette())
 				_system->getPaletteManager()->setPalette(movie.getPalette(), 0, 256);
 			_system->copyRectToScreen(frame->getPixels(), frame->pitch, origin.x, origin.y, frame->w, frame->h);
+			displayed = true;
 		}
+		_saveAvailable = displayed && _playingStory;
+		if (_saveAvailable)
+			_savePanorama = current;
 		AgesFlags flags = _flags;
 		AgesSceneFlags scenes = _sceneFlags;
 		AgesEntryResult result;
@@ -7822,6 +7906,8 @@ bool BlackDahliaEngine::visitDreamMovie(Common::FSDirectory &data, const AgesPan
 					return follow(flags, scenes, result);
 			}
 		}
+		if (_loadedGame && consumeLoadedGame(data, next))
+			return true;
 		_system->delayMillis(10);
 	}
 	return false;
@@ -7854,6 +7940,106 @@ bool BlackDahliaEngine::verifyPlanetPath(Common::FSDirectory &data) {
 	    !next.script.baseName().equalsIgnoreCase("d04a.aex"))
 		return false;
 	debug(1, "Black Dahlia: verified the D03A planet route and the transfer to D04A");
+	return true;
+}
+
+bool BlackDahliaEngine::verifyDreamPool(Common::FSDirectory &data) {
+	struct PoolVisit {
+		const char *script, *returnScript;
+		int disc;
+		uint16 arrival, shore, pool, vision, leavePool;
+		bool carriesObject;
+	};
+	const PoolVisit visits[] = {
+		{"d04a", "C30A.AEX", 5, 0x0800, 0x0898, 0x0928, 0x0991, 0x0954, false},
+		{"d04b", "C41B.AEX", 6, 0x0b04, 0x0b9c, 0x0f7f, 0x104c, 0x0fab, true}
+	};
+	for (const auto &visit : visits) {
+		const auto section = readDiscSection(data, visit.disc);
+		_flags.clear();
+		_sceneFlags.clear();
+		_flags[131] = visit.carriesObject;
+		AgesPanorama arrival;
+		Common::Array<Audio::SoundHandle> samples;
+		if (section.empty())
+			return false;
+		if (visit.carriesObject) {
+			// Cassandra's first trance has already played MC330IC earlier in the story.
+			_sceneFlags["mc330ic"] = true;
+			AgesPanorama room;
+			AgesScript cassandra;
+			if (!runScriptChain(data, "c30b", {}, "cd3b", section, _flags, _sceneFlags, room, samples) ||
+			    room.blockOffset != 0x0b39 || !loadAgesScript(data, room.script, cassandra))
+				return false;
+			const auto *speaker = findView(cassandra, &room, room.media);
+			ViewInteractionState dialogue;
+			bool display = true;
+			const uint converse = 2;
+			if (!speaker || speaker->events.size() <= converse || speaker->events[converse].offset != 0x0bb7 ||
+			    !enterOfficeView(data, section, cassandra, *speaker, dialogue, display) ||
+			    !supportsViewHotspot(cassandra, *speaker, converse))
+				return false;
+			dialogue.enabled[converse] = true;
+			if (!runViewCalls(data, section, cassandra, *speaker, converse, dialogue, {0x0b72}, false, room.script, &arrival) ||
+			    !_flags.getValOrDefault(257))
+				return false;
+		} else {
+			_flags[256] = true;
+			if (!runScriptChain(data, visit.script, {}, "d03a", section, _flags, _sceneFlags, arrival, samples))
+				return false;
+		}
+		if (arrival.blockOffset != visit.arrival)
+			return false;
+		AgesScript script;
+		ViewInteractionState arrivalState;
+		bool display = true;
+		Video::SmackerDecoder video;
+		if (!loadAgesScript(data, arrival.script, script) || !openSmacker(data, arrival.media, video))
+			return false;
+		const auto *start = findView(script, &arrival, arrival.media);
+		if (!start || !enterOfficeView(data, section, script, *start, arrivalState, display) ||
+		    !_mixer->isSoundHandleActive(_sceneAmbient) || _sceneAmbientVolume != 10)
+			return false;
+		Common::Array<Common::String> labels;
+		Common::Array<PanoramaHotspot> regions;
+		const auto links = linkedPanoramas(data, script, &arrival, arrival.script, arrival.media, labels, regions, &_flags, &_sceneFlags);
+		const auto link = Common::find_if(links.begin(), links.end(), [&](const PanoramaLink &candidate) {
+			return candidate.view.blockOffset == visit.shore;
+		});
+		const auto *frame = video.decodeNextFrame();
+		AgesPanorama shore;
+		if (link == links.end() || !frame || !walkScriptView(data, section, script, *start, *link, arrivalState, shore, frame))
+			return false;
+		const auto *view = findView(script, &shore, shore.media);
+		ViewInteractionState state;
+		const uint poolIndex = 1;
+		AgesPanorama pool;
+		if (!view || !enterOfficeView(data, section, script, *view, state, display) || _sceneAmbientVolume != 20 ||
+		    !supportsViewHotspot(script, *view, poolIndex))
+			return false;
+		state.enabled[poolIndex] = true;
+		if (!runViewCalls(data, section, script, *view, poolIndex, state, {}, false, shore.script, &pool) || pool.blockOffset != visit.pool)
+			return false;
+		const auto *water = findView(script, &pool, pool.media);
+		AgesPanorama result;
+		if (!water || !visitDreamMovie(data, pool, script, *water, result, visit.vision) || !_flags.getValOrDefault(328))
+			return false;
+		if (visit.carriesObject) {
+			if (!result.script.baseName().equalsIgnoreCase(visit.returnScript) || result.blockOffset != 0x1c8e ||
+			    !_sceneFlags.getValOrDefault("de3d4b") || !_sceneFlags.getValOrDefault("cin330b1"))
+				return false;
+		} else {
+			AgesPanorama outside;
+			if (result.blockOffset != visit.pool || _sceneAmbientVolume != 30 ||
+			    !visitDreamMovie(data, result, script, *water, outside, visit.leavePool) || outside.blockOffset != visit.shore ||
+			    !followDreamExit(data, outside.script, section, script, *view, result) ||
+			    !result.script.baseName().equalsIgnoreCase(visit.returnScript))
+				return false;
+		}
+		if (_flags.getValOrDefault(visit.carriesObject ? 257 : 256))
+			return false;
+		debug(1, "Black Dahlia: verified the walk, pool vision and scripted return in %s", visit.script);
+	}
 	return true;
 }
 
@@ -9237,7 +9423,9 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 		if (view && (view->kind == 0 || view->kind == 1))
 			return visitEncounter(data, *panorama, sceneScript, *view, next);
 	}
-	if (panorama && !singlePass && scriptPath.baseName().equalsIgnoreCase("D03A.AEX")) {
+	const auto scriptName = scriptPath.baseName();
+	const bool poolDream = scriptName.equalsIgnoreCase("D04A.AEX") || scriptName.equalsIgnoreCase("D04B.AEX");
+	if (panorama && !singlePass && (scriptName.equalsIgnoreCase("D03A.AEX") || poolDream)) {
 		const auto *view = findView(sceneScript, panorama, media);
 		if (view && view->kind == 1)
 			return visitDreamMovie(data, *panorama, sceneScript, *view, next);
@@ -9311,7 +9499,6 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	const AgesBlock *interactiveView = nullptr;
 	Common::Array<PanoramaHotspot> clickRegions;
 	bool initDisplay = !panorama || panorama->initDisplay;
-	const auto scriptName = scriptPath.baseName();
 	const bool ownOffice = scriptName.equalsIgnoreCase("C02A.AEX") || scriptName.equalsIgnoreCase("C02B.AEX");
 	const bool firstLocation = scriptName.equalsIgnoreCase("C01A.AEX") || scriptName.equalsIgnoreCase("C03A.AEX") ||
 	                           scriptName.equalsIgnoreCase("C03B.AEX") || scriptName.equalsIgnoreCase("C05A.AEX") ||
@@ -9331,10 +9518,12 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	const bool firstDream = scriptName.equalsIgnoreCase("D02A.AEX");
 	const bool towerMuseum = scriptName.equalsIgnoreCase("C41A.AEX") || scriptName.equalsIgnoreCase("C41B.AEX");
 	const bool thirdCity = scriptName.equalsIgnoreCase("C29A.AEX") || scriptName.equalsIgnoreCase("C30A.AEX") ||
+	                       scriptName.equalsIgnoreCase("C30B.AEX") ||
 	                       scriptName.equalsIgnoreCase("C31A.AEX") || scriptName.equalsIgnoreCase("C40.AEX");
 	const bool timedExterior = scriptName.equalsIgnoreCase("C26A.AEX") || scriptName.equalsIgnoreCase("C22B.AEX");
 	if (!singlePass && (ownOffice || firstLocation || depot || library || club || ernie || encounter || school ||
-	                   residence || office || apartment || c26b || c22c || museum || timedExterior || thirdCity || firstDream || towerMuseum)) {
+	                   residence || office || apartment || c26b || c22c || museum || timedExterior || thirdCity ||
+	                   firstDream || poolDream || towerMuseum)) {
 		const auto *view = findView(sceneScript, panorama, media);
 		if (view && ((ownOffice && (view->name.equalsIgnoreCase("C02N1") || view->name.equalsIgnoreCase("N2"))) ||
 		             ((firstLocation || encounter || school || thirdCity) && view->name.equalsIgnoreCase("N1")) ||
@@ -9342,6 +9531,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 		             (apartment && view->name.equalsIgnoreCase("N3")) ||
 		             (c26b && view->name.equalsIgnoreCase("C26N1")) ||
 		             (firstDream && view->name.equalsIgnoreCase("D02S1")) ||
+		             (poolDream && (view->name.equalsIgnoreCase("N1") || view->name.equalsIgnoreCase("N2"))) ||
 		             ((museum || towerMuseum) && (view->name.equalsIgnoreCase("N1") || view->name.equalsIgnoreCase("N2") ||
 		                         view->name.equalsIgnoreCase("N3"))) ||
 		             (c22c && (view->name.equalsIgnoreCase("N1") || view->name.equalsIgnoreCase("N2") ||
@@ -9453,19 +9643,15 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 		};
 		while (pollPanoramaEvent()) {
 			if (event.type == Common::EVENT_KEYDOWN) {
-				if (interactiveView && firstDream && event.kbd.keycode == Common::KEYCODE_ESCAPE) {
-					AgesFlags flags = _flags;
-					AgesSceneFlags scenes = _sceneFlags;
-					AgesEntryResult exit;
-					if (sceneScript.executeViewKey(*interactiveView, 27, flags, scenes, exit) &&
-					    exit.actions.empty() && !exit.script.empty()) {
-						Common::Array<Audio::SoundHandle> samples;
-						if (!stillImage)
-							decoder.pauseVideo(true);
-						const bool exited = runScriptChain(data, exit.script, exit.entry, "d02a", section, flags, scenes, next, samples);
+				if (interactiveView && (firstDream || poolDream) && event.kbd.keycode == Common::KEYCODE_ESCAPE) {
+					if (!stillImage)
+						decoder.pauseVideo(true);
+					if (followDreamExit(data, scriptPath, section, sceneScript, *interactiveView, next)) {
 						_mixer->stopHandle(interaction.sound);
-						return exited;
+						return true;
 					}
+					if (!stillImage)
+						decoder.pauseVideo(false);
 				}
 				if (event.kbd.keycode == Common::KEYCODE_ESCAPE || event.kbd.keycode == Common::KEYCODE_BACKSPACE)
 					done = true;
@@ -9546,7 +9732,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 						if (index >= 0 && sceneScript.executeViewEvent(*interactiveView, index, mapFlags, mapScenes, mapPlan, &call) &&
 						    ((call.kind == AgesCall::kMenu && supportsMenuPrefix(mapPlan)) || isPanoramaDocumentCall(sceneScript, call) ||
 						     isPanoramaPuzzleCall(call) ||
-						     supportsScriptTransfer(mapPlan))) {
+						     supportsScriptTransfer(mapPlan) || supportsMovieTransfer(mapPlan))) {
 							if (!stillImage)
 								decoder.pauseVideo(true);
 							const bool handled = runViewCalls(data, section, sceneScript, *interactiveView, index, interaction,
@@ -10025,6 +10211,9 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 60) {
 		if (!verifyPlanetPath(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il percorso planetario di D03A.");
+	} else if (bootMode == 61) {
+		if (!verifyDreamPool(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare le visioni del sogno D04.");
 	} else if (bootMode == 55) {
 		if (!showDoorSymbols(data, readDiscSection(data, 5), _flags, 228, true) || !_flags.getValOrDefault(228))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il puzzle della porta.");
