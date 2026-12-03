@@ -324,3 +324,7 @@ La routine a `0x4283de` riconosce le dieci posizioni di arresto. Mantiene le ult
 Il comando 39 a `0x0b75` invoca P40 tramite il dispatch a `0x407925` e la routine `0x42888c`. P40.INI contiene sia le chiavi che si possono girare in ogni serratura sia la combinazione vincente. Il PE controlla le posizioni girate e il valore di ciascuna chiave a `0x42971c`, poi imposta 235 a `0x429751`. Le coordinate a `0x4985e8`, `0x4987e8` e `0x4989e8` distinguono chiavi sul supporto, inserite e girate.
 
 Le chiamate di tipo 5 possono anche riprodurre WAV. E03 a `0x0cab` chiama VO403B durante il dettaglio, lasciando a schermo il fotogramma di E03_Z1. Il modo 64 verifica la ripresa del gestore dopo il comando, la battuta e il ritorno dalla pagina del tesoro.
+
+### Leve della seconda porta di E03
+
+Il comando 40 a `0x0d66` invoca P41 tramite il dispatch a `0x40793b` e la routine `0x429828`. P41.INI fornisce i pesi delle sette leve e la somma obiettivo. La routine a `0x429f0b` calcola la somma in funzione delle posizioni. Con esito corretto la tabella a `0x498de0` definisce gli otto segmenti del filmato. Ogni tentativo errato riproduce un breve avanzamento seguito dal ritorno del braccio. L'ottavo segmento corretto arriva al fotogramma 205 e `0x429ffc` imposta 236. La prova 65 copre entrambi gli esiti e la ripresa della porta fino al tesoro.

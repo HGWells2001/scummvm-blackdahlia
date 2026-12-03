@@ -514,3 +514,9 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - P40 permette di spostare e girare le otto chiavi. Le compatibilità e l'ordine finale si leggono da P40.INI. E03 mostra i filmati della prima porta, la battuta e il dettaglio interattivo del tesoro.
 - Build Windows Release x64, rilevamento e modi 64, 7, 34 e 39 passati. Log in `%TEMP%/blackdahlia-tests-514afc3b0a3e4843b09a6da985f0da6d`.
 - Riprendere dalla seconda porta a `0x0d3d` e dalla terza a `0x0f54`. Il ramo `dahlia_treasure` deve raggiungere E05 con tutti gli esiti ottenuti in partita.
+
+## Ripresa dopo la seconda porta di E03
+
+- P41 legge pesi e somma richiesta da P41.INI. Il braccio torna indietro dopo una somma errata. Otto avanzamenti corretti impostano 236 e i filmati della seconda porta portano al tesoro.
+- Build Windows Release x64, rilevamento e modi 65, 64, 7, 34 e 39 passati. Log in `%TEMP%/blackdahlia-tests-2fab418b36e74e6688bcc4068654b77d`.
+- Riprendere dalla terza porta a `0x0f54`. P42 salva 237–239, riproduce P42ROPE.TSH e permette di raggiungere E05 dal dettaglio `dahlia_treasure`.

@@ -44,4 +44,6 @@
 
 - [ ] Collaudare tutto il percorso nel museo e l'accesso a CD4. Il modo 58 copre C41A. Il modo 59 verifica i candelabri e l'oggetto 131 dopo CIN339B2. Il modo 61 arriva a N4 da D04B. Il modo 62 copre i due vani segreti fino a E02. Restano il percorso che sblocca CIN339B2, il confronto con l'originale e la ripresa in N5 da salvataggio.
 
-- [ ] Completare la seconda e la terza porta e il passaggio da E03 a E05. Il modo 63 verifica l'ingresso da E02 dopo P39 e il modo 64 verifica P40 e la prima porta. I comandi 40 e 41 aprono P41 e P42 con i flag 236 e 237. Resta il confronto visivo delle interazioni di P39 e P40 con l'eseguibile originale.
+- [ ] Collaudare il percorso da E02 alle tre porte di E03. Il modo 63 verifica l'ingresso da E02 dopo P39 e il modo 64 verifica P40 e la prima porta. I comandi 40 e 41 aprono P41 e P42 con i flag 236 e 237. Resta il confronto visivo delle interazioni di P39 e P40 con l'eseguibile originale.
+
+- [ ] Completare P42 e il trasferimento da E03 a E05. Il modo 65 verifica le prime due porte e il ramo di errore di P41. Verificare la resa dei meccanismi nell'eseguibile originale e riprodurre le tre porte in una partita proveniente da E02.

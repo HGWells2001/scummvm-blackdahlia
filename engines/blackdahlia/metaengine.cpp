@@ -271,7 +271,9 @@ private:
 	bool verifyVault(Common::FSDirectory &data);
 	bool showTreasureKeys(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
 	                      uint16 resultFlag, bool verifyOnly);
-	bool verifyTreasureKeys(Common::FSDirectory &data);
+	bool verifyTreasureKeys(Common::FSDirectory &data, bool secondDoor = false);
+	bool showTreasureGear(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
+	                      uint16 resultFlag, bool verifyOnly);
 	bool showDoorSymbols(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
 	                     uint16 resultFlag, bool verifyOnly);
 	bool verifyC29Sullivan(Common::FSDirectory &data);
@@ -3712,7 +3714,7 @@ static bool isPanoramaDocumentCall(const AgesScript &script, const AgesCall &cal
 }
 
 static bool isPanoramaPuzzleCall(const AgesCall &call) {
-	return call.kind == AgesCall::kCommand && (call.target == 21 || call.target == 27 || call.target == 35 || call.target == 38 || call.target == 39);
+	return call.kind == AgesCall::kCommand && (call.target == 21 || call.target == 27 || call.target == 35 || call.target == 38 || call.target == 39 || call.target == 40);
 }
 
 static bool supportsScriptTransfer(const AgesEntryResult &result) {
@@ -3914,6 +3916,10 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 				_notebook.push_back(Common::move(text));
 				break;
 			}
+			case AgesEntryAction::kTreasureGear:
+				if (!showTreasureGear(data, section, flags, action.first, testDetail))
+					return false;
+				break;
 			case AgesEntryAction::kTreasureKeys:
 				if (!showTreasureKeys(data, section, flags, action.first, testDetail))
 					return false;
@@ -5767,6 +5773,210 @@ static bool loadPaddedPbm(Common::SeekableReadStream &stream, Graphics::ManagedS
 	return false;
 }
 
+
+bool BlackDahliaEngine::showTreasureGear(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
+                                          uint16 resultFlag, bool verifyOnly) {
+	static const Common::Point upPositions[] = {{104, 20}, {157, 20}, {205, 20}, {252, 20}, {301, 20}, {350, 20}, {399, 20}};
+	static const Common::Point downPositions[] = {{90, 90}, {145, 90}, {196, 90}, {248, 90}, {300, 90}, {352, 90}, {404, 90}};
+	static const uint gearEnds[] = {25, 52, 76, 102, 126, 152, 177, 205};
+	const auto folder = section.join("PUZZLE/P41");
+	const auto package = folder.appendComponent("PUZZLE.PL");
+	Common::File rules;
+	Common::INIFile config;
+	if (!rules.open(folder.appendComponent("P41.INI"), data) || !config.loadFromStream(rules))
+		return false;
+	const auto number = [&](const char *key, const Common::String &group, int low, int high, int &value) {
+		Common::String text;
+		if (!config.getKey(key, group, text))
+			return false;
+		text.trim();
+		char *end;
+		const long result = strtol(text.c_str(), &end, 10);
+		if (end == text.c_str() || *end || result < low || result > high)
+			return false;
+		value = result;
+		return true;
+	};
+	int answer, weight[ARRAYSIZE(upPositions)][2];
+	if (!number("num", "ANSWER", -7, 42, answer))
+		return false;
+	for (uint i = 0; i < ARRAYSIZE(upPositions); ++i) {
+		const auto group = Common::String::format("BAR %u", i);
+		if (!number("up", group, -1, 6, weight[i][0]) || !number("down", group, -1, 6, weight[i][1]))
+			return false;
+	}
+
+	Common::ScopedPtr<Common::SeekableReadStream> backgroundFile(openPuzzleMember(data, package, "P41_BG.PCX"));
+	Image::PCXDecoder background;
+	if (!backgroundFile || !background.loadStream(*backgroundFile) ||
+	    background.getSurface()->w != 600 || background.getSurface()->h > 452)
+		return false;
+	Graphics::ManagedSurface levers[ARRAYSIZE(upPositions)][2], button, panel;
+	const auto sprite = [&](const Common::String &name, Graphics::ManagedSurface &surface) {
+		Common::ScopedPtr<Common::SeekableReadStream> file(openPuzzleMember(data, package, name));
+		return file && loadPaddedPbm(*file, surface);
+	};
+	for (uint i = 0; i < ARRAYSIZE(upPositions); ++i) {
+		if (!sprite(Common::String::format("P41_LU%u.BBM", i), levers[i][0]) ||
+		    !sprite(Common::String::format("P41_LD%u.BBM", i), levers[i][1]))
+			return false;
+	}
+	if (!sprite("P41_AREA.BBM", panel) || !sprite("P41_BUT.BBM", button))
+		return false;
+	Video::SmackerDecoder gear, arm;
+	const auto loadMovie = [&](const char *name, Video::SmackerDecoder &decoder, uint frames) {
+		auto *stream = openPuzzleMember(data, package, name);
+		return stream && decoder.loadStream(stream) && decoder.getFrameCount() == frames;
+	};
+	if (!loadMovie("P41_GEAR.SMK", gear, gearEnds[ARRAYSIZE(gearEnds) - 1]) || !loadMovie("P41_ARM.SMK", arm, 9))
+		return false;
+	const auto *gearFrame = gear.decodeNextFrame();
+	if (!gearFrame || gearFrame->format.bytesPerPixel != 1)
+		return false;
+	Graphics::ManagedSurface armFrames[9], display;
+	for (auto &frame : armFrames) {
+		const auto *next = arm.decodeNextFrame();
+		if (!next || next->format.bytesPerPixel != 1)
+			return false;
+		frame.copyFrom(*next);
+	}
+	const Common::Point origin(20, 15), buttonPosition(445, 232);
+	bool down[ARRAYSIZE(upPositions)] = {};
+	const auto position = [&](uint lever) { return down[lever] ? downPositions[lever] : upPositions[lever]; };
+	const auto draw = [&](int armFrame = -1) {
+		display.copyFrom(*background.getSurface());
+		display.blitFrom(*gearFrame, Common::Point(48, 155));
+		display.transBlitFrom(panel, Common::Point(90, 20), 255);
+		for (uint i = 0; i < ARRAYSIZE(upPositions); ++i)
+			display.transBlitFrom(levers[i][down[i]], position(i), 255);
+		if (armFrame >= 0)
+			display.blitFrom(armFrames[armFrame], Common::Point(301, 192));
+		_system->getPaletteManager()->setPalette(background.getPalette());
+		_system->fillScreen(0);
+		_system->copyRectToScreen(display.getPixels(), display.pitch, origin.x, origin.y, display.w, display.h);
+		_system->updateScreen();
+	};
+	const auto hit = [&](const Common::Point &pos) {
+		const auto local = pos - origin;
+		const auto solid = [&](const Graphics::ManagedSurface &mask, const Common::Point &topLeft) {
+			const auto point = local - topLeft;
+			return Common::Rect(mask.w, mask.h).contains(point) &&
+			       *static_cast<const byte *>(mask.getBasePtr(point.x, point.y)) != 255;
+		};
+		for (uint i = 0; i < ARRAYSIZE(upPositions); ++i) {
+			if (solid(levers[i][down[i]], position(i)))
+				return int(i);
+		}
+		return solid(button, buttonPosition) ? int(ARRAYSIZE(upPositions)) : -1;
+	};
+	const auto playSound = [&](const char *name) {
+		auto *sample = openPuzzleMember(data, package, name);
+		auto *wave = sample ? Audio::makeWAVStream(sample, DisposeAfterUse::YES) : nullptr;
+		Audio::SoundHandle handle;
+		if (wave)
+			_mixer->playStream(Audio::Mixer::kSFXSoundType, &handle, wave);
+		return handle;
+	};
+
+	uint stage = 0, frameNumber = 1;
+	const auto press = [&]() {
+		int sum = 0;
+		for (uint i = 0; i < ARRAYSIZE(upPositions); ++i)
+			sum += weight[i][down[i]];
+		playSound("P41_BUTN.WAV");
+		if (sum != answer) {
+			const uint reach = sum < 0 ? 2 : sum < 6 ? 4 : sum < 10 ? 6 : 9;
+			const auto motor = playSound("P41_GEAR.WAV");
+			for (uint i = 0; i < reach && !shouldQuit(); ++i) {
+				draw(i);
+				updateSceneMusic();
+				_system->delayMillis(30);
+			}
+			_mixer->stopHandle(motor);
+			playSound("P41_DOWN.WAV");
+			for (int i = reach - 1; i >= 0 && !shouldQuit(); --i) {
+				draw(i);
+				updateSceneMusic();
+				_system->delayMillis(30);
+			}
+			draw();
+			return !shouldQuit();
+		}
+		const auto motor = playSound("P41_GEAR.WAV");
+		const uint end = gearEnds[stage];
+		while (frameNumber < end && !shouldQuit()) {
+			gearFrame = gear.decodeNextFrame();
+			if (!gearFrame) {
+				_mixer->stopHandle(motor);
+				return false;
+			}
+			++frameNumber;
+			if (frameNumber == end - 15)
+				playSound("P41_UP.WAV");
+			if (frameNumber == end - 12) {
+				_mixer->stopHandle(motor);
+				playSound("P41_DOWN.WAV");
+			}
+			draw();
+			updateSceneMusic();
+			_system->delayMillis(30);
+		}
+		_mixer->stopHandle(motor);
+		++stage;
+		return !shouldQuit();
+	};
+	const auto toggle = [&](uint lever) {
+		down[lever] = !down[lever];
+		playSound("P41_LEVR.WAV");
+		draw();
+	};
+	draw();
+	if (verifyOnly) {
+		if (hit(origin + buttonPosition + Common::Point(16, 14)) != 7 || !press() || stage)
+			return false;
+		for (const uint lever : {0, 3, 5, 6})
+			toggle(lever);
+		for (uint i = 0; i < ARRAYSIZE(gearEnds); ++i) {
+			if (!press() || stage != i + 1)
+				return false;
+		}
+	} else {
+		ScriptMouse mouse(data);
+		if (!mouse.showDefault())
+			return false;
+		const auto canLeave = [](const Common::Point &pos) { return pos.x < 85 || pos.x > 520; };
+		while (!shouldQuit() && stage < ARRAYSIZE(gearEnds)) {
+			const auto pos = _eventMan->getMousePos();
+			const int region = hit(pos);
+			mouse.select(region >= 0 ? 9 : canLeave(pos) ? 11 : 0);
+			mouse.advance(_system->getMillis());
+			updateSceneMusic();
+			_system->updateScreen();
+			Common::Event event;
+			while (stage < ARRAYSIZE(gearEnds) && _eventMan->pollEvent(event)) {
+				if (event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE)
+					return true;
+				if (event.type != Common::EVENT_LBUTTONUP)
+					continue;
+				const int target = hit(event.mouse);
+				if (target == int(ARRAYSIZE(upPositions))) {
+					if (!press())
+						return false;
+				} else if (target >= 0) {
+					toggle(target);
+				} else if (canLeave(event.mouse)) {
+					return true;
+				}
+			}
+			_system->delayMillis(10);
+		}
+	}
+	if (stage != ARRAYSIZE(gearEnds) || shouldQuit())
+		return false;
+	flags[resultFlag] = true;
+	debug(1, "Black Dahlia: verified all eight advances of the P41 gear");
+	return true;
+}
 
 bool BlackDahliaEngine::showTreasureKeys(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
                                           uint16 resultFlag, bool verifyOnly) {
@@ -8866,7 +9076,7 @@ bool BlackDahliaEngine::verifyVault(Common::FSDirectory &data) {
 	return true;
 }
 
-bool BlackDahliaEngine::verifyTreasureKeys(Common::FSDirectory &data) {
+bool BlackDahliaEngine::verifyTreasureKeys(Common::FSDirectory &data, bool secondDoor) {
 	const auto section = readDiscSection(data, 7);
 	AgesPanorama entrance;
 	Common::Array<Audio::SoundHandle> samples;
@@ -8887,6 +9097,16 @@ bool BlackDahliaEngine::verifyTreasureKeys(Common::FSDirectory &data) {
 	    !_flags.getValOrDefault(235) || !_flags.getValOrDefault(341) || !next.script.empty())
 		return false;
 	debug(1, "Black Dahlia: verified the first E03 door, treasure film and interactive return");
+	if (secondDoor) {
+		const uint door = 2;
+		if (room->events.size() <= door || room->events[door].offset != 0x0d3d || !supportsViewHotspot(script, *room, door))
+			return false;
+		state.enabled[door] = true;
+		if (!runViewCalls(data, section, script, *room, door, state, {}, true, entrance.script, &next) ||
+		    !_flags.getValOrDefault(236) || !_flags.getValOrDefault(345) || !next.script.empty())
+			return false;
+		debug(1, "Black Dahlia: verified the second E03 door and its treasure film");
+	}
 	return true;
 }
 
@@ -10770,9 +10990,9 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 63) {
 		if (!verifyVault(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare la serratura di E02.");
-	} else if (bootMode == 64) {
-		if (!verifyTreasureKeys(data))
-			result = Common::Error(Common::kUnknownError, "Impossibile verificare le chiavi del tesoro di E03.");
+	} else if (bootMode == 64 || bootMode == 65) {
+		if (!verifyTreasureKeys(data, bootMode == 65))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare le porte del tesoro di E03.");
 	} else if (bootMode == 55) {
 		if (!showDoorSymbols(data, readDiscSection(data, 5), _flags, 228, true) || !_flags.getValOrDefault(228))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il puzzle della porta.");
