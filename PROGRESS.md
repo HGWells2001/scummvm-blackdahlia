@@ -539,3 +539,9 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - Build Windows Release x64 e rilevamento riusciti. Verifica nella finestra OpenGL con il modo 67 sul fascicolo araldico di Finster, sul rapporto, sull'invito e al ritorno al fascicolo. Log in `%TEMP%/blackdahlia-live-cursor-66039f060d294546a191c32da0781102`.
 - Regressioni superate nei modi 7, 12, 16, 17, 18, 22, 23, 25, 26, 31, 34, 39, 40, 44 e 46. Log in `%TEMP%/blackdahlia-tests-170674a5c4b74b89b334eb985497ab6c`, `%TEMP%/blackdahlia-tests-bcf1b9ee2db848149045de22d7967bb4` e `%TEMP%/blackdahlia-tests-8a5886512a654cd2b9aaa697203b54b4`.
 - Riprendere il quarto disco. Il dispatch del PE conferma P38 per E02, P39–P41 per E03 e P42 per E05. Il trasferimento a E05/N2 è già collaudato. Resta da verificare la sequenza con le assegnazioni originali e proseguire da E05 verso E07.
+
+## Assegnazioni originali del quarto disco
+
+- Il PE e gli script confermano P38 in E02, P39–P41 nelle tre porte di E03 e P42 in E05. Questa sezione corregge le assegnazioni delle prove precedenti. P38 compone sette pianeti dai dati originali e propaga il trascinamento alle orbite secondo P38.INI.
+- La build Windows Release x64 del quarto disco ha superato rilevamento e modi 7, 34, 39, 63 e 66. La prova 63 risolve P38 da E02. La prova 66 attraversa le tre porte con P39, P40 e P41, prende la Dalia e raggiunge E05/N2. Log in `%TEMP%/blackdahlia-tests-9d01354629054539aca1a1c051c69765` e `%TEMP%/blackdahlia-tests-29db0a5d50f44715bac0169fc97d2869`. Rilevamento e modo 7 sulla build con entrambi i checkpoint in `%TEMP%/blackdahlia-tests-443526739b2f4deab41bf83349ae4a31`.
+- Riprendere da E05/N2. Il comando 43 osserva il puntatore in N3 e il comando 42 apre P42 in N4 con i flag 239–241. Restano da verificare la camminata, i rami della sconfitta e del passaggio a E07 e il confronto visivo di P38.

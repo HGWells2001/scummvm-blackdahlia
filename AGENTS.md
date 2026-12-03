@@ -68,9 +68,9 @@
 
 - Il modo 62 verifica il colloquio in C41B/N4, la camminata verso N5, l'evento differito e il passaggio a E02 tramite CD4. Usa almeno 590 secondi e abbinalo al modo 47 dopo modifiche agli eventi ACTIVE.
 
-- Il modo 63 verifica l'ingresso in E02, la voce 326, il dettaglio e la soluzione di P39 attraverso il secondo hotspot. Usa almeno 590 secondi fino a E03. Abbinalo ai modi 34 e 39 dopo modifiche ai dettagli statici.
+- Il modo 63 verifica l'ingresso in E02, la voce 326, il dettaglio e la soluzione di P38 attraverso il secondo hotspot. Usa almeno 590 secondi fino a E03. Abbinalo ai modi 34 e 39 dopo modifiche ai dettagli statici.
 
-- Il modo 64 verifica la prima porta di E03, le chiavi incompatibili, la combinazione P40 e il ritorno dal dettaglio. Abbinalo ai modi 34 e 39 dopo modifiche ai dettagli presentati sopra un filmato.
+- Il modo 64 verifica la prima porta di E03, le otto sbarre di P39 e il ritorno dal dettaglio. Abbinalo ai modi 34 e 39 dopo modifiche ai dettagli presentati sopra un filmato.
 
 - Il modo 8 verifica anche il trascinamento verticale, l'accesso alla prima e all'ultima riga della sorgente, le aree interattive ai due limiti e l'animazione del puntatore AGES.
 
@@ -80,8 +80,8 @@
 
 - Il modo 56 collauda la mappa della torre C40, il secondo hotspot che richiama P35, il reset della sequenza e il trasferimento a C41A. Dopo modifiche alla mappa abbinalo ai modi 13, 19, 30 e 50.
 
-- Il modo 65 verifica P40 e P41 in sequenza, inclusi il tentativo errato, gli otto avanzamenti e il ritorno dal tesoro. Dopo modifiche ai dettagli abbinalo ai modi 34 e 39.
+- Il modo 65 verifica P39 e P40 in sequenza, incluse le chiavi incompatibili e la combinazione e il ritorno dal tesoro. Dopo modifiche ai dettagli abbinalo ai modi 34 e 39.
 
-- Il modo 66 collauda le tre porte di E03 e cerca il trasferimento a E05. Durante la ripresa del ramo di sviluppo abbinalo ai modi 7, 34 e 39, con timeout di 590 secondi.
+- Il modo 66 collauda le tre porte di E03, gli otto avanzamenti di P41 e il trasferimento a E05. Dopo modifiche alla gestione dei dettagli abbinalo ai modi 7, 34 e 39, con timeout di 590 secondi.
 
 - Il modo 67 apre il fascicolo di Finster per una prova manuale. Muovi il puntatore tra il rapporto e la cartolina senza cambiare pagina, apri i dettagli e controlla che il puntatore segua il mouse anche al ritorno. Per la regressione automatica del fascicolo esegui il modo 12.

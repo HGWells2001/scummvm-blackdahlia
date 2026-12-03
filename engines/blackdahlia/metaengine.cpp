@@ -266,6 +266,8 @@ private:
 	                    uint16 resultFlag, bool verifyOnly);
 	bool verifyC41Candles(Common::FSDirectory &data);
 	bool verifySecretHall(Common::FSDirectory &data);
+	bool showPlanetRings(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
+	                     uint16 resultFlag, bool verifyOnly);
 	bool showVaultLock(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
 	                   uint16 resultFlag, bool verifyOnly);
 	bool verifyVault(Common::FSDirectory &data);
@@ -3445,7 +3447,7 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 			return block.name.equalsIgnoreCase("show_casefile");
 		}) != script.blocks.end();
 	if (verifyOnly && retainedFrame) {
-		const bool takeDahlia = document.name.equalsIgnoreCase("dahlia_treasure") && flags.getValOrDefault(239);
+		const bool takeDahlia = document.name.equalsIgnoreCase("dahlia_treasure") && flags.getValOrDefault(237);
 		const auto exit = Common::find_if(document.events.begin(), document.events.end(), [&](const AgesEvent &event) {
 			return takeDahlia ? event.offset == 0x11d9 : script.getHotspotCursor(event) == 11;
 		});
@@ -3729,7 +3731,7 @@ static bool isPanoramaDocumentCall(const AgesScript &script, const AgesCall &cal
 }
 
 static bool isPanoramaPuzzleCall(const AgesCall &call) {
-	return call.kind == AgesCall::kCommand && (call.target == 21 || call.target == 27 || call.target == 35 || call.target == 38 || call.target == 39 || call.target == 40 || call.target == 41);
+	return call.kind == AgesCall::kCommand && (call.target == 21 || call.target == 27 || call.target == 35 || call.target == 38 || call.target == 39 || call.target == 40 || call.target == 41 || call.target == 42);
 }
 
 static bool supportsScriptTransfer(const AgesEntryResult &result) {
@@ -3941,6 +3943,10 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 				break;
 			case AgesEntryAction::kTreasureKeys:
 				if (!showTreasureKeys(data, section, flags, action.first, testDetail))
+					return false;
+				break;
+			case AgesEntryAction::kPlanetRings:
+				if (!showPlanetRings(data, section, flags, action.first, testDetail))
 					return false;
 				break;
 			case AgesEntryAction::kVaultLock:
@@ -5792,6 +5798,206 @@ static bool loadPaddedPbm(Common::SeekableReadStream &stream, Graphics::ManagedS
 	return false;
 }
 
+
+bool BlackDahliaEngine::showPlanetRings(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
+                                        uint16 resultFlag, bool verifyOnly) {
+	const auto folder = section.join("PUZZLE/P38");
+	const auto package = folder.appendComponent("PUZZLE.PL");
+	Common::File file;
+	Common::INIFile config;
+	if (!file.open(folder.appendComponent("P38.INI"), data) || !config.loadFromStream(file))
+		return false;
+	const auto number = [&](const Common::String &sectionName, const Common::String &key, int low, int high, int &value) {
+		Common::String text;
+		if (!config.getKey(key, sectionName, text))
+			return false;
+		text.trim();
+		char *end;
+		const long parsed = strtol(text.c_str(), &end, 10);
+		if (end == text.c_str() || *end || parsed < low || parsed > high)
+			return false;
+		value = parsed;
+		return true;
+	};
+
+	const uint planetCount = 7;
+	int angles[planetCount], base[planetCount], radius[planetCount], displacement[planetCount][planetCount];
+	for (uint i = 0; i < planetCount; ++i) {
+		const auto angle = Common::String::format("angle%u", i);
+		if (!number("base", angle, 0, 360, base[i]) || !number("start", angle, 0, 360, angles[i]) ||
+		    !number("radius", Common::String::format("r%u", i), 1, 200, radius[i]))
+			return false;
+		const auto planet = Common::String::format("planet%u", i);
+		for (uint j = 0; j < planetCount; ++j) {
+			if (!number(planet, Common::String::format("ring%u", j), -360, 360, displacement[i][j]))
+				return false;
+		}
+	}
+
+	Common::ScopedPtr<Common::SeekableReadStream> backgroundFile(openPuzzleMember(data, package, "P38_BG.PCX"));
+	Image::PCXDecoder background;
+	if (!backgroundFile || !background.loadStream(*backgroundFile) ||
+	    background.getSurface()->w != 600 || background.getSurface()->h != 450)
+		return false;
+	Graphics::ManagedSurface planets[planetCount][8], sun, display;
+	const auto sprite = [&](const Common::String &name, Graphics::ManagedSurface &surface) {
+		Common::ScopedPtr<Common::SeekableReadStream> member(openPuzzleMember(data, package, name));
+		return member && loadPaddedPbm(*member, surface);
+	};
+	for (uint i = 0; i < planetCount; ++i) {
+		for (uint j = 0; j < 8; ++j) {
+			if (!sprite(Common::String::format("P38_M%u%u.BBM", i, j), planets[i][j]))
+				return false;
+		}
+	}
+	if (!sprite("P38_SUN.BBM", sun))
+		return false;
+
+	const Common::Point origin(20, 15), center(296, 218), sunPosition(251, 174);
+	const Common::Rect sunBounds(sunPosition.x, sunPosition.y, sunPosition.x + sun.w, sunPosition.y + sun.h);
+	const Common::Rect leftExit(0, 0, 90, 450), rightExit(510, 0, 600, 450);
+	const double degreesToRadians = 3.14159265358979323846 / 180.0;
+	const auto wrap = [](int degrees) { return (degrees % 360 + 360) % 360; };
+	const auto orbitPoint = [&](uint planet, int angle) {
+		const double radians = angle * degreesToRadians;
+		return center + Common::Point(int(cos(radians) * radius[planet]), -int(sin(radians) * radius[planet]));
+	};
+	const auto frame = [&](uint planet) { return wrap(angles[planet] - base[planet]) / 45; };
+	const auto offset = [&](uint planet, const Graphics::ManagedSurface &image) {
+		return orbitPoint(planet, angles[planet]) - Common::Point(image.w / 2, image.h / 2);
+	};
+	const auto opaqueAt = [](const Graphics::ManagedSurface &image, const Common::Point &pos) {
+		return pos.x >= 0 && pos.y >= 0 && pos.x < image.w && pos.y < image.h &&
+		       *static_cast<const byte *>(image.getBasePtr(pos.x, pos.y)) != 255;
+	};
+	const auto hit = [&](const Common::Point &local) {
+		for (uint i = 0; i < planetCount; ++i) {
+			const auto &mask = planets[i][0];
+			if (opaqueAt(mask, local - offset(i, mask)))
+				return int(i);
+		}
+		return -1;
+	};
+	bool unlocked = false;
+	const auto draw = [&]() {
+		display.copyFrom(*background.getSurface());
+		for (uint i = 0; i < planetCount; ++i) {
+			const auto &image = planets[i][frame(i)];
+			display.transBlitFrom(image, offset(i, planets[i][0]), 255);
+		}
+		if (unlocked)
+			display.transBlitFrom(sun, sunPosition, 255);
+		_system->getPaletteManager()->setPalette(background.getPalette());
+		_system->fillScreen(0);
+		_system->copyRectToScreen(display.getPixels(), display.pitch, origin.x, origin.y, display.w, display.h);
+		_system->updateScreen();
+	};
+	Audio::SoundHandle effects;
+	const auto play = [&](const char *name) {
+		_mixer->stopHandle(effects);
+		auto *stream = openPuzzleMember(data, package, name);
+		auto *sound = stream ? Audio::makeWAVStream(stream, DisposeAfterUse::YES) : nullptr;
+		if (sound)
+			_mixer->playStream(Audio::Mixer::kSFXSoundType, &effects, sound);
+	};
+	const auto turn = [&](uint planet, const Common::Point &point) {
+		const auto delta = point - center;
+		if (delta == Common::Point())
+			return;
+		const int destination = wrap(int(atan2(-delta.y, delta.x) / degreesToRadians + 0.5));
+		const int movement = destination - angles[planet];
+		if (!movement)
+			return;
+		bool changedFrame = false;
+		for (uint i = 0; i < planetCount; ++i) {
+			const int before = frame(i);
+			angles[i] = wrap(angles[i] + movement * displacement[planet][i]);
+			changedFrame |= before != frame(i);
+		}
+		if (changedFrame)
+			play("P38_TURN.WAV");
+		draw();
+	};
+	const auto pressSun = [&]() {
+		for (uint i = 0; i < planetCount; ++i) {
+			if (frame(i)) {
+				play("P38CENTR.WAV");
+				return;
+			}
+		}
+		play("P38LOCK.WAV");
+		unlocked = true;
+		draw();
+	};
+
+	draw();
+	if (verifyOnly) {
+		pressSun();
+		if (unlocked)
+			return false;
+		// Target the middle of each winning 45-degree band to allow for pixel rounding.
+		static const int turns[] = {61, 116, 199, 204, 145, 152, 166};
+		for (uint i = 0; i < planetCount; ++i)
+			turn(i, orbitPoint(i, wrap(angles[i] + turns[i])));
+		pressSun();
+	} else {
+		ScriptMouse mouse(data);
+		if (!mouse.showDefault())
+			return false;
+		int dragged = -1;
+		bool closed = false;
+		while (!closed && !unlocked && !shouldQuit()) {
+			Common::Event event;
+			while (!closed && !unlocked && _eventMan->pollEvent(event)) {
+				const auto local = event.mouse - origin;
+				switch (event.type) {
+				case Common::EVENT_KEYDOWN:
+					closed = event.kbd.keycode == Common::KEYCODE_ESCAPE;
+					break;
+				case Common::EVENT_LBUTTONDOWN:
+					dragged = hit(local);
+					if (dragged >= 0)
+						play("P38GROAN.WAV");
+					break;
+				case Common::EVENT_MOUSEMOVE:
+					if (dragged >= 0)
+						turn(dragged, local);
+					break;
+				case Common::EVENT_LBUTTONUP:
+					if (dragged < 0 && opaqueAt(sun, local - sunPosition))
+						pressSun();
+					else if (dragged < 0)
+						closed = leftExit.contains(local) || rightExit.contains(local);
+					dragged = -1;
+					break;
+				case Common::EVENT_FOCUS_LOST:
+					dragged = -1;
+					break;
+				default:
+					break;
+				}
+			}
+			const auto local = _eventMan->getMousePos() - origin;
+			mouse.select(dragged >= 0 || hit(local) >= 0 || sunBounds.contains(local) ? 9 :
+			             leftExit.contains(local) || rightExit.contains(local) ? 11 : 0);
+			mouse.advance(_system->getMillis());
+			updateSceneMusic();
+			_system->updateScreen();
+			_system->delayMillis(10);
+		}
+	}
+	if (unlocked) {
+		const uint32 end = _system->getMillis() + 50;
+		while (_system->getMillis() < end && !shouldQuit()) {
+			updateSceneMusic();
+			_system->updateScreen();
+			_system->delayMillis(5);
+		}
+		flags[resultFlag] = true;
+		debug(1, "Black Dahlia: aligned all seven P38 planetary rings and opened the vault");
+	}
+	return (!verifyOnly || unlocked) && !shouldQuit();
+}
 
 bool BlackDahliaEngine::showTreasureGear(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
                                           uint16 resultFlag, bool verifyOnly) {
@@ -9281,7 +9487,7 @@ bool BlackDahliaEngine::verifyTreasureKeys(Common::FSDirectory &data, int doorCo
 		}
 		state.enabled[door] = true;
 		if (!runViewCalls(data, section, script, *room, door, state, {}, true, entrance.script, &next) ||
-		    !_flags.getValOrDefault(237) || !_flags.getValOrDefault(238) || !_flags.getValOrDefault(239) ||
+		    !_flags.getValOrDefault(237) || _flags.getValOrDefault(239) ||
 		    !next.script.baseName().equalsIgnoreCase("e05.aex")) {
 			warning("Black Dahlia: third E03 door did not transfer to E05");
 			return false;
