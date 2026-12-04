@@ -579,9 +579,14 @@ bool AgesScript::executeViewEvent(const AgesBlock &view, uint index, AgesFlags &
 			return executeEvent(view, event, {}, true, flags, sceneFlags, result, 0, 0, call);
 		const auto &delegate = event.instructions.front();
 		const auto *record = _bytes.data() + delegate.offset;
-		if (delegate.end - delegate.offset != 6 || record[5])
+		if (delegate.end - delegate.offset != 6 || record[5] > 1)
 			return false;
 		index = READ_LE_UINT16(record + 3);
+		if (record[5] == 1) {
+			if (index >= view.events.size() || view.events[index].kind != 0x0b)
+				return false;
+			return executeEvent(view, view.events[index], {}, true, flags, sceneFlags, result, 0, 0, call);
+		}
 	}
 	return false;
 }
@@ -645,7 +650,7 @@ uint16 AgesScript::getHotspotCursor(const AgesEvent &event) const {
 
 const AgesBlock *AgesScript::findDetail(uint16 offset) const {
 	for (const auto &block : blocks) {
-		if (block.offset == offset && (block.kind == kDetailBlock || block.kind == kNamedBlock))
+		if (block.offset == offset && (block.kind == kDetailBlock || block.kind == kNamedBlock || block.kind == kMovieViewBlock))
 			return &block;
 	}
 	return nullptr;
@@ -736,6 +741,8 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 				pending.actions.push_back({AgesEntryAction::kAppendNotebook, {}, first});
 			} else if (name.equalsIgnoreCase("active") && record[5] == 1 && first <= 1) {
 				pending.actions.push_back({AgesEntryAction::kSetCurrentActive, {}, first});
+			} else if (name.equalsIgnoreCase("active_play") && record[5] == 1 && first <= 1) {
+				pending.actions.push_back({AgesEntryAction::kSetActivePlay, {}, first});
 			} else if (name.equalsIgnoreCase("NEXTNODE") && record[5] == 1 && record[8] == 1) {
 				pending.actions.push_back({AgesEntryAction::kSetNextNode, {}, first, READ_LE_UINT16(record + 9), {}, false, READ_LE_UINT16(record + 12)});
 			} else if (name.equalsIgnoreCase("show") && record[5] == 1 && first <= 1) {
@@ -833,7 +840,9 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 				pending.actions.push_back({AgesEntryAction::kDrawOverlay, Common::move(media), x, y});
 			else if (!x && !y)
 				pending.actions.push_back({AgesEntryAction::kPlayMovie, Common::move(media)});
-			else if ((record[11] || (block.kind == kMovieViewBlock || block.kind == kDetailBlock)) && (media.hasSuffixIgnoreCase(".smk") || media.hasSuffixIgnoreCase(".ssk") || media.hasSuffixIgnoreCase(".tsh")))
+			else if ((record[11] || block.kind == kMovieViewBlock || block.kind == kDetailBlock ||
+			          (block.kind == kViewBlock && media.hasSuffixIgnoreCase(".smk"))) &&
+			         (media.hasSuffixIgnoreCase(".smk") || media.hasSuffixIgnoreCase(".ssk") || media.hasSuffixIgnoreCase(".tsh")))
 				pending.actions.push_back({AgesEntryAction::kPlayOverlayMovie, Common::move(media), x, y});
 			else
 				return false;
@@ -904,7 +913,7 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 				pending.actions.push_back({AgesEntryAction::kOpenDetail, {}, READ_LE_UINT16(record + 3)});
 			break;
 		case 0x2f:
-			if (size != 3 || (block.kind != kDetailBlock && block.kind != kNamedBlock))
+			if (size != 3 || (block.kind != kDetailBlock && block.kind != kNamedBlock && block.kind != kMovieViewBlock))
 				return false;
 			pending.actions.push_back({AgesEntryAction::kCloseDetail, {}});
 			break;
@@ -1083,7 +1092,9 @@ bool AgesScript::resolveNavigation(const AgesEvent &event, const AgesFlags &flag
 			const uint16 offset = READ_LE_UINT16(bytes + instruction.offset + 3);
 			Common::String name;
 			if (offset < _literalStart || !readString(bytes, _codeStart, offset, name) ||
-			    (!name.equalsIgnoreCase("CENTERING") && !name.equalsIgnoreCase("NEXTNODE")))
+			    (!name.equalsIgnoreCase("CENTERING") && !name.equalsIgnoreCase("NEXTNODE") &&
+			     !(name.equalsIgnoreCase("PAGE") && bytes[instruction.offset + 5] == 1 &&
+			       READ_LE_UINT16(bytes + instruction.offset + 6) == 0)))
 				return false;
 			break;
 		}

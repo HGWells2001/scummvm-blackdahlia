@@ -60,7 +60,7 @@ struct AgesEntryAction {
 	            kSetBrightness, kSetInitDisplay, kSetInteraction, kDrawOverlay, kSetPage, kRefreshView, kSetCentering,
 	            kOpenDetail, kCloseDetail, kRestoreDetail, kSetEventCursor, kWait, kPlaySpeech, kOpenWorldMap,
 	            kRestorePalette, kAppendNotebook, kSetCurrentActive, kPlayLoop, kSetLoopVolume, kShowTaskList,
-	            kDialTelephone, kStopSample, kPlayOverlayMovie, kEmergencySave, kLightTable, kReturnToCaller, kCancelEvent, kPromptText,
+	            kDialTelephone, kStopSample, kPlayOverlayMovie, kSetActivePlay, kEmergencySave, kLightTable, kReturnToCaller, kCancelEvent, kPromptText,
 	            kOpenSatchel, kLoadCursor, kUnloadCursor, kSetCursor, kSetExitSave, kAimTimedMovie, kFillRectangle, kSetToolbar, kTurnKey, kSafeDial, kSealLock, kMuseumDrawers, kLoadLightingTable, kClearLightingTable, kEnableFlashlight, kDisableFlashlight, kRefreshInventory, kSelectDisc, kSetHelp,
 	            kTowerButtons, kDoorSymbols, kSetSoundProfile, kCandlePins, kPlanetRings, kVaultLock, kTreasureKeys, kTreasureGear, kTreasureWinch, kWatchWinch, kEndGame, kEnableTorch, kShowCompass, kSetViewVisibility, kTempleCylinders };
 	Kind kind;

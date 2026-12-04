@@ -93,3 +93,5 @@
 - Il modo 71 attraversa E07 fino a N19, salva e ripristina la bussola e verifica il trasferimento verso la terza porta di E11. Abbinalo al modo 20 dopo modifiche al salvataggio.
 
 - Il modo 72 collauda le quattro facce dei cilindri P44 e il flag 243. Il modo 73 parte da E07, apre i quattro hotspot di E11/N2, verifica il ripristino intermedio e raggiunge E13. Usa almeno 320 secondi e abbina il modo 20 dopo modifiche alla persistenza.
+
+- Il modo 75 verifica le texture MCG, lo stato incompleto e la soluzione di P2 con una rotazione diversa da zero. Il modo 74 parte da E13, verifica l’uso del sacco prima e dopo P2, salva le posizioni, allinea i tre inserti e prende il pugnale. Usa almeno 420 secondi e abbina il modo 20 dopo modifiche alla persistenza.

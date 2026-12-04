@@ -568,3 +568,9 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - Il comando AGES 44 apre ciascuna faccia di P44 dal rispettivo hotspot di E11/N2. I sedici cilindri avanzano per trascinamento, le posizioni persistono nei salvataggi versione 6 e il flag 243 scatta dopo il completamento di tutte le facce.
 - Build Windows Release x64, rilevamento, modi 73, 72, 7 e 20 e avvio da salvataggio superati. Il modo 73 percorre la cripta, attraversa E11/N1, risolve i quattro hotspot di E11/N2 con un salvataggio dopo la prima faccia e verifica i filmati e il trasferimento a E13/N1. Log in `%TEMP%/blackdahlia-tests-8a894808d1ea41088fb0ab178498c553`.
 - Riprendere da E13/N1 a `0x1371`. I rami da verificare includono il sacco di rune sul dettaglio di N2, i tre inserti animati di N3 e N5, gli occhiali e il pugnale che avvia E14. Restano le porte alternative della cripta e il confronto visivo di P44 con il gioco originale.
+
+## Ripresa dalla chiesa E14
+
+- E13 apre la cripta dell’abate, il dettaglio del sarcofago, i tre inserti animati, gli occhiali e il pugnale. P2 è accessibile dall’inventario e il suo risultato abilita l’uso del sacco nel sarcofago. La vista di P2 è bidimensionale e usa le risorse originali. Le posizioni delle rune sono incluse nel salvataggio versione 7.
+- Build Windows Release x64 e rilevamento riusciti. I modi 75, 74 e 7 sono passati. Il modo 74 parte da E13 con il sacco già in inventario, verifica entrambi gli esiti di E13Z7, risolve P2, ricarica le posizioni, allinea i tre inserti e raggiunge E14. Log in `%TEMP%/blackdahlia-tests-219354f9f43d4f1799ff5cd6f8c48644`. Il modo 28 ha verificato due cicli Smacker in `%TEMP%/blackdahlia-tests-64b3bec971ca46c9b2096d601f00e359`.
+- Riprendere da E14/N1 a `0x2076`. Il menu di Von Hess a `0x2083` ha due argomenti e il clic successivo porta a E16. E16/N1 abilita il baule dopo i due colloqui con Jennings. Il comando 52 usa le due clip di P52, poi le lettere trasferiscono a CD5A.
