@@ -57,3 +57,5 @@
 - [ ] Confrontare i cilindri P44 con il gioco originale. Il modo 73 verifica il percorso da E07 a E11, le quattro facce e la persistenza prima del trasferimento a E13. Restano le altre destinazioni della cripta e il finale.
 
 - [ ] Confrontare P2 e gli inserti di E13 con il gioco originale. P2 ha una vista bidimensionale con texture originali e regola ciclica verificata. Restano le geometrie tridimensionali, il percorso continuo dal recupero del sacco e tutti gli indizi nella cripta.
+
+- [ ] Proseguire da T03/N1. Verificare pianta e lista dei bagagli, spago, valigia a tempo, conduttore di T02 e la cassa di Winslow con il comando 59. Restano il ramo di sconfitta per le porte aperte in T04, il passaggio a T05 e il finale.

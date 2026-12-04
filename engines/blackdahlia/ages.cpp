@@ -755,6 +755,10 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 				pending.actions.push_back({AgesEntryAction::kSetInitDisplay, {}, first});
 			} else if (name.equalsIgnoreCase("page") && record[5] == 1 && (first == 0 || first == 99)) {
 				pending.actions.push_back({AgesEntryAction::kSetPage, {}, first});
+			} else if (name.equalsIgnoreCase("map_pause") && record[5] == 1 && first <= 1) {
+				pending.actions.push_back({AgesEntryAction::kSetMapPause, {}, first});
+			} else if (name.equalsIgnoreCase("map_update") && record[5] == 1 && first <= 1) {
+				pending.actions.push_back({AgesEntryAction::kSetMapUpdate, {}, first});
 			} else {
 				if (record[5] != 1 || name.empty())
 					return false;
@@ -996,16 +1000,22 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 				pending.actions.push_back({AgesEntryAction::kShowCompass, {}});
 			else if (command == 43 && !argument)
 				pending.actions.push_back({AgesEntryAction::kWatchWinch, {}});
-			else if (command == 999 && !argument)
-				pending.actions.push_back({AgesEntryAction::kEndGame, {}});
+			else if (command == 52 && !argument)
+				pending.actions.push_back({AgesEntryAction::kTrunkTray, {}});
 			else if (command == 108 && !argument)
 				pending.actions.push_back({AgesEntryAction::kEmergencySave, {}});
 			else if (command == 8 && argument <= 1)
 				pending.actions.push_back({AgesEntryAction::kLightTable, {}, argument});
 			else if (command == 7 && argument >= 100 && argument < 160)
 				pending.actions.push_back({AgesEntryAction::kOpenSatchel, {}, argument});
-			else if (command == 999 && !argument)
-				pending.actions.push_back({AgesEntryAction::kReturnToCaller, {}});
+			else if (command == 999 && !argument) {
+				// Closing a modal script also uses 999. Loss handlers disable
+				// exit saves before issuing the command.
+				const bool loss = Common::find_if(pending.actions.begin(), pending.actions.end(), [](const AgesEntryAction &action) {
+					return action.kind == AgesEntryAction::kSetExitSave && action.first == 0;
+				}) != pending.actions.end();
+				pending.actions.push_back({loss ? AgesEntryAction::kEndGame : AgesEntryAction::kReturnToCaller, {}});
+			}
 			else if (command == 0 && argument > 0 && argument <= 0x7fff)
 				pending.actions.push_back({AgesEntryAction::kShowTaskList, {}, argument});
 			else
@@ -1056,7 +1066,9 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 		default:
 			return false;
 		}
-		const bool returned = !pending.actions.empty() && pending.actions.back().kind == AgesEntryAction::kReturnToCaller;
+		const bool returned = !pending.actions.empty() &&
+		                      (pending.actions.back().kind == AgesEntryAction::kReturnToCaller ||
+		                       pending.actions.back().kind == AgesEntryAction::kEndGame);
 		if (suspend.kind || pending.view || !pending.script.empty() || returned || pc->opcode == 0x2f || (pc->opcode == kEndBlock && !jump)) {
 			if (call) {
 				suspend.alternateEnd = alternateEnd;
@@ -1093,6 +1105,7 @@ bool AgesScript::resolveNavigation(const AgesEvent &event, const AgesFlags &flag
 			Common::String name;
 			if (offset < _literalStart || !readString(bytes, _codeStart, offset, name) ||
 			    (!name.equalsIgnoreCase("CENTERING") && !name.equalsIgnoreCase("NEXTNODE") &&
+			     !name.equalsIgnoreCase("SUBTITLE") &&
 			     !(name.equalsIgnoreCase("PAGE") && bytes[instruction.offset + 5] == 1 &&
 			       READ_LE_UINT16(bytes + instruction.offset + 6) == 0)))
 				return false;
@@ -1101,6 +1114,7 @@ bool AgesScript::resolveNavigation(const AgesEvent &event, const AgesFlags &flag
 		case kElse:
 		case kBlockTransfer:
 		case kCall:
+		case 0x11: // Disable hotspot in the view being left.
 		case kMovieRecord:
 		case kEndBlock:
 			break;
@@ -1178,6 +1192,8 @@ Common::Array<AgesViewLink> AgesScript::getLinkedViews(const AgesBlock &view, co
 				hasAssignments = true;
 				continue;
 			}
+			if (resolved && instruction.opcode == 0x11)
+				continue;
 			const byte *record = _bytes.data() + instruction.offset;
 			const uint16 size = instruction.end - instruction.offset;
 			Common::String movie;

@@ -95,3 +95,6 @@
 - Il modo 72 collauda le quattro facce dei cilindri P44 e il flag 243. Il modo 73 parte da E07, apre i quattro hotspot di E11/N2, verifica il ripristino intermedio e raggiunge E13. Usa almeno 320 secondi e abbina il modo 20 dopo modifiche alla persistenza.
 
 - Il modo 75 verifica le texture MCG, lo stato incompleto e la soluzione di P2 con una rotazione diversa da zero. Il modo 74 parte da E13, verifica l’uso del sacco prima e dopo P2, salva le posizioni, allinea i tre inserti e prende il pugnale. Usa almeno 420 secondi e abbina il modo 20 dopo modifiche alla persistenza.
+
+- Il modo 76 verifica le due risposte di E14 e l’ingresso in E16. Usa almeno 790 secondi per includere CIN414B e CIN416A. Il modo 77 copre Jennings, P52, le lettere e l’ingresso nel treno. Usa almeno 400 secondi. Il modo 79 verifica il solo baule, col vassoio che copre e poi scopre le lettere. Abbina 34 e 39 dopo cambiamenti ai dettagli.
+- Il modo 78 verifica il posacenere, la pianta dei posti e il primo vagone. Usa almeno 260 secondi. Il modo 80 attraversa i sei vagoni da T04A a T04F e verifica l’ingresso in T03/N1.
