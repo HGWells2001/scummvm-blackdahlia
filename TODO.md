@@ -58,4 +58,5 @@
 
 - [ ] Confrontare P2 e gli inserti di E13 con il gioco originale. P2 ha una vista bidimensionale con texture originali e regola ciclica verificata. Restano le geometrie tridimensionali, il percorso continuo dal recupero del sacco e tutti gli indizi nella cripta.
 
-- [ ] Proseguire da T03/N1. Verificare pianta e lista dei bagagli, spago, valigia a tempo, conduttore di T02 e la cassa di Winslow con il comando 59. Restano il ramo di sconfitta per le porte aperte in T04, il passaggio a T05 e il finale.
+- [ ] Proseguire da T02/N3. Aprire il cassetto della scrivania e sfogliare il registro delle cabine. Verificare il colloquio successivo e lo sblocco della lista dei bagagli in T03. Implementare la cassa di Winslow con il comando 59. Restano il ramo di sconfitta per le porte aperte in T04, il passaggio a T05 e il finale.
+- [ ] Collaudare T01 → T03 → T02 → T03 in una partita continua, compresi il ritorno dal conduttore per prendere lo spago e le altre risposte digitabili. I modi 81–83 dividono la sequenza e verificano l'ingresso nell'ufficio vuoto e il ramo a tempo.

@@ -91,6 +91,8 @@ struct SavedGame {
 	Common::Array<byte> templeFrames;
 	Common::Array<Common::Point> runePositions;
 	Common::Array<int8> runeSlots;
+	uint32 suitcaseRemaining = 0;
+	bool suitcaseTiedPhase = false;
 };
 
 struct PanoramaHotspot {
@@ -290,6 +292,10 @@ private:
 	bool verifyChurchDialogue(Common::FSDirectory &data);
 	bool verifyAirBase(Common::FSDirectory &data, bool trunkOnly);
 	bool verifyFirstTrain(Common::FSDirectory &data, bool throughSleepers);
+	bool verifyBaggageCar(Common::FSDirectory &data);
+	bool verifyBaggageTimer(Common::FSDirectory &data, bool escape);
+	bool pollBaggageTimer(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
+	                      const AgesBlock &room, ViewInteractionState &state, uint32 now, bool &fired);
 	bool showRunePuzzle(Common::FSDirectory &data, AgesFlags &flags, bool verifyOnly);
 	bool showTreasureKeys(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
 	                      uint16 resultFlag, bool verifyOnly);
@@ -363,7 +369,7 @@ private:
 	bool runViewCalls(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
 	                  const AgesBlock &view, uint index, ViewInteractionState &state, const Common::Array<uint16> &testChoices = {},
 	                  bool testDetail = false, const Common::Path &scriptPath = {}, AgesPanorama *nextView = nullptr,
-	                  uint16 itemFlag = 0);
+	                  uint16 itemFlag = 0, const char *testReply = nullptr);
 	bool showInventory(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
 	                   const AgesBlock &view, ViewInteractionState &state, const Common::Path &scriptPath, AgesPanorama &next);
 	bool runDelayedViewEvents(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
@@ -383,6 +389,9 @@ private:
 	Common::Array<byte> _templeFrames;
 	Common::Array<Common::Point> _runePositions;
 	Common::Array<int8> _runeSlots;
+	uint32 _suitcaseStarted = 0;
+	uint32 _suitcaseDelay = 0;
+	bool _suitcaseTiedPhase = false;
 	AgesPanorama _savePanorama;
 	Common::ScopedPtr<SavedGame> _loadedGame;
 	bool _playingStory = false;
@@ -1216,7 +1225,7 @@ static const AgesBlock *findView(const AgesScript &script, const AgesPanorama *p
 }
 
 static constexpr uint32 kSaveMagic = MKTAG('B', 'D', 'S', 'V');
-static constexpr uint16 kSaveVersion = 7;
+static constexpr uint16 kSaveVersion = 8;
 
 static bool writeSaveString(Common::WriteStream &stream, const Common::String &value) {
 	if (value.size() > 0xffff)
@@ -1287,6 +1296,10 @@ Common::Error BlackDahliaEngine::saveGameStream(Common::WriteStream *stream, boo
 		stream->writeUint16LE(_runePositions[i].x);
 		stream->writeUint16LE(_runePositions[i].y);
 	}
+	const uint32 elapsed = _system->getMillis() - _suitcaseStarted;
+	const bool activeSuitcase = _suitcaseDelay && _savePanorama.script.baseName().equalsIgnoreCase("T03.AEX");
+	stream->writeUint32LE(activeSuitcase ? _suitcaseDelay - MIN(elapsed, _suitcaseDelay - 1) : 0);
+	stream->writeByte(activeSuitcase && _suitcaseTiedPhase);
 	return stream->err() ? Common::kWritingFailed : Common::kNoError;
 }
 
@@ -1403,6 +1416,15 @@ Common::Error BlackDahliaEngine::loadGameStream(Common::SeekableReadStream *stre
 			saved->runePositions.push_back(Common::Point(x, y));
 		}
 	}
+	if (version >= 8) {
+		saved->suitcaseRemaining = stream->readUint32LE();
+		const byte tied = stream->readByte();
+		if (tied > 1 || (tied && !saved->suitcaseRemaining) ||
+		    saved->suitcaseRemaining > 10000 ||
+		    (saved->suitcaseRemaining && !saved->panorama.script.baseName().equalsIgnoreCase("T03.AEX")))
+			return Common::kReadingFailed;
+		saved->suitcaseTiedPhase = tied != 0;
+	}
 	if (stream->err() || stream->eos())
 		return Common::kReadingFailed;
 
@@ -1454,6 +1476,9 @@ bool BlackDahliaEngine::consumeLoadedGame(Common::FSDirectory &data, AgesPanoram
 	_doorSymbols = Common::move(saved->doorSymbols);
 	_templeFrames = Common::move(saved->templeFrames);
 	_runeSlots = Common::move(saved->runeSlots);
+	_suitcaseStarted = _system->getMillis();
+	_suitcaseDelay = saved->suitcaseRemaining;
+	_suitcaseTiedPhase = saved->suitcaseTiedPhase;
 	_runePositions = Common::move(saved->runePositions);
 	_lightingTable.clear();
 	_flashlightFrames.clear();
@@ -2891,6 +2916,9 @@ bool BlackDahliaEngine::showScriptDetail(Common::FSDirectory &data, const Common
 	                                          detail.name.equalsIgnoreCase("armoir_mid1_2") ||
 	                                          detail.name.equalsIgnoreCase("e13z7") ||
 	                                          detail.name.equalsIgnoreCase("porter_station") ||
+	                                          detail.name.equalsIgnoreCase("baggage_chart") ||
+	                                          detail.name.equalsIgnoreCase("train_map2") ||
+	                                          detail.name.equalsIgnoreCase("get_string") ||
 	                                          detail.name.equalsIgnoreCase("ashes"))))
 		return showPagedDocument(data, section, script, detail, testClick != nullptr, depth);
 	const bool still = isLocalName(detail.media, ".pcx");
@@ -3255,7 +3283,7 @@ static bool isSinglePageDocument(const AgesBlock &document) {
 }
 
 static Common::String inventorySignal(Common::FSDirectory &data, uint16 flag, const Common::String &viewName,
-                                      const AgesFlags &flags);
+                                      const AgesFlags &flags, const AgesSceneFlags &scenes);
 static uint16 chooseInventoryItem(Common::FSDirectory &data, const AgesFlags &flags);
 
 bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
@@ -3424,6 +3452,10 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 			case AgesEntryAction::kSetSubtitle:
 				// Subtitle rendering for original movies is handled separately.
 				break;
+			case AgesEntryAction::kSetToolbar:
+				if (!document.name.equalsIgnoreCase("train_map2"))
+					return false;
+				break;
 			case AgesEntryAction::kPlayMovie: {
 				const auto path = resolveDiscFile(data, section, listDiscSections(data), action.media, true);
 				const bool grab = matchbook || (lockboxInventory && page.empty()) || action.retainLastFrame;
@@ -3572,7 +3604,7 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 		AgesSceneFlags pendingScenes = scenes;
 		AgesCall call;
 		if (item) {
-			const auto name = inventorySignal(data, item, document.name, pending);
+			const auto name = inventorySignal(data, item, document.name, pending, pendingScenes);
 			if (name.empty() || !pending.getValOrDefault(item) || pending.getValOrDefault(item + 60))
 				return false;
 			pending[item + 60] = true;
@@ -3886,8 +3918,13 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 		} else if (closed || !flags.getValOrDefault(104) || flags.getValOrDefault(164) || !execute(right) || !closed) {
 			return false;
 		}
-	} else if (verifyOnly && document.name.equalsIgnoreCase("porter_station")) {
+	} else if (verifyOnly && (document.name.equalsIgnoreCase("porter_station") ||
+	                          document.name.equalsIgnoreCase("baggage_chart") ||
+	                          document.name.equalsIgnoreCase("train_map"))) {
 		if (!execute(right) || closed || !execute(left) || !closed)
+			return false;
+	} else if (verifyOnly && (document.name.equalsIgnoreCase("train_map2") || document.name.equalsIgnoreCase("get_string"))) {
+		if (!execute(right) || !closed)
 			return false;
 	} else if (verifyOnly && isSinglePageDocument(document)) {
 		if (page.empty() || !execute(right) || !closed)
@@ -4000,6 +4037,8 @@ static bool isPanoramaDocumentCall(const AgesScript &script, const AgesCall &cal
 	                  detail->name.equalsIgnoreCase("book3") || detail->name.equalsIgnoreCase("turntable_zoom") ||
 	                  detail->name.hasPrefixIgnoreCase("e13z") || detail->name.equalsIgnoreCase("trunk") ||
 	                  detail->name.equalsIgnoreCase("porter_station") || detail->name.equalsIgnoreCase("t04doors") ||
+	                  detail->name.equalsIgnoreCase("train_map") || detail->name.equalsIgnoreCase("baggage_chart") ||
+	                  detail->name.equalsIgnoreCase("get_string") ||
 	                  isSinglePageDocument(*detail));
 }
 
@@ -4012,6 +4051,11 @@ static bool supportsGameEnd(const AgesEntryResult &result) {
 	       !result.view && result.script.empty();
 }
 
+static bool startsBaggageTimer(const AgesBlock &view, const AgesEntryResult &result) {
+	return view.media.equalsIgnoreCase("t03s2.pcx") && !result.view && result.script.empty() &&
+	       !result.actions.empty() && result.actions.back().kind == AgesEntryAction::kScheduleDetail;
+}
+
 static bool supportsScriptTransfer(const AgesEntryResult &result) {
 	if (result.script.empty() || result.view)
 		return false;
@@ -4021,6 +4065,7 @@ static bool supportsScriptTransfer(const AgesEntryResult &result) {
 		    action.kind != AgesEntryAction::kDisableFlashlight && action.kind != AgesEntryAction::kSetViewVisibility &&
 		    action.kind != AgesEntryAction::kSetNextNode && action.kind != AgesEntryAction::kSetCentering &&
 		    action.kind != AgesEntryAction::kSetHelp && action.kind != AgesEntryAction::kSetCurrentActive &&
+		    action.kind != AgesEntryAction::kBlackPalette && action.kind != AgesEntryAction::kClearScreen &&
 		    !(action.kind == AgesEntryAction::kSetMusic && (action.media.equalsIgnoreCase("stop") ||
 		      action.media.equalsIgnoreCase("fade") || action.media.equalsIgnoreCase("restore"))))
 			return false;
@@ -4065,7 +4110,7 @@ static bool supportsPanoramaInsert(const AgesEntryResult &result) {
 }
 
 static Common::String inventorySignal(Common::FSDirectory &data, uint16 flag, const Common::String &viewName,
-                                      const AgesFlags &flags) {
+                                      const AgesFlags &flags, const AgesSceneFlags &scenes) {
 	if (flag < 100 || flag >= 160)
 		return {};
 	Common::String targets;
@@ -4085,6 +4130,13 @@ static Common::String inventorySignal(Common::FSDirectory &data, uint16 flag, co
 		if (!id || index >= targets.size() || targets[index] != '~' || flags.getValOrDefault(id))
 			return {};
 		targets = targets.substr(index + 1);
+	} else if (targets.hasPrefix("~")) {
+		const size_t end = targets.find('~', 1);
+		if (end == Common::String::npos || end == 1)
+			return {};
+		if (!scenes.getValOrDefault(targets.substr(1, end - 1)))
+			return {};
+		targets = targets.substr(end + 1);
 	}
 	const bool numbered = targets.size() >= 3 && targets[0] >= '1' && targets[0] <= '9' && targets[1] == ':';
 	Common::StringTokenizer views(numbered ? targets.substr(2) : targets, "/");
@@ -4445,13 +4497,16 @@ void BlackDahliaEngine::fadePaletteToBlack(int steps) {
 bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
                                     const AgesBlock &view, uint index, ViewInteractionState &state,
                                     const Common::Array<uint16> &testChoices, bool testDetail,
-                                    const Common::Path &scriptPath, AgesPanorama *nextView, uint16 itemFlag) {
+                                    const Common::Path &scriptPath, AgesPanorama *nextView, uint16 itemFlag,
+                                    const char *testReply) {
 	AgesFlags flags = _flags;
 	AgesSceneFlags scenes = _sceneFlags;
 	AgesEntryResult result;
 	AgesCall initial;
 	if (itemFlag) {
-		const auto signal = inventorySignal(data, itemFlag, view.name, flags);
+		if (itemFlag == 138 && view.media.equalsIgnoreCase("t03s2.pcx") && !_suitcaseDelay)
+			return false;
+		const auto signal = inventorySignal(data, itemFlag, view.name, flags, scenes);
 		if (signal.empty() || !flags.getValOrDefault(itemFlag) || flags.getValOrDefault(itemFlag + 60))
 			return false;
 		flags[itemFlag + 60] = true;
@@ -4461,7 +4516,7 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 	           !script.executeViewEvent(view, index, flags, scenes, result, &initial) ||
 	           (initial.kind != AgesCall::kMenu && !isPanoramaDocumentCall(script, initial) && !isPanoramaPuzzleCall(initial) &&
 	            !supportsScriptTransfer(result) && !supportsMovieTransfer(result) && !supportsGameEnd(result) &&
-	            !supportsPanoramaInsert(result)) ||
+	            !supportsPanoramaInsert(result) && !startsBaggageTimer(view, result)) ||
 	           (result.view && !supportsMovieTransfer(result))) {
 		return false;
 	}
@@ -4475,6 +4530,8 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 	Common::String nextEntry;
 	const bool treasureRoom = scriptPath.baseName().equalsIgnoreCase("E03.AEX");
 	Common::Point movieOrigin(-1, -1);
+	Common::String promptLabel;
+	uint32 suitcaseDelay = 0;
 	const auto apply = [&](const AgesEntryResult &step) {
 		if (((step.view || !step.script.empty()) && (!nextView || scriptPath.empty())) ||
 		    (step.view && step.view->kind != 2 && step.view->kind != 3 && !supportsMovieTransfer(step)) || shouldQuit())
@@ -4519,6 +4576,18 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 				const auto path = resolveDiscFile(data, section, listDiscSections(data), action.media, true);
 				if (path.empty() || !playSceneMovie(data, path, treasureRoom ? &movieOrigin : nullptr))
 					return false;
+				break;
+			}
+			case AgesEntryAction::kScheduleDetail: {
+				const auto *timer = script.findDetail(action.first);
+				AgesEntryResult deferred;
+				AgesFlags timerFlags = flags;
+				AgesSceneFlags timerScenes = scenes;
+				if (!startsBaggageTimer(view, step) || !timer || !timer->name.equalsIgnoreCase("329") ||
+				    !script.executeViewEvent(*timer, 0, timerFlags, timerScenes, deferred) || deferred.actions.empty() ||
+				    deferred.actions.front().kind != AgesEntryAction::kWait || deferred.actions.front().first != 100)
+					return false;
+				suitcaseDelay = uint32(deferred.actions.front().first) * 100;
 				break;
 			}
 			case AgesEntryAction::kPlayOverlayMovie: {
@@ -4668,6 +4737,10 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 				break;
 			}
 			case AgesEntryAction::kSetSubtitle:
+				break;
+			case AgesEntryAction::kPromptText:
+				promptLabel = action.media;
+				break;
 			case AgesEntryAction::kSetToolbar:
 			case AgesEntryAction::kSetPage:
 			case AgesEntryAction::kSetActivePlay:
@@ -4744,6 +4817,15 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 		if (frame.resume) {
 			stack.pop_back();
 			ok = script.resumeCall(view, frame.call, flags, scenes, result, &next) && apply(result);
+		} else if (frame.call.kind == AgesCall::kTextPrompt) {
+			stack.pop_back();
+			if (promptLabel.empty()) {
+				ok = false;
+			} else {
+				const auto reply = testReply ? Common::String(testReply) : TelephoneReplyDialog(_system, promptLabel).prompt();
+				promptLabel.clear();
+				ok = !shouldQuit() && script.resumeCall(view, frame.call, flags, scenes, result, &next, &reply) && apply(result);
+			}
 		} else {
 			stack.back().resume = true;
 			if (frame.call.kind == AgesCall::kMenu) {
@@ -4765,6 +4847,8 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 					if (ok && selected)
 						ok = script.executeMenuChoice(view, frame.call.target, selected, flags, scenes, result, &next) && apply(result);
 				}
+			} else if (frame.call.kind == AgesCall::kSignal) {
+				ok = script.executeSignalEvent(view, frame.call.target, flags, scenes, result, &next) && apply(result);
 			} else {
 				ok = isPanoramaPuzzleCall(frame.call) || (frame.call.kind == AgesCall::kDetail && openDetail(frame.call));
 			}
@@ -4790,6 +4874,8 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 				_mixer->stopHandle(sample);
 			_notebook.resize(originalNotes);
 		}
+		if (transferred && !nextView->script.baseName().equalsIgnoreCase("T03.AEX"))
+			_suitcaseDelay = 0;
 		return transferred;
 	}
 	_flags = Common::move(flags);
@@ -4799,6 +4885,11 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 		state.panorama = Common::move(updated);
 	if (!destination.script.empty())
 		*nextView = Common::move(destination);
+	if (suitcaseDelay) {
+		_suitcaseStarted = _system->getMillis();
+		_suitcaseDelay = suitcaseDelay;
+		_suitcaseTiedPhase = false;
+	}
 	return true;
 }
 
@@ -4840,10 +4931,16 @@ bool BlackDahliaEngine::showInventory(Common::FSDirectory &data, const Common::P
                                       const AgesBlock &view, ViewInteractionState &state, const Common::Path &scriptPath,
                                       AgesPanorama &next) {
 	const uint16 item = chooseInventoryItem(data, _flags);
+	bool timerFired = false;
+	if (scriptPath.baseName().equalsIgnoreCase("T03.AEX") &&
+	    !pollBaggageTimer(data, section, script, view, state, _system->getMillis(), timerFired))
+		return false;
+	if (state.storyEnded)
+		return true;
 	if (!item || shouldQuit())
 		return false;
 	if (item == 104) {
-		const auto signal = inventorySignal(data, item, view.name, _flags);
+		const auto signal = inventorySignal(data, item, view.name, _flags, _sceneFlags);
 		if (signal.empty() || _flags.getValOrDefault(164))
 			return showRunePuzzle(data, _flags, false);
 		const int action = chooseSceneResource("Sacco di rune", {"Usa", "Esamina"});
@@ -4879,7 +4976,8 @@ bool BlackDahliaEngine::supportsViewHotspot(const AgesScript &script, const Ages
 		return supportsScriptTransfer(plan);
 	if (call.kind == AgesCall::kMenu)
 		return supportsMenuPrefix(plan);
-	if (isPanoramaDocumentCall(script, call) || isPanoramaPuzzleCall(call) || supportsPanoramaInsert(plan))
+	if (isPanoramaDocumentCall(script, call) || isPanoramaPuzzleCall(call) || supportsPanoramaInsert(plan) ||
+	    startsBaggageTimer(view, plan))
 		return true;
 	if (call.kind == AgesCall::kDetail) {
 		// The detail handler still uses the flattened event plan.
@@ -5160,6 +5258,71 @@ bool BlackDahliaEngine::runDelayedViewEvents(Common::FSDirectory &data, const Co
 	return true;
 }
 
+bool BlackDahliaEngine::pollBaggageTimer(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
+                                       const AgesBlock &room, ViewInteractionState &state, uint32 now, bool &fired) {
+	if (!_suitcaseDelay || now - _suitcaseStarted < _suitcaseDelay)
+		return true;
+	const auto *timer = script.findDetail(0x1f70);
+	AgesFlags flags = _flags;
+	AgesSceneFlags scenes = _sceneFlags;
+	AgesEntryResult result;
+	if (!timer || !timer->name.equalsIgnoreCase("329") ||
+	    !script.executeViewEvent(*timer, 0, flags, scenes, result) ||
+	    result.actions.empty() || result.actions.front().kind != AgesEntryAction::kWait ||
+	    result.view || !result.script.empty())
+		return false;
+	if (!_suitcaseTiedPhase && result.actions.size() > 1 && result.actions[1].kind == AgesEntryAction::kWait) {
+		if (!result.actions[1].first || result.actions[1].first > 100)
+			return false;
+		_suitcaseStarted += _suitcaseDelay;
+		_suitcaseDelay = uint32(result.actions[1].first) * 100;
+		_suitcaseTiedPhase = true;
+		return true;
+	}
+	for (const auto &action : result.actions) {
+		switch (action.kind) {
+		case AgesEntryAction::kWait:
+		case AgesEntryAction::kSetSubtitle:
+		case AgesEntryAction::kCloseDetail:
+			break;
+		case AgesEntryAction::kStopSample:
+			if (_sceneAmbientPath.baseName().equalsIgnoreCase(action.media)) {
+				_mixer->stopHandle(_sceneAmbient);
+				_sceneAmbientPath.clear();
+			}
+			break;
+		case AgesEntryAction::kSetMusic:
+			if (!action.media.equalsIgnoreCase("stop"))
+				return false;
+			_sceneMusic.close();
+			_sceneMusicPath.clear();
+			_sceneMusicFading = false;
+			break;
+		case AgesEntryAction::kSetExitSave:
+			if (action.first || !supportsGameEnd(result))
+				return false;
+			break;
+		case AgesEntryAction::kEndGame:
+			state.storyEnded = true;
+			break;
+		case AgesEntryAction::kPlayMovie: {
+			const auto path = resolveDiscFile(data, section, listDiscSections(data), action.media, true);
+			if (path.empty() || !playSceneMovie(data, path))
+				return false;
+			break;
+		}
+		default:
+			return false;
+		}
+	}
+	_suitcaseDelay = 0;
+	_suitcaseTiedPhase = false;
+	_flags = Common::move(flags);
+	_sceneFlags = Common::move(scenes);
+	fired = true;
+	return state.storyEnded || applyViewEvent(data, section, script, room, 0, state, nullptr, false, "suitcase_check");
+}
+
 bool BlackDahliaEngine::pollWinchWatch(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
                                        const AgesBlock &view, ViewInteractionState &state, const Common::Point &source,
                                        uint32 now) {
@@ -5196,6 +5359,8 @@ bool BlackDahliaEngine::walkScriptView(Common::FSDirectory &data, const Common::
 	Common::Array<Common::Path> movies;
 	int centering = -1;
 	int centeringY = -1;
+	int fade = -1;
+	int clear = -1;
 	for (const auto &action : walk.actions) {
 		switch (action.kind) {
 		case AgesEntryAction::kSetCentering:
@@ -5218,7 +5383,14 @@ bool BlackDahliaEngine::walkScriptView(Common::FSDirectory &data, const Common::
 			break;
 		case AgesEntryAction::kSetSubtitle:
 		case AgesEntryAction::kSetInteraction:
+		case AgesEntryAction::kRestorePalette:
 			// Walking is modal and the destination initializes its own hotspots.
+			break;
+		case AgesEntryAction::kBlackPalette:
+			fade = action.first;
+			break;
+		case AgesEntryAction::kClearScreen:
+			clear = action.first;
 			break;
 		case AgesEntryAction::kPlayMovie: {
 			const bool iavf = isLocalName(action.media, ".tsh");
@@ -5251,6 +5423,12 @@ bool BlackDahliaEngine::walkScriptView(Common::FSDirectory &data, const Common::
 		const int width = source->w;
 		const int shift = ((centering - kWidth / 2) % width + width) % width;
 		presentPanorama(*source, shift, nullptr, centeringY);
+	}
+	if (fade >= 0)
+		fadePaletteToBlack(fade);
+	if (clear >= 0) {
+		_system->fillScreen(clear);
+		_system->updateScreen();
 	}
 	if (!playTransitionMovies(data, movies))
 		return false;
@@ -8709,7 +8887,7 @@ bool BlackDahliaEngine::showDresserLock(Common::FSDirectory &data, const Common:
 	const auto use = [&](uint16 item) {
 		AgesFlags flags = _flags;
 		AgesSceneFlags scenes = _sceneFlags;
-		const auto signal = inventorySignal(data, item, detail.name, flags);
+		const auto signal = inventorySignal(data, item, detail.name, flags, scenes);
 		if (!flags.getValOrDefault(item) || signal.empty())
 			return false;
 		flags[item + 60] = true;
@@ -8815,7 +8993,7 @@ bool BlackDahliaEngine::verifyDresserLock(Common::FSDirectory &data, bool takeKe
 		_flags[119] = true;
 	}
 	if (!lock || !showDresserLock(data, section, script, *lock, true, 0) || !_flags.getValOrDefault(224) ||
-	    !_flags.getValOrDefault(112) || !inventorySignal(data, 119, lock->name, _flags).empty()) {
+	    !_flags.getValOrDefault(112) || !inventorySignal(data, 119, lock->name, _flags, _sceneFlags).empty()) {
 		warning("Black Dahlia: could not open the dresser and recover the wolf tooth");
 		return false;
 	}
@@ -10855,6 +11033,219 @@ bool BlackDahliaEngine::verifyFirstTrain(Common::FSDirectory &data, bool through
 	return true;
 }
 
+bool BlackDahliaEngine::verifyBaggageCar(Common::FSDirectory &data) {
+	const auto section = readDiscSection(data, 10);
+	_sceneFlags["jp5t1e"] = true; // Mode 78 plays the ashtray scene in the dining car.
+	AgesPanorama current;
+	Common::Array<Audio::SoundHandle> samples;
+	AgesScript script;
+	if (!runScriptChain(data, "t03", {}, "t04f", section, _flags, _sceneFlags, current, samples) ||
+	    current.blockOffset != 0x1422 || !loadAgesScript(data, current.script, script))
+		return false;
+	for (const uint16 target : {0x19e0, 0x2057, 0}) {
+		const auto *room = findView(script, &current, current.media);
+		ViewInteractionState state;
+		Image::PCXDecoder image;
+		bool display = true;
+		if (!room || !loadSceneImage(data, current.media, image, true))
+			return false;
+		state.panorama.copyFrom(*image.getSurface());
+		_system->getPaletteManager()->setPalette(image.getPalette());
+		if (!enterOfficeView(data, section, script, *room, state, display)) {
+			warning("Black Dahlia: could not initialize baggage car block 0x%x", current.blockOffset);
+			return false;
+		}
+		const auto click = [&](uint16 address, AgesPanorama &destination) {
+			const auto hotspot = Common::find_if(room->events.begin(), room->events.end(), [address](const AgesEvent &event) {
+				return event.offset == address;
+			});
+			if (hotspot == room->events.end())
+				return false;
+			const uint index = hotspot - room->events.begin();
+			if (!state.enabled.contains(index) && supportsViewHotspot(script, *room, index))
+				state.enabled[index] = true;
+			if (!runViewCalls(data, section, script, *room, index, state, {}, true, current.script, &destination)) {
+				AgesFlags flags = _flags;
+				AgesSceneFlags scenes = _sceneFlags;
+				AgesEntryResult plan;
+				AgesCall call;
+				const bool parsed = script.executeViewEvent(*room, index, flags, scenes, plan, &call);
+				warning("Black Dahlia: could not execute baggage car hotspot 0x%x (event %u, enabled %d, parsed %d, call %u, actions %u)",
+				        address, index, state.enabled.getValOrDefault(index, false), parsed, uint(call.kind), plan.actions.size());
+				return false;
+			}
+			return true;
+		};
+		AgesPanorama next;
+		if (current.blockOffset == 0x1422 &&
+		    (!click(0x16de, next) || !_flags.getValOrDefault(137) || state.enabled.getValOrDefault(8, true) ||
+		     state.enabled.getValOrDefault(9, true)))
+			return false;
+		if (!target) {
+			if (!click(0x2278, next) || !next.script.baseName().equalsIgnoreCase("T02.AEX") ||
+			    next.blockOffset != 0x1a01)
+				return false;
+			current = Common::move(next);
+			break;
+		}
+		Common::Array<Common::String> labels;
+		Common::Array<PanoramaHotspot> regions;
+		const auto links = linkedPanoramas(data, script, &current, current.script, current.media, labels, regions, &_flags, &_sceneFlags);
+		const auto link = Common::find_if(links.begin(), links.end(), [target](const PanoramaLink &candidate) {
+			return candidate.view.blockOffset == target;
+		});
+		if (link == links.end() || !walkScriptView(data, section, script, *room, *link, state, next))
+			return false;
+		current = Common::move(next);
+	}
+	if (!loadAgesScript(data, current.script, script))
+		return false;
+	const auto *hall = findView(script, &current, current.media);
+	ViewInteractionState walkState;
+	Image::PCXDecoder hallImage;
+	if (!hall || !loadSceneImage(data, current.media, hallImage, true))
+		return false;
+	_system->getPaletteManager()->setPalette(hallImage.getPalette());
+	Common::Array<Common::String> labels;
+	Common::Array<PanoramaHotspot> regions;
+	const auto links = linkedPanoramas(data, script, &current, current.script, current.media, labels, regions, &_flags, &_sceneFlags);
+	const auto office = Common::find_if(links.begin(), links.end(), [](const PanoramaLink &candidate) {
+		return candidate.view.blockOffset == 0x1b83;
+	});
+	AgesPanorama destination;
+	if (office == links.end() || !walkScriptView(data, section, script, *hall, *office, walkState, destination, hallImage.getSurface()))
+		return false;
+	const auto *room = findView(script, &destination, destination.media);
+	ViewInteractionState state;
+	AgesPanorama next;
+	bool display = true;
+	const uint conductor = 1;
+	if (!room || room->events.size() <= conductor || room->events[conductor].offset != 0x1c43) {
+		warning("Black Dahlia: conductor office lacks event 0x1c43 at index %u", conductor);
+		return false;
+	}
+	if (!enterOfficeView(data, section, script, *room, state, display) || !supportsViewHotspot(script, *room, conductor)) {
+		warning("Black Dahlia: could not initialize the conductor's dialogue");
+		return false;
+	}
+	state.enabled[conductor] = true;
+	if (!runViewCalls(data, section, script, *room, conductor, state, {0x1b9e}, false, current.script, &next, 0, "Matt Collins") ||
+	    !_sceneFlags.getValOrDefault("co5t2ia") || !_sceneFlags.getValOrDefault("co5t2ib")) {
+		warning("Black Dahlia: conductor conversation did not finish (IA %d, IB %d)",
+		        _sceneFlags.getValOrDefault("co5t2ia"), _sceneFlags.getValOrDefault("co5t2ib"));
+		return false;
+	}
+	debug(1, "Black Dahlia: verified the train blueprint, the initial baggage gates, and asked the conductor about Collins");
+	return true;
+}
+
+bool BlackDahliaEngine::verifyBaggageTimer(Common::FSDirectory &data, bool escape) {
+	const auto section = readDiscSection(data, 10);
+	AgesPanorama current;
+	Common::Array<Audio::SoundHandle> samples;
+	AgesScript script;
+	// Mode 81 verifies the conversation that enables spool pickup.
+	_sceneFlags["co5t2ib"] = true;
+	if (!runScriptChain(data, "t03", {}, "t04f", section, _flags, _sceneFlags, current, samples) ||
+	    !loadAgesScript(data, current.script, script))
+		return false;
+	const auto walk = [&](const AgesBlock &room, ViewInteractionState &state, uint16 target) {
+		Common::Array<Common::String> labels;
+		Common::Array<PanoramaHotspot> regions;
+		const auto links = linkedPanoramas(data, script, &current, current.script, current.media, labels, regions, &_flags, &_sceneFlags);
+		const auto link = Common::find_if(links.begin(), links.end(), [target](const PanoramaLink &candidate) {
+			return candidate.view.blockOffset == target;
+		});
+		AgesPanorama next;
+		if (link == links.end() || !walkScriptView(data, section, script, room, *link, state, next))
+			return false;
+		current = Common::move(next);
+		return true;
+	};
+	const auto enter = [&](const AgesBlock &room, ViewInteractionState &state) {
+		Image::PCXDecoder image;
+		bool display = true;
+		if (!loadSceneImage(data, current.media, image, true))
+			return false;
+		state.panorama.copyFrom(*image.getSurface());
+		_system->getPaletteManager()->setPalette(image.getPalette());
+		return enterOfficeView(data, section, script, room, state, display);
+	};
+	const auto click = [&](const AgesBlock &room, ViewInteractionState &state, uint16 address, AgesPanorama &next) {
+		const auto event = Common::find_if(room.events.begin(), room.events.end(), [address](const AgesEvent &candidate) {
+			return candidate.offset == address;
+		});
+		if (event == room.events.end())
+			return false;
+		const uint index = event - room.events.begin();
+		if (!state.enabled.contains(index) && supportsViewHotspot(script, room, index))
+			state.enabled[index] = true;
+		return runViewCalls(data, section, script, room, index, state, {}, true, current.script, &next);
+	};
+	const auto *room = findView(script, &current, current.media);
+	ViewInteractionState initial;
+	AgesPanorama next;
+	if (!room || !enter(*room, initial) || !click(*room, initial, 0x1742, next) ||
+	    !_flags.getValOrDefault(138) || initial.enabled.getValOrDefault(9, true) ||
+	    !walk(*room, initial, 0x19e0))
+		return false;
+	room = findView(script, &current, current.media);
+	ViewInteractionState state;
+	bool fired = false;
+	if (!room || !enter(*room, state) || !inventorySignal(data, 138, room->name, _flags, _sceneFlags).empty()) {
+		warning("Black Dahlia: could not initialize the suitcase panorama");
+		return false;
+	}
+	if (!click(*room, state, 0x1ce3, next)) {
+		AgesFlags flags = _flags;
+		AgesSceneFlags scenes = _sceneFlags;
+		AgesEntryResult result;
+		const bool parsed = script.executeViewEvent(*room, 7, flags, scenes, result);
+		warning("Black Dahlia: suitcase hotspot failed (enabled %d, parsed %d, actions %u)",
+		        state.enabled.getValOrDefault(7, false), parsed, result.actions.size());
+		return false;
+	}
+	if (_suitcaseDelay != 10000 ||
+	    !pollBaggageTimer(data, section, script, *room, state, _suitcaseStarted + _suitcaseDelay - 1, fired) || fired)
+		return false;
+	if (!escape) {
+		if (!pollBaggageTimer(data, section, script, *room, state, _suitcaseStarted + _suitcaseDelay, fired) ||
+		    !fired || state.storyEnded || _suitcaseDelay || _sceneFlags.getValOrDefault("jp5t3a") ||
+		    !click(*room, state, 0x1ce3, next))
+			return false;
+		fired = false;
+	}
+	if (!runViewCalls(data, section, script, *room, 0, state, {}, true, current.script, &next, 138) ||
+	    _flags.getValOrDefault(138) || !_flags.getValOrDefault(198) || !_sceneFlags.getValOrDefault("jp5t3b") ||
+	    !pollBaggageTimer(data, section, script, *room, state, _suitcaseStarted + _suitcaseDelay, fired) ||
+	    fired || !_suitcaseTiedPhase || _suitcaseDelay != 10000)
+		return false;
+	if (!escape) {
+		if (!pollBaggageTimer(data, section, script, *room, state, _suitcaseStarted + _suitcaseDelay, fired) ||
+		    !fired || !state.storyEnded || _suitcaseDelay)
+			return false;
+		debug(1, "Black Dahlia: verified the suitcase fallback, retry and timed game over");
+		return true;
+	}
+	_suitcaseStarted = _system->getMillis();
+	_savePanorama = current;
+	_saveAvailable = true;
+	const auto saved = saveGameState(73, "T03 suitcase regression");
+	_saveAvailable = false;
+	_suitcaseDelay = 0;
+	if (saved.getCode() != Common::kNoError || loadGameState(73).getCode() != Common::kNoError ||
+	    !consumeLoadedGame(data, current) || !_suitcaseDelay || !_suitcaseTiedPhase ||
+	    !walk(*room, state, 0x2057))
+		return false;
+	room = findView(script, &current, current.media);
+	ViewInteractionState exit;
+	if (!room || !enter(*room, exit) || !click(*room, exit, 0x2278, next) ||
+	    !next.script.baseName().equalsIgnoreCase("T02.AEX") || next.blockOffset != 0x2446 || _suitcaseDelay)
+		return false;
+	debug(1, "Black Dahlia: verified the tied suitcase, timer persistence and escape to the vacant conductor's office");
+	return true;
+}
+
 bool BlackDahliaEngine::verifyC22C(Common::FSDirectory &data) {
 	const auto section = readDiscSection(data, 4);
 	const Common::Path scriptPath("BDAHLIA/SCRIPT/C22C.AEX");
@@ -11932,6 +12323,8 @@ void BlackDahliaEngine::resetStory() {
 	_templeFrames.clear();
 	_runeSlots.clear();
 	_runePositions.clear();
+	_suitcaseDelay = 0;
+	_suitcaseTiedPhase = false;
 	_flags.clear();
 	_sceneFlags.clear();
 	_mixer->stopHandle(_sceneAmbient);
@@ -12096,7 +12489,11 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	const bool temple = scriptName.equalsIgnoreCase("E11.AEX");
 	const bool runeChamber = scriptName.equalsIgnoreCase("E13.AEX");
 	const bool airBase = scriptName.equalsIgnoreCase("E16.AEX");
-	const bool train = scriptName.equalsIgnoreCase("T01.AEX") || scriptName.hasPrefixIgnoreCase("T04");
+	const bool baggage = scriptName.equalsIgnoreCase("T03.AEX");
+	const bool train = scriptName.equalsIgnoreCase("T01.AEX") || scriptName.equalsIgnoreCase("T02.AEX") ||
+	                   baggage || scriptName.hasPrefixIgnoreCase("T04");
+	if (!baggage)
+		_suitcaseDelay = 0;
 	if (panorama && crypt) {
 		_compassColumn = panorama->entryColumn;
 		_compassHeading = panorama->entryHeading;
@@ -12164,7 +12561,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 		return false;
 	if (stillImage) {
 		frame = interactiveView ? interaction.panorama.surfacePtr() : image.getSurface();
-		if (initDisplay) {
+		if (initDisplay || train) {
 			restorePalette();
 			presentPanorama(*frame, offset, nullptr, verticalOffset);
 			frameCount = 1;
@@ -12206,6 +12603,18 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 		int clickedLink = -1;
 		bool goBack = false;
 		bool redrawRegions = !_flashlightFrames.empty();
+		if (baggage && interactiveView && _suitcaseDelay) {
+			bool fired = false;
+			if (!pollBaggageTimer(data, section, sceneScript, *interactiveView, interaction, now, fired))
+				return false;
+			if (interaction.storyEnded)
+				return true;
+			if (fired) {
+				frame = interaction.panorama.surfacePtr();
+				restorePalette();
+				redrawRegions = true;
+			}
+		}
 		if (interactiveView && interaction.watchWinch) {
 			const auto pointer = _eventMan->getMousePos();
 			const Common::Point source = _projection.viewport().contains(pointer) ?
@@ -12334,7 +12743,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 						    ((call.kind == AgesCall::kMenu && supportsMenuPrefix(mapPlan)) || isPanoramaDocumentCall(sceneScript, call) ||
 						     isPanoramaPuzzleCall(call) ||
 						     supportsScriptTransfer(mapPlan) || supportsMovieTransfer(mapPlan) || supportsGameEnd(mapPlan) ||
-						     supportsPanoramaInsert(mapPlan))) {
+						     supportsPanoramaInsert(mapPlan) || startsBaggageTimer(*interactiveView, mapPlan))) {
 							if (!stillImage)
 								decoder.pauseVideo(true);
 							interaction.currentFrame = frame;
@@ -12415,7 +12824,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 				decoder.pauseVideo(true);
 			if (openInventory) {
 				if (showInventory(data, section, sceneScript, *interactiveView, interaction, scriptPath, next)) {
-					if (!next.script.empty()) {
+					if (!next.script.empty() || interaction.storyEnded) {
 						_mixer->stopHandle(interaction.sound);
 						return true;
 					}
@@ -12844,6 +13253,12 @@ Common::Error BlackDahliaEngine::run() {
 		}
 		if (result.getCode() == Common::kNoError)
 			debug(1, "Black Dahlia: verified all sixteen P44 cylinders and flag 243");
+	} else if (bootMode == 82 || bootMode == 83) {
+		if (!verifyBaggageTimer(data, bootMode == 82))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare il timer della valigia.");
+	} else if (bootMode == 81) {
+		if (!verifyBaggageCar(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare il vagone bagagli.");
 	} else if (bootMode == 78 || bootMode == 80) {
 		if (!verifyFirstTrain(data, bootMode == 80))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il vagone ristorante.");

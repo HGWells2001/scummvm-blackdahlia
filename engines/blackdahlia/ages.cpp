@@ -418,6 +418,16 @@ bool AgesScript::evaluateOperand(const AgesEvent &event, const byte *operand, co
 		Common::String expected;
 		if (!reply || !readLiteral(READ_LE_UINT16(record + 3), expected))
 			return false;
+		const auto prompt = Common::find_if(event.instructions.begin(), event.instructions.end(), [](const AgesInstruction &instruction) {
+			return instruction.opcode == kTextPrompt && instruction.end - instruction.offset == 8;
+		});
+		if (prompt != event.instructions.end() && _bytes[prompt->offset + 5] == 1) {
+			auto answer = *reply;
+			answer.toLowercase();
+			expected.toLowercase();
+			value = !answer.empty() && !expected.empty() && (answer.contains(expected) || expected.contains(answer));
+			return true;
+		}
 		const auto normalize = [](const Common::String &text) {
 			Common::String result;
 			for (const char character : text) {
@@ -611,6 +621,12 @@ bool AgesScript::executeSignal(const AgesBlock &block, const Common::String &nam
 	return false;
 }
 
+bool AgesScript::executeSignalEvent(const AgesBlock &block, uint index, AgesFlags &flags, AgesSceneFlags &sceneFlags,
+                                   AgesEntryResult &result, AgesCall *call) const {
+	return index < block.events.size() && block.events[index].kind == 0x0b &&
+	       executeEvent(block, block.events[index], {}, true, flags, sceneFlags, result, 0, 0, call);
+}
+
 bool AgesScript::resumeCall(const AgesBlock &block, const AgesCall &suspended, AgesFlags &flags,
                            AgesSceneFlags &sceneFlags, AgesEntryResult &result, AgesCall *call, const Common::String *reply) const {
 	const AgesEvent *event = Common::find_if(block.events.begin(), block.events.end(), [&](const AgesEvent &candidate) {
@@ -623,7 +639,8 @@ bool AgesScript::resumeCall(const AgesBlock &block, const AgesCall &suspended, A
 	if (prompt != (reply != nullptr))
 		return false;
 	const bool command = suspended.kind == AgesCall::kCommand;
-	const byte opcode = command ? 0x1a : prompt ? kTextPrompt : suspended.kind == AgesCall::kMenu ? kCallMenu : kCallDetail;
+	const byte opcode = command ? 0x1a : prompt ? kTextPrompt : suspended.kind == AgesCall::kMenu ? kCallMenu :
+	                    suspended.kind == AgesCall::kSignal ? 0x2b : kCallDetail;
 	const uint size = command ? 11 : prompt ? 8 : suspended.kind == AgesCall::kMenu ? 5 : 6;
 	if (!instruction || instruction->opcode != opcode || uint(instruction->end - instruction->offset) != size ||
 	    READ_LE_UINT16(_bytes.data() + instruction->offset + 3) != suspended.target)
@@ -659,7 +676,7 @@ const AgesBlock *AgesScript::findDetail(uint16 offset) const {
 bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, const Common::String &previousScript,
                              bool allowReturn, AgesFlags &flags, AgesSceneFlags &sceneFlags, AgesEntryResult &result,
                              uint16 start, uint16 choiceEnd, AgesCall *call, uint32 randomValue, const Common::String *reply,
-                             uint16 alternateEnd, uint16 afterAlternates) const {
+                             uint16 alternateEnd, uint16 afterAlternates, uint signalDepth) const {
 	AgesFlags pendingFlags = flags;
 	AgesSceneFlags pendingScenes = sceneFlags;
 	AgesEntryResult pending;
@@ -675,7 +692,7 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 		switch (pc->opcode) {
 		case kTextPrompt: {
 			Common::String label;
-			if (!call || size != 8 || record[5] || READ_LE_UINT16(record + 6) != 2 ||
+			if (!call || size != 8 || record[5] > 1 || READ_LE_UINT16(record + 6) != 2 - record[5] ||
 			    !readLiteral(READ_LE_UINT16(record + 3), label) || label.empty())
 				return false;
 			pending.actions.push_back({AgesEntryAction::kPromptText, Common::move(label)});
@@ -759,6 +776,11 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 				pending.actions.push_back({AgesEntryAction::kSetMapPause, {}, first});
 			} else if (name.equalsIgnoreCase("map_update") && record[5] == 1 && first <= 1) {
 				pending.actions.push_back({AgesEntryAction::kSetMapUpdate, {}, first});
+			} else if (record[5] == 1 && first <= 1 &&
+			           Common::find_if(blocks.begin(), blocks.end(), [&](const AgesBlock &candidate) {
+				           return candidate.kind == kExternalBlock && candidate.name.equalsIgnoreCase(name);
+			           }) != blocks.end()) {
+				pendingScenes[name] = first != 0;
 			} else {
 				if (record[5] != 1 || name.empty())
 					return false;
@@ -908,10 +930,41 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 				return false;
 			pending.actions.push_back({AgesEntryAction::kRefreshView, {}, record[3]});
 			break;
-		case kCallDetail:
-			if (size != 6 || record[5] || !findDetail(READ_LE_UINT16(record + 3)))
+		case 0x2b: {
+			if (size != 6 || record[5] > 1 || signalDepth >= 8)
 				return false;
-			if (call)
+			const uint index = READ_LE_UINT16(record + 3);
+			if (index >= block.events.size() || block.events[index].kind != 0x0b)
+				return false;
+			const auto &called = block.events[index];
+			if (call && !record[5] && Common::find_if(called.instructions.begin(), called.instructions.end(),
+			    [](const AgesInstruction &instruction) { return instruction.opcode == kTextPrompt; }) != called.instructions.end()) {
+				suspend = {AgesCall::kSignal, pc->offset, init.offset, uint16(index), choiceEnd};
+				break;
+			}
+			AgesEntryResult signal;
+			if (!executeEvent(block, called, previousScript, true, pendingFlags, pendingScenes,
+			                  signal, 0, 0, nullptr, randomValue, nullptr, 0, 0, signalDepth + 1) ||
+			    signal.view || !signal.script.empty())
+				return false;
+			for (auto &action : signal.actions) {
+				// Asynchronous signals with waits need a scheduler.
+				if (record[5] && action.kind == AgesEntryAction::kWait)
+					return false;
+				pending.actions.push_back(Common::move(action));
+			}
+			break;
+		}
+		case 0x3a:
+			if (size != 3 || init.kind != 0x0b || !allowReturn)
+				return false;
+			break;
+		case kCallDetail:
+			if (size != 6 || record[5] > 1 || !findDetail(READ_LE_UINT16(record + 3)))
+				return false;
+			if (record[5])
+				pending.actions.push_back({AgesEntryAction::kScheduleDetail, {}, READ_LE_UINT16(record + 3)});
+			else if (call)
 				suspend = {AgesCall::kDetail, pc->offset, init.offset, READ_LE_UINT16(record + 3), choiceEnd};
 			else
 				pending.actions.push_back({AgesEntryAction::kOpenDetail, {}, READ_LE_UINT16(record + 3)});
@@ -1069,7 +1122,8 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 		const bool returned = !pending.actions.empty() &&
 		                      (pending.actions.back().kind == AgesEntryAction::kReturnToCaller ||
 		                       pending.actions.back().kind == AgesEntryAction::kEndGame);
-		if (suspend.kind || pending.view || !pending.script.empty() || returned || pc->opcode == 0x2f || (pc->opcode == kEndBlock && !jump)) {
+		if (suspend.kind || pending.view || !pending.script.empty() || returned || pc->opcode == 0x2f ||
+		    pc->opcode == 0x3a || (pc->opcode == kEndBlock && !jump)) {
 			if (call) {
 				suspend.alternateEnd = alternateEnd;
 				suspend.afterAlternates = afterAlternates;
@@ -1115,9 +1169,17 @@ bool AgesScript::resolveNavigation(const AgesEvent &event, const AgesFlags &flag
 		case kBlockTransfer:
 		case kCall:
 		case 0x11: // Disable hotspot in the view being left.
+		case 0x22: // Fade before a cut to the next view.
 		case kMovieRecord:
 		case kEndBlock:
 			break;
+		case 0x2d: {
+			const byte *record = bytes + instruction.offset;
+			if (instruction.end - instruction.offset != 15 || READ_LE_UINT16(record + 9) ||
+			    READ_LE_UINT16(record + 11))
+				return false;
+			break;
+		}
 		default:
 			return false;
 		}
@@ -1192,7 +1254,7 @@ Common::Array<AgesViewLink> AgesScript::getLinkedViews(const AgesBlock &view, co
 				hasAssignments = true;
 				continue;
 			}
-			if (resolved && instruction.opcode == 0x11)
+			if (resolved && (instruction.opcode == 0x11 || instruction.opcode == 0x22 || instruction.opcode == 0x2d))
 				continue;
 			const byte *record = _bytes.data() + instruction.offset;
 			const uint16 size = instruction.end - instruction.offset;
