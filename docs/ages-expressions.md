@@ -390,7 +390,7 @@ Il secondo colloquio di T02 abilita il dettaglio `baggage_chart2` attraverso CO5
 
 La cassa P59 carica gli elementi di `p59/puzzle.pl` a `0x42db04`. Il percorso di interazione usa venti hotspot, i venti valori della cassa a `0x499118`, la tabella delle aree disponibili a `0x499168` e le destinazioni dei pezzi a `0x4991c0`. L'ispezione del fondo tramite l'hotspot 19 abilita il terzo pezzo a `0x42f343`. Il risultato si verifica a `0x430c32`, con i due blocchi laterali ritirati, il quarto pezzo in posizione 18 e il terzo collocato come richiesto. A `0x430c77` il comando imposta il flag indicato dal chiamante, 247 in T03.
 
-`tools/trace-p59.py` accetta il PE italiano in sola lettura e riproduce la sequenza di hotspot fino a `0x430c6a`. La prova sostituisce grafica, audio e lettura dei clic e verifica la disponibilità degli hotspot prima di applicare ogni gesto. Restano da riprodurre le geometrie, i dettagli di manipolazione e la resa visiva nel motore.
+`tools/trace-p59.py` accetta il PE italiano in sola lettura e riproduce la sequenza di hotspot fino a `0x430c6a`. La prova sostituisce grafica, audio e lettura dei clic e verifica la disponibilità degli hotspot prima di applicare ogni gesto. L'opzione `--draws` elenca gli sprite diretti e i due operandi di posizione passati alla routine `0x4527d0`. Restano da riprodurre le geometrie, i dettagli di manipolazione e la resa visiva nel motore.
 
 Con CIN5T5A e 247, T01 entra a `0x25dd`. Dopo i tre argomenti di Alice a `0x26d3`, `0x26ff` e `0x2727`, la visita successiva a `0x2756` riproduce AC5T1PA e CIN5T1B1 e passa a CD5B. L01 apre il telefono a `0x136b`. Il ramo Polizia imposta 64. ABC Trasporti richiede RC5L2IC2 e imposta 62.
 

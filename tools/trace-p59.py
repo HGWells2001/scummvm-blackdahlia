@@ -24,10 +24,11 @@ POLL_INPUT = 0x42E4C6
 SET_RESULT = 0x430C6A
 LEAVE = 0x430C7C
 SOLUTION = (0, 7, 5, 5, 1, 19, 6, 2, 8, 1, 14, 4, 3, 18, 2, 11)
+SPRITE_TABLES = ((0x18E4, "I"), (0x18E8, "HS"), (0x18EC, "EX"))
 
 
 class PuzzleTrace:
-    def __init__(self, data):
+    def __init__(self, data, show_draws):
         image = pefile.PE(data=data).get_memory_mapped_image()
         self.cpu = Uc(UC_ARCH_X86, UC_MODE_32)
         self.cpu.mem_map(IMAGE_BASE, 0x200000)
@@ -35,6 +36,7 @@ class PuzzleTrace:
         self.cpu.mem_map(STACK - 0x10000, 0x20000)
         self.cpu.mem_map(0x900000, 0x100000)
         self.stop = None
+        self.show_draws = show_draws
         self.cpu.hook_add(UC_HOOK_CODE, self._intercept)
 
         # Stack offsets and source tables from the initialization at 0x42db04.
@@ -76,6 +78,15 @@ class PuzzleTrace:
             cpu.reg_write(x86_const.UC_X86_REG_EAX, 0x3FE)
         elif address == 0x467BEC:
             cpu.reg_write(x86_const.UC_X86_REG_EAX, 0xFFFFFFFF)
+        elif address == 0x4527D0 and self.show_draws:
+            sprite = cpu.reg_read(x86_const.UC_X86_REG_EBX)
+            for offset, prefix in SPRITE_TABLES:
+                delta = sprite - self._read(STACK + offset)
+                if 0 <= delta < 0x1000 and delta % 32 == 0:
+                    first = cpu.reg_read(x86_const.UC_X86_REG_ECX)
+                    second = cpu.reg_read(x86_const.UC_X86_REG_EDX)
+                    print(f"    P59_{prefix}{delta // 32}: blit operands {first}, {second}")
+                    break
         callee_bytes = {0x4504F4: 24, 0x403779: 52, 0x45EA10: 16}
         esp = cpu.reg_read(x86_const.UC_X86_REG_ESP)
         cpu.reg_write(x86_const.UC_X86_REG_EIP, self._read(esp))
@@ -111,11 +122,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("image", type=Path)
     parser.add_argument("hotspots", nargs="*", type=int, help="Override the verified hotspot sequence")
+    parser.add_argument("--draws", action="store_true", help="Show the direct sprite blits during each hotspot")
     args = parser.parse_args()
     data = args.image.read_bytes()
     if hashlib.sha256(data).hexdigest() != IMAGE_SHA256:
         parser.error("this trace uses addresses from the Italian BD_WIN executable")
-    trace = PuzzleTrace(data)
+    trace = PuzzleTrace(data, args.draws)
     for hotspot in args.hotspots or SOLUTION:
         if trace.click(hotspot):
             print(f"Reached the result handler at {SET_RESULT:#x}")
