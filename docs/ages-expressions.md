@@ -381,3 +381,5 @@ Analisi di T02.AEX, T03.AEX, GAMETEXT.TF e BD_WIN.EXE dell'edizione italiana. SH
 ### Registro delle cabine
 
 T02/N3 chiama la scrivania a `0x259e`. Il cassetto a `0x271e` conserva l’ultimo fotogramma della clip originale di 31 fotogrammi. La chiusura del registro passa a T02Z1AB.PCX prima di ripristinare la scrivania. Il registro a `0x27b6` usa le tre pagine e i flag 301–303. Le aree avanti e indietro si disabilitano ai due limiti. L'originale registra il nome della vista quando la apre, esclusi i blocchi di tipo 2, dalla chiamata a `0x411207` verso `0x41677b`. Il registro imposta così la scena `t02_room_assign`, letta in T04D a `0x1a93` per aprire la cabina di Winslow.
+
+`winslow_door` a `0x1a1f` in T04D è un blocco di tipo 2 con ACTIVE. L'evento indirizza a T05 solo nel ramo verificato con il registro. Il blocco `t04doors` incrementa i tre flag 251–253, quindi riproduce CIN5T4B e CIN5T1C e termina con T03LOSE. In T05 i fogli di `trash` e `rune` sono disegnati sopra l'ultimo fotogramma dei filmati di apertura. Dopo CIN5T5A, il gestore di `rune_trap` riprende a `0x0c29` e usa T04D/N2 come ritorno.

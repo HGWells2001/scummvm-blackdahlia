@@ -295,6 +295,7 @@ private:
 	bool verifyBaggageCar(Common::FSDirectory &data);
 	bool verifyBaggageTimer(Common::FSDirectory &data, bool escape);
 	bool verifyConductorDesk(Common::FSDirectory &data);
+	bool verifyWinslowCabin(Common::FSDirectory &data, bool wrongDoors);
 	bool pollBaggageTimer(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
 	                      const AgesBlock &room, ViewInteractionState &state, uint32 now, bool &fired);
 	bool showRunePuzzle(Common::FSDirectory &data, AgesFlags &flags, bool verifyOnly);
@@ -2875,6 +2876,14 @@ static bool isConductorDeskDetail(const AgesBlock &detail) {
 	                           detail.name.equalsIgnoreCase("t02z1a") || detail.name.equalsIgnoreCase("t02_room_assign"));
 }
 
+static bool isTrainDoorDetail(const AgesBlock &detail) {
+	return detail.kind == 2 && (detail.name.equalsIgnoreCase("t04doors") || detail.name.equalsIgnoreCase("winslow_door"));
+}
+
+static bool isWinslowCabinDetail(const AgesBlock &detail) {
+	return detail.kind == 0 && (detail.media.equalsIgnoreCase("t05z1a.tsh") || detail.media.equalsIgnoreCase("t05z4a.smk"));
+}
+
 bool BlackDahliaEngine::showScriptDetail(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
                                         const AgesBlock &detail, const Common::Point *testClick, uint depth, int testEvent) {
 	if (depth >= 16)
@@ -2901,7 +2910,8 @@ bool BlackDahliaEngine::showScriptDetail(Common::FSDirectory &data, const Common
 		}
 		return false;
 	}
-	if (isConductorDeskDetail(detail) || detail.kind == 2 || (detail.kind == 0 && (detail.name.equalsIgnoreCase("police_report") ||
+	if (isConductorDeskDetail(detail) || isWinslowCabinDetail(detail) ||
+	    detail.kind == 2 || (detail.kind == 0 && (detail.name.equalsIgnoreCase("police_report") ||
 	                                          detail.name.equalsIgnoreCase("holy_card") ||
 	                                          detail.name.equalsIgnoreCase("counter") ||
 	                                          detail.name.equalsIgnoreCase("wolf_tooth") ||
@@ -3587,7 +3597,7 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 	if (document.kind == 0 || document.name.equalsIgnoreCase("todo_list_drawer")) {
 		AgesEntryResult background;
 		if (document.name.equalsIgnoreCase("wolf_tooth") || document.name.equalsIgnoreCase("armoir_inside") ||
-		    document.name.equalsIgnoreCase("t02z1a") || airBaseTrunk) {
+		    document.name.equalsIgnoreCase("t02z1a") || isWinslowCabinDetail(document) || airBaseTrunk) {
 			const auto opening = resolveDiscFile(data, section, listDiscSections(data), document.media, true);
 			Common::Point topLeft(-1, -1);
 			if (opening.empty() || !playSceneMovie(data, opening, &topLeft) || !grabOpening(topLeft))
@@ -3943,6 +3953,9 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 		    !execute(1) || !closed)
 			return false;
 		debug(1, "Black Dahlia: verified all three conductor seating chart pages and both navigation limits");
+	} else if (verifyOnly && isWinslowCabinDetail(document)) {
+		if (!execute(right) || !closed)
+			return false;
 	} else if (verifyOnly && (document.name.equalsIgnoreCase("porter_station") ||
 	                          document.name.equalsIgnoreCase("baggage_chart") ||
 	                          document.name.equalsIgnoreCase("train_map"))) {
@@ -4061,9 +4074,9 @@ static bool isPanoramaDocumentCall(const AgesScript &script, const AgesCall &cal
 	                  detail->name.equalsIgnoreCase("dahlia_treasure") ||
 	                  detail->name.equalsIgnoreCase("book3") || detail->name.equalsIgnoreCase("turntable_zoom") ||
 	                  detail->name.hasPrefixIgnoreCase("e13z") || detail->name.equalsIgnoreCase("trunk") ||
-	                  detail->name.equalsIgnoreCase("porter_station") || detail->name.equalsIgnoreCase("t04doors") ||
+	                  detail->name.equalsIgnoreCase("porter_station") || isTrainDoorDetail(*detail) ||
 	                  detail->name.equalsIgnoreCase("train_map") || detail->name.equalsIgnoreCase("baggage_chart") ||
-	                  detail->name.equalsIgnoreCase("get_string") || isConductorDeskDetail(*detail) ||
+	                  detail->name.equalsIgnoreCase("get_string") || isConductorDeskDetail(*detail) || isWinslowCabinDetail(*detail) ||
 	                  isSinglePageDocument(*detail));
 }
 
@@ -4799,9 +4812,17 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 		const auto *child = script.findDetail(call.target);
 		if (!child)
 			return false;
-		if (child->kind == 2 && (child->name.equalsIgnoreCase("solve_p44") || child->name.equalsIgnoreCase("t04doors"))) {
+		if (child->kind == 2 && child->name.equalsIgnoreCase("solve_p44")) {
 			AgesEntryResult solution;
 			return script.executeViewInit(*child, {}, flags, scenes, solution) && apply(solution);
+		}
+		if (isTrainDoorDetail(*child)) {
+			AgesEntryResult door;
+			if (!script.executeViewEvent(*child, 0, flags, scenes, door))
+				return false;
+			if (!door.actions.empty() && door.actions.back().kind == AgesEntryAction::kCloseDetail)
+				door.actions.pop_back();
+			return apply(door);
 		}
 		AgesFlags originalFlags = Common::move(_flags);
 		AgesSceneFlags originalScenes = Common::move(_sceneFlags);
@@ -4878,7 +4899,7 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 				ok = isPanoramaPuzzleCall(frame.call) || (frame.call.kind == AgesCall::kDetail && openDetail(frame.call));
 			}
 		}
-		if (ok && (!destination.script.empty() || !nextScript.empty()))
+		if (ok && (state.storyEnded || !destination.script.empty() || !nextScript.empty()))
 			stack.clear();
 		else if (ok && next.kind)
 			stack.push_back({next, false});
@@ -11314,6 +11335,56 @@ bool BlackDahliaEngine::verifyConductorDesk(Common::FSDirectory &data) {
 	return true;
 }
 
+bool BlackDahliaEngine::verifyWinslowCabin(Common::FSDirectory &data, bool wrongDoors) {
+	const auto section = readDiscSection(data, 10);
+	_sceneFlags["t02_room_assign"] = true; // Mode 84 verifies the desk that sets this flag.
+	AgesPanorama current, next;
+	Common::Array<Audio::SoundHandle> samples;
+	AgesScript script;
+	if (!runScriptChain(data, "t04d", {}, "t04c", section, _flags, _sceneFlags, current, samples) ||
+	    current.blockOffset != 0x1361 || !loadAgesScript(data, current.script, script))
+		return false;
+	const auto click = [&](uint16 address, ViewInteractionState &state) {
+		const auto *room = findView(script, &current, current.media);
+		if (!room)
+			return false;
+		const auto event = Common::find_if(room->events.begin(), room->events.end(), [address](const AgesEvent &candidate) {
+			return candidate.offset == address;
+		});
+		if (event == room->events.end())
+			return false;
+		const uint index = event - room->events.begin();
+		if (!state.enabled.contains(index) && supportsViewHotspot(script, *room, index))
+			state.enabled[index] = true;
+		return runViewCalls(data, section, script, *room, index, state, {}, true, current.script, &next);
+	};
+	ViewInteractionState corridor;
+	if (wrongDoors) {
+		for (uint16 flag : {251, 252, 253}) {
+			if (!click(0x1473, corridor) || !_flags.getValOrDefault(flag) || corridor.storyEnded)
+				return false;
+		}
+		if (!click(0x1473, corridor) || !corridor.storyEnded || !next.script.empty() ||
+		    !_sceneFlags.getValOrDefault("cin5t4b") || !_sceneFlags.getValOrDefault("t03lose"))
+			return false;
+		debug(1, "Black Dahlia: verified the three wrong-door warnings and the fourth attempt's game over");
+		return true;
+	}
+	if (!click(0x149e, corridor) || !next.script.baseName().equalsIgnoreCase("T05.AEX") ||
+	    next.blockOffset != 0x0b31 || !_sceneFlags.getValOrDefault("jp5t4b") ||
+	    !loadAgesScript(data, next.script, script))
+		return false;
+	current = Common::move(next);
+	next = {};
+	ViewInteractionState cabin;
+	if (!click(0x0b8c, cabin) || !_sceneFlags.getValOrDefault("jp5t5a") || !next.script.empty() ||
+	    !click(0x0c0a, cabin) || !_sceneFlags.getValOrDefault("cin5t5a") ||
+	    !next.script.baseName().equalsIgnoreCase("T04D.AEX") || next.blockOffset != 0x14cf)
+		return false;
+	debug(1, "Black Dahlia: verified Winslow's door, the two cabin papers and the return to T04D");
+	return true;
+}
+
 bool BlackDahliaEngine::verifyC22C(Common::FSDirectory &data) {
 	const auto section = readDiscSection(data, 4);
 	const Common::Path scriptPath("BDAHLIA/SCRIPT/C22C.AEX");
@@ -12558,7 +12629,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	const bool runeChamber = scriptName.equalsIgnoreCase("E13.AEX");
 	const bool airBase = scriptName.equalsIgnoreCase("E16.AEX");
 	const bool baggage = scriptName.equalsIgnoreCase("T03.AEX");
-	const bool train = scriptName.equalsIgnoreCase("T01.AEX") || scriptName.equalsIgnoreCase("T02.AEX") ||
+	const bool train = scriptName.equalsIgnoreCase("T01.AEX") || scriptName.equalsIgnoreCase("T02.AEX") || scriptName.equalsIgnoreCase("T05.AEX") ||
 	                   baggage || scriptName.hasPrefixIgnoreCase("T04");
 	if (!baggage)
 		_suitcaseDelay = 0;
@@ -13330,6 +13401,9 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 84) {
 		if (!verifyConductorDesk(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il registro delle cabine.");
+	} else if (bootMode == 85 || bootMode == 86) {
+		if (!verifyWinslowCabin(data, bootMode == 86))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare la cabina di Winslow.");
 	} else if (bootMode == 78 || bootMode == 80) {
 		if (!verifyFirstTrain(data, bootMode == 80))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il vagone ristorante.");

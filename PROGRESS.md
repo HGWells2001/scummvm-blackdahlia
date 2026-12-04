@@ -602,3 +602,8 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 
 - Il modo 84 ha verificato il rientro nell'ufficio vuoto, l'apertura della scrivania e del cassetto, le tre pagine in entrambe le direzioni, il flag `t02_room_assign` e il ritorno nel corridoio. Build Windows Release x64 `scummvm-train-8c062d3c21844621b2762c2ad99fcf28.exe`, con rilevamento riuscito. Log in `%TEMP%/blackdahlia-tests-315a43e85a474177acc2787c95eb9879`.
 - Riprendere da T04D/N1 e N2. La porta 7 di N1 a `0x149e` chiama `winslow_door`. Il ramo con il registro consultato riproduce JP5T4B e prosegue in T05. Il ramo di sconfitta delle altre porte conta le aperture con 251–253. Resta P59, richiesto insieme a CIN5T5A per il passaggio da T01 a CD5B.
+
+## Ripresa dopo i fogli di Winslow
+
+- Build Windows Release x64 `scummvm-train-24af73e0d0f34decb7080b8e107f55c5.exe`, rilevamento riuscito. Il modo 85 ha verificato la porta, entrambi i fogli e il ritorno a T04D/N2 dopo i 1942 fotogrammi di CIN5T5A. Log in `%TEMP%/blackdahlia-tests-f3dde68f9151417e982214a06c877088`. Il modo 86 ha verificato gli avvisi, CIN5T4B, CIN5T1C e T03LOSE alla quarta apertura. Log in `%TEMP%/blackdahlia-tests-5b2484b8abe34b24abc80c2eb3e89aa3`. I modi 84 e 7 sono passati in `%TEMP%/blackdahlia-tests-6c37f413ef994f89a95bc19ae276f406`, e i modi 34 e 39 in `%TEMP%/blackdahlia-tests-2e6d649773e04851bd92c24e27c80ec4`.
+- Dopo CIN5T5A, T02 si riapre dal primo corridoio. La scelta su Collins a `0x1c14` riproduce CO5T2IF e sblocca la lista in T03/N1. Il comando 59 in T03 resta da implementare. T01 sceglie il nodo a `0x25dd` quando CIN5T5A e il flag 247 sono entrambi veri.
