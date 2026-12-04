@@ -383,3 +383,15 @@ Analisi di T02.AEX, T03.AEX, GAMETEXT.TF e BD_WIN.EXE dell'edizione italiana. SH
 T02/N3 chiama la scrivania a `0x259e`. Il cassetto a `0x271e` conserva l’ultimo fotogramma della clip originale di 31 fotogrammi. La chiusura del registro passa a T02Z1AB.PCX prima di ripristinare la scrivania. Il registro a `0x27b6` usa le tre pagine e i flag 301–303. Le aree avanti e indietro si disabilitano ai due limiti. L'originale registra il nome della vista quando la apre, esclusi i blocchi di tipo 2, dalla chiamata a `0x411207` verso `0x41677b`. Il registro imposta così la scena `t02_room_assign`, letta in T04D a `0x1a93` per aprire la cabina di Winslow.
 
 `winslow_door` a `0x1a1f` in T04D è un blocco di tipo 2 con ACTIVE. L'evento indirizza a T05 solo nel ramo verificato con il registro. Il blocco `t04doors` incrementa i tre flag 251–253, quindi riproduce CIN5T4B e CIN5T1C e termina con T03LOSE. In T05 i fogli di `trash` e `rune` sono disegnati sopra l'ultimo fotogramma dei filmati di apertura. Dopo CIN5T5A, il gestore di `rune_trap` riprende a `0x0c29` e usa T04D/N2 come ritorno.
+
+### Cassa P59 e arrivo a Los Angeles
+
+Il secondo colloquio di T02 abilita il dettaglio `baggage_chart2` attraverso CO5T2IF. Il nome della lista diventa una scena al momento dell'apertura, come il registro di T02. I controlli di T03/N2 e N3 leggono quel nome insieme al flag 247 per la cassa.
+
+La cassa P59 carica gli elementi di `p59/puzzle.pl` a `0x42db04`. Il percorso di interazione usa venti hotspot, i venti valori della cassa a `0x499118`, la tabella delle aree disponibili a `0x499168` e le destinazioni dei pezzi a `0x4991c0`. L'ispezione del fondo tramite l'hotspot 19 abilita il terzo pezzo a `0x42f343`. Il risultato si verifica a `0x430c32`, con i due blocchi laterali ritirati, il quarto pezzo in posizione 18 e il terzo collocato come richiesto. A `0x430c77` il comando imposta il flag indicato dal chiamante, 247 in T03.
+
+`tools/trace-p59.py` accetta il PE italiano in sola lettura e riproduce la sequenza di hotspot fino a `0x430c6a`. La prova sostituisce grafica, audio e lettura dei clic e verifica la disponibilità degli hotspot prima di applicare ogni gesto. Restano da riprodurre le geometrie, i dettagli di manipolazione e la resa visiva nel motore.
+
+Con CIN5T5A e 247, T01 entra a `0x25dd`. Dopo i tre argomenti di Alice a `0x26d3`, `0x26ff` e `0x2727`, la visita successiva a `0x2756` riproduce AC5T1PA e CIN5T1B1 e passa a CD5B. L01 apre il telefono a `0x136b`. Il ramo Polizia imposta 64. ABC Trasporti richiede RC5L2IC2 e imposta 62.
+
+Le varianti 7 e 8 nella tabella delle mappe Windows si trovano a `0x496fd0` e `0x497144`. La prima usa WMAP5A.PCX a 500×450. La seconda usa WMAP5B.PCX e un'animazione 56×76 a (0, 235), con gli indicatori 60–66 e quattro foto. WMAP11 aggiorna i flag 361–365 prima di restituire il controllo al chiamante.
