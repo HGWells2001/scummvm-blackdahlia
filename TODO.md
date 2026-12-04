@@ -54,4 +54,6 @@
 
 - [ ] Collaudare dal ramo di fuga di E05 tutte le diramazioni della cripta. I modi 69 e 70 verificano trappola e fuga fino a E07/N1. Verificare il ripristino della bussola e i percorsi verso ciascuna porta del tempio.
 
-- [ ] Collaudare dal ramo di ripresa i cilindri P44 attraverso E11/N2 e il passaggio a E13. La terza porta di E11 e il ripristino della bussola sono verificati dal modo 71. Restano le altre destinazioni della cripta e il finale.
+- [ ] Confrontare i cilindri P44 con il gioco originale. Il modo 73 verifica il percorso da E07 a E11, le quattro facce e la persistenza prima del trasferimento a E13. Restano le altre destinazioni della cripta e il finale.
+
+- [ ] Completare il percorso E13 → E14. Individuare la provenienza del flag 220 per il dettaglio E13Z7, verificare gli inserti animati, gli occhiali e il trasferimento attivato dal pugnale.

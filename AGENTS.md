@@ -91,3 +91,5 @@
 - Il modo 69 verifica il ramo della trappola di E05 e la fine della partita. Il modo 70 disattiva il comando destro dell'argano, verifica l'ingresso in E07 con torcia e bussola e mostra il primo panorama. Usa almeno 300 secondi per includere i filmati. Dopo modifiche alla persistenza esegui anche il modo 20.
 
 - Il modo 71 attraversa E07 fino a N19, salva e ripristina la bussola e verifica il trasferimento verso la terza porta di E11. Abbinalo al modo 20 dopo modifiche al salvataggio.
+
+- Il modo 72 collauda le quattro facce dei cilindri P44 e il flag 243. Il modo 73 parte da E07, apre i quattro hotspot di E11/N2, verifica il ripristino intermedio e raggiunge E13. Usa almeno 320 secondi e abbina il modo 20 dopo modifiche alla persistenza.

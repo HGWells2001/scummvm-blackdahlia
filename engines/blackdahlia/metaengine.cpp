@@ -88,6 +88,7 @@ struct SavedGame {
 	byte ambientVolume = 100;
 	Common::Array<Common::Point> lightTablePieces;
 	Common::Array<byte> doorSymbols;
+	Common::Array<byte> templeFrames;
 };
 
 struct PanoramaHotspot {
@@ -271,13 +272,15 @@ private:
 	                    uint16 resultFlag, bool verifyOnly);
 	bool verifyC41Candles(Common::FSDirectory &data);
 	bool verifySecretHall(Common::FSDirectory &data);
+	bool showTempleCylinders(Common::FSDirectory &data, const Common::Path &section, uint face, AgesFlags &flags,
+	                         uint16 resultFlag, bool verifyOnly);
 	bool showPlanetRings(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
 	                     uint16 resultFlag, bool verifyOnly);
 	bool showVaultLock(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
 	                   uint16 resultFlag, bool verifyOnly);
 	bool verifyVault(Common::FSDirectory &data);
 	bool verifyWinchChase(Common::FSDirectory &data, int outcome);
-	bool verifyCryptRoute(Common::FSDirectory &data);
+	bool verifyCryptRoute(Common::FSDirectory &data, bool solveTemple);
 	bool showTreasureKeys(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
 	                      uint16 resultFlag, bool verifyOnly);
 	bool verifyTreasureKeys(Common::FSDirectory &data, int doorCount);
@@ -367,6 +370,7 @@ private:
 	Common::Array<Common::String> _notebook;
 	Common::Array<Common::Point> _lightTablePieces;
 	Common::Array<byte> _doorSymbols;
+	Common::Array<byte> _templeFrames;
 	AgesPanorama _savePanorama;
 	Common::ScopedPtr<SavedGame> _loadedGame;
 	bool _playingStory = false;
@@ -1200,7 +1204,7 @@ static const AgesBlock *findView(const AgesScript &script, const AgesPanorama *p
 }
 
 static constexpr uint32 kSaveMagic = MKTAG('B', 'D', 'S', 'V');
-static constexpr uint16 kSaveVersion = 5;
+static constexpr uint16 kSaveVersion = 6;
 
 static bool writeSaveString(Common::WriteStream &stream, const Common::String &value) {
 	if (value.size() > 0xffff)
@@ -1262,6 +1266,9 @@ Common::Error BlackDahliaEngine::saveGameStream(Common::WriteStream *stream, boo
 	stream->writeByte(_doorSymbols.size());
 	if (!_doorSymbols.empty())
 		stream->write(_doorSymbols.data(), _doorSymbols.size());
+	stream->writeByte(_templeFrames.size());
+	if (!_templeFrames.empty())
+		stream->write(_templeFrames.data(), _templeFrames.size());
 	return stream->err() ? Common::kWritingFailed : Common::kNoError;
 }
 
@@ -1349,6 +1356,17 @@ Common::Error BlackDahliaEngine::loadGameStream(Common::SeekableReadStream *stre
 			saved->doorSymbols.push_back(tile);
 		}
 	}
+	if (version >= 6) {
+		const byte count = stream->readByte();
+		if (count && count != 16)
+			return Common::kReadingFailed;
+		for (uint i = 0; i < count; ++i) {
+			const byte frame = stream->readByte();
+			if (!frame || frame > 48)
+				return Common::kReadingFailed;
+			saved->templeFrames.push_back(frame);
+		}
+	}
 	if (stream->err() || stream->eos())
 		return Common::kReadingFailed;
 
@@ -1398,6 +1416,7 @@ bool BlackDahliaEngine::consumeLoadedGame(Common::FSDirectory &data, AgesPanoram
 	_notebook = Common::move(saved->notebook);
 	_lightTablePieces = Common::move(saved->lightTablePieces);
 	_doorSymbols = Common::move(saved->doorSymbols);
+	_templeFrames = Common::move(saved->templeFrames);
 	_lightingTable.clear();
 	_flashlightFrames.clear();
 	const auto script = saved->panorama.script.baseName();
@@ -3830,7 +3849,7 @@ static bool isPanoramaDocumentCall(const AgesScript &script, const AgesCall &cal
 }
 
 static bool isPanoramaPuzzleCall(const AgesCall &call) {
-	return call.kind == AgesCall::kCommand && (call.target == 21 || call.target == 27 || call.target == 35 || call.target == 38 || call.target == 39 || call.target == 40 || call.target == 41 || call.target == 42);
+	return call.kind == AgesCall::kCommand && (call.target == 21 || call.target == 27 || call.target == 35 || call.target == 38 || call.target == 39 || call.target == 40 || call.target == 41 || call.target == 42 || call.target == 44);
 }
 
 static bool supportsGameEnd(const AgesEntryResult &result) {
@@ -4069,6 +4088,10 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 				if (!showTreasureKeys(data, section, flags, action.first, testDetail))
 					return false;
 				break;
+			case AgesEntryAction::kTempleCylinders:
+				if (!showTempleCylinders(data, section, action.first, flags, action.second, testDetail))
+					return false;
+				break;
 			case AgesEntryAction::kPlanetRings:
 				if (!showPlanetRings(data, section, flags, action.first, testDetail))
 					return false;
@@ -4159,6 +4182,10 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 		const auto *child = script.findDetail(call.target);
 		if (!child)
 			return false;
+		if (child->kind == 2 && child->name.equalsIgnoreCase("solve_p44")) {
+			AgesEntryResult solution;
+			return script.executeViewInit(*child, {}, flags, scenes, solution) && apply(solution);
+		}
 		AgesFlags originalFlags = Common::move(_flags);
 		AgesSceneFlags originalScenes = Common::move(_sceneFlags);
 		_flags = Common::move(flags);
@@ -5954,6 +5981,125 @@ static bool loadPaddedPbm(Common::SeekableReadStream &stream, Graphics::ManagedS
 	return false;
 }
 
+
+bool BlackDahliaEngine::showTempleCylinders(Common::FSDirectory &data, const Common::Path &section, uint face,
+                                            AgesFlags &flags, uint16 resultFlag, bool verifyOnly) {
+	static const byte start[] = {1, 20, 30, 40, 1, 2, 3, 4, 1, 2, 3, 4, 1, 2, 3, 4};
+	static const byte answer[] = {33, 36, 45, 24, 48, 12, 6, 36, 39, 21, 48, 18, 21, 6, 12, 9};
+	static const Common::Point positions[4][4] = {
+		{{118, 54}, {118, 142}, {118, 225}, {118, 290}},
+		{{95, 51}, {95, 142}, {95, 228}, {95, 292}},
+		{{126, 48}, {126, 143}, {126, 234}, {126, 302}},
+		{{108, 51}, {108, 152}, {108, 236}, {108, 305}}
+	};
+	const Common::Point origin(20, 15);
+	const auto package = section.join("PUZZLE/P44/PUZZLE.PL");
+	Common::ScopedPtr<Common::SeekableReadStream> backgroundFile(
+		openPuzzleMember(data, package, Common::String::format("P44_BG%u.PCX", face)));
+	Image::PCXDecoder background;
+	if (!backgroundFile || !background.loadStream(*backgroundFile) ||
+	    background.getSurface()->w != 600 || background.getSurface()->h != 450)
+		return false;
+	Graphics::ManagedSurface display, masks[4];
+	Common::Array<Graphics::ManagedSurface> frames[4];
+	for (uint row = 0; row < 4; ++row) {
+		Common::ScopedPtr<Common::SeekableReadStream> mask(
+			openPuzzleMember(data, package, Common::String::format("P44_T%u%u.BBM", face, row)));
+		if (!mask || !loadPaddedPbm(*mask, masks[row]))
+			return false;
+		Video::SmackerDecoder video;
+		auto *stream = openPuzzleMember(data, package, Common::String::format("P44_S%u%u.SMK", face, row));
+		if (!stream || !video.loadStream(stream) || video.getFrameCount() != 48)
+			return false;
+		frames[row].resize(48);
+		for (auto &frame : frames[row]) {
+			const auto *next = video.decodeNextFrame();
+			if (!next || next->format.bytesPerPixel != 1)
+				return false;
+			frame.copyFrom(*next);
+		}
+	}
+	if (_templeFrames.empty())
+		_templeFrames.assign(start, start + ARRAYSIZE(start));
+	const auto draw = [&]() {
+		display.copyFrom(*background.getSurface());
+		for (uint row = 0; row < 4; ++row)
+			display.transBlitFrom(frames[row][_templeFrames[4 * face + row] - 1], positions[face][row], 255);
+		_system->getPaletteManager()->setPalette(background.getPalette());
+		_system->fillScreen(0);
+		_system->copyRectToScreen(display.getPixels(), display.pitch, origin.x, origin.y, display.w, display.h);
+		_system->updateScreen();
+	};
+	const auto hit = [&](const Common::Point &pos) {
+		for (uint row = 0; row < 4; ++row) {
+			const auto xy = pos - origin - positions[face][row];
+			const auto &mask = masks[row];
+			if (xy.x >= 0 && xy.y >= 0 && xy.x < mask.w && xy.y < mask.h &&
+			    *static_cast<const byte *>(mask.getBasePtr(xy.x, xy.y)) != 255)
+				return int(row);
+		}
+		return -1;
+	};
+	const auto turn = [&](uint row, int direction) {
+		auto &frame = _templeFrames[4 * face + row];
+		frame = (frame - 1 + direction + 48) % 48 + 1;
+	};
+	draw();
+	if (verifyOnly) {
+		for (uint row = 0; row < 4; ++row) {
+			while (_templeFrames[4 * face + row] != answer[4 * face + row])
+				turn(row, 1);
+		}
+		draw();
+	} else {
+		ScriptMouse mouse(data);
+		if (!mouse.showDefault())
+			return false;
+		const auto leave = [&](const Common::Point &point) {
+			const auto local = point - origin;
+			return local.y >= 0 && local.y < 450 && ((local.x >= 0 && local.x < 100) ||
+			       (local.x >= 499 && local.x < 599));
+		};
+		Audio::SoundHandle effects;
+		int row = -1, lastX = 0;
+		bool closed = false;
+		while (!closed && !shouldQuit() && memcmp(_templeFrames.data(), answer, sizeof(answer))) {
+			Common::Event event;
+			while (!closed && _eventMan->pollEvent(event)) {
+				if (event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE) {
+					closed = true;
+				} else if (event.type == Common::EVENT_LBUTTONDOWN) {
+					row = hit(event.mouse);
+					lastX = event.mouse.x;
+				} else if (event.type == Common::EVENT_MOUSEMOVE && row >= 0 && ABS(event.mouse.x - lastX) > 20) {
+					const int direction = event.mouse.x > lastX ? 1 : -1;
+					turn(row, direction);
+					lastX = event.mouse.x;
+					if (!_mixer->isSoundHandleActive(effects)) {
+						auto *stream = openPuzzleMember(data, package, "P44TURN.WAV");
+						auto *wave = stream ? Audio::makeWAVStream(stream, DisposeAfterUse::YES) : nullptr;
+						if (wave)
+							_mixer->playStream(Audio::Mixer::kSFXSoundType, &effects, wave);
+					}
+					draw();
+				} else if (event.type == Common::EVENT_LBUTTONUP || event.type == Common::EVENT_FOCUS_LOST) {
+					closed = row < 0 && event.type == Common::EVENT_LBUTTONUP && leave(event.mouse);
+					row = -1;
+				}
+			}
+			const auto pos = _eventMan->getMousePos();
+			mouse.select(row >= 0 || hit(pos) >= 0 ? 9 : leave(pos) ? 11 : 0);
+			mouse.advance(_system->getMillis());
+			updateSceneMusic();
+			_system->updateScreen();
+			_system->delayMillis(10);
+		}
+		_mixer->stopHandle(effects);
+	}
+	const bool solved = memcmp(_templeFrames.data(), answer, sizeof(answer)) == 0;
+	flags[resultFlag] = solved;
+	return !shouldQuit();
+}
 
 bool BlackDahliaEngine::showPlanetRings(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
                                         uint16 resultFlag, bool verifyOnly) {
@@ -9755,7 +9901,7 @@ bool BlackDahliaEngine::verifyWinchChase(Common::FSDirectory &data, int outcome)
 	return true;
 }
 
-bool BlackDahliaEngine::verifyCryptRoute(Common::FSDirectory &data) {
+bool BlackDahliaEngine::verifyCryptRoute(Common::FSDirectory &data, bool solveTemple) {
 	AgesPanorama current;
 	Common::Array<Audio::SoundHandle> samples;
 	const auto section = readDiscSection(data, 8);
@@ -9820,6 +9966,68 @@ bool BlackDahliaEngine::verifyCryptRoute(Common::FSDirectory &data) {
 		return false;
 	}
 	debug(1, "Black Dahlia: verified the crypt route through E07/N19 to the third temple door");
+	if (!solveTemple)
+		return true;
+	if (!loadAgesScript(data, temple.script, script))
+		return false;
+	const auto *hall = findView(script, &temple, temple.media);
+	ViewInteractionState hallState;
+	Video::SmackerDecoder movie;
+	Common::Array<Common::String> labels;
+	Common::Array<PanoramaHotspot> regions;
+	if (!hall || !enterOfficeView(data, section, script, *hall, hallState, display) || !openSmacker(data, temple.media, movie))
+		return false;
+	const auto *frame = movie.decodeNextFrame();
+	if (!frame)
+		return false;
+	_system->getPaletteManager()->setPalette(movie.getPalette(), 0, 256);
+	const auto links = linkedPanoramas(data, script, &temple, temple.script, temple.media, labels, regions, &_flags, &_sceneFlags);
+	const auto link = Common::find_if(links.begin(), links.end(), [](const PanoramaLink &candidate) {
+		return candidate.view.blockOffset == 0x10fd;
+	});
+	AgesPanorama cylinders;
+	if (link == links.end() || !walkScriptView(data, section, script, *hall, *link, hallState, cylinders, frame)) {
+		warning("Black Dahlia: could not reach the temple cylinders");
+		return false;
+	}
+	const auto *puzzle = findView(script, &cylinders, cylinders.media);
+	ViewInteractionState controls;
+	if (!puzzle || !enterOfficeView(data, section, script, *puzzle, controls, display))
+		return false;
+	AgesPanorama destination;
+	for (const uint16 hotspot : {0x12a6, 0x12db, 0x1310, 0x1345}) {
+		const auto button = Common::find_if(puzzle->events.begin(), puzzle->events.end(), [hotspot](const AgesEvent &candidate) {
+			return candidate.offset == hotspot;
+		});
+		if (button == puzzle->events.end())
+			return false;
+		const uint index = button - puzzle->events.begin();
+		if (!controls.enabled.contains(index) && supportsViewHotspot(script, *puzzle, index))
+			controls.enabled[index] = true;
+		if (!supportsViewHotspot(script, *puzzle, index) ||
+		    !runViewCalls(data, section, script, *puzzle, index, controls, {}, true, cylinders.script, &destination)) {
+			warning("Black Dahlia: could not run temple cylinder hotspot 0x%x", hotspot);
+			return false;
+		}
+		if (_flags.getValOrDefault(243) != (hotspot == 0x1345))
+			return false;
+		if (hotspot == 0x12a6) {
+			const auto positions = _templeFrames;
+			_savePanorama = cylinders;
+			_saveAvailable = true;
+			const auto savedFace = saveGameState(75, "E11 cylinders regression");
+			_saveAvailable = false;
+			AgesPanorama loaded;
+			if (savedFace.getCode() != Common::kNoError || loadGameState(75).getCode() != Common::kNoError ||
+			    !consumeLoadedGame(data, loaded) || loaded.blockOffset != cylinders.blockOffset ||
+			    _templeFrames.size() != positions.size() ||
+			    memcmp(_templeFrames.data(), positions.data(), positions.size()) != 0)
+				return false;
+		}
+	}
+	if (!destination.script.baseName().equalsIgnoreCase("e13.aex") || destination.blockOffset != 0x1371)
+		return false;
+	debug(1, "Black Dahlia: verified all four temple cylinder hotspots, their persistence, and transfer to E13");
 	return true;
 }
 
@@ -10871,6 +11079,7 @@ void BlackDahliaEngine::resetStory() {
 	_notebook.clear();
 	_lightTablePieces.clear();
 	_doorSymbols.clear();
+	_templeFrames.clear();
 	_flags.clear();
 	_sceneFlags.clear();
 	_mixer->stopHandle(_sceneAmbient);
@@ -11032,6 +11241,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	const bool vault = scriptName.equalsIgnoreCase("E02.AEX") || scriptName.equalsIgnoreCase("E03.AEX");
 	const bool chase = scriptName.equalsIgnoreCase("E05.AEX");
 	const bool crypt = scriptName.equalsIgnoreCase("E07.AEX");
+	const bool temple = scriptName.equalsIgnoreCase("E11.AEX");
 	if (panorama && crypt) {
 		_compassColumn = panorama->entryColumn;
 		_compassHeading = panorama->entryHeading;
@@ -11044,7 +11254,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	const bool timedExterior = scriptName.equalsIgnoreCase("C26A.AEX") || scriptName.equalsIgnoreCase("C22B.AEX");
 	if (!singlePass && (ownOffice || firstLocation || depot || library || club || ernie || encounter || school ||
 	                   residence || office || apartment || c26b || c22c || museum || timedExterior || thirdCity ||
-	                   firstDream || poolDream || towerMuseum || vault || chase || crypt)) {
+	                   firstDream || poolDream || towerMuseum || vault || chase || crypt || temple)) {
 		const auto *view = findView(sceneScript, panorama, media);
 		if (view && ((ownOffice && (view->name.equalsIgnoreCase("C02N1") || view->name.equalsIgnoreCase("N2"))) ||
 		             ((firstLocation || encounter || school || thirdCity) && view->name.equalsIgnoreCase("N1")) ||
@@ -11056,7 +11266,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 		             ((museum || towerMuseum) && (view->name.equalsIgnoreCase("N1") || view->name.equalsIgnoreCase("N2") ||
 		                         view->name.equalsIgnoreCase("N3"))) ||
 		             (towerAnnex && (view->name.equalsIgnoreCase("N4") || view->name.equalsIgnoreCase("N5"))) ||
-		             (vault && (view->name.equalsIgnoreCase("N1") || view->name.equalsIgnoreCase("N2"))) || chase || crypt ||
+		             (vault && (view->name.equalsIgnoreCase("N1") || view->name.equalsIgnoreCase("N2"))) || chase || crypt || temple ||
 		             (c22c && (view->name.equalsIgnoreCase("N1") || view->name.equalsIgnoreCase("N2") ||
 		                       view->name.equalsIgnoreCase("C22N3"))) ||
 		             (timedExterior && (view->name.equalsIgnoreCase("C26N0") || view->name.equalsIgnoreCase("C22N0"))) ||
@@ -11758,8 +11968,19 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 63) {
 		if (!verifyVault(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare la serratura di E02.");
-	} else if (bootMode == 71) {
-		if (!verifyCryptRoute(data))
+	} else if (bootMode == 72) {
+		const auto section = readDiscSection(data, 8);
+		for (uint face = 0; face < 4; ++face) {
+			if (!showTempleCylinders(data, section, face, _flags, 243, true) ||
+			    _flags.getValOrDefault(243) != (face == 3)) {
+				result = Common::Error(Common::kUnknownError, "Impossibile verificare i cilindri del tempio.");
+				break;
+			}
+		}
+		if (result.getCode() == Common::kNoError)
+			debug(1, "Black Dahlia: verified all sixteen P44 cylinders and flag 243");
+	} else if (bootMode == 71 || bootMode == 73) {
+		if (!verifyCryptRoute(data, bootMode == 73))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il percorso nella cripta E07.");
 	} else if (bootMode >= 68 && bootMode <= 70) {
 		if (!verifyWinchChase(data, bootMode - 68))

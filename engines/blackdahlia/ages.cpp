@@ -935,6 +935,15 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 				pending.actions.push_back({AgesEntryAction::kLoadCursor, Common::move(media), argument});
 				break;
 			}
+			if (command == 44 && record[8] == 1 && argument < 4) {
+				const uint16 flag = READ_LE_UINT16(record + 9);
+				if (!flag || flag > 0x7fff)
+					return false;
+				pending.actions.push_back({AgesEntryAction::kTempleCylinders, {}, argument, flag});
+				if (call)
+					suspend = {AgesCall::kCommand, pc->offset, init.offset, command, choiceEnd};
+				break;
+			}
 			if (record[8] != 1 || READ_LE_UINT16(record + 9))
 				return false;
 			if (command == 100 && !argument)

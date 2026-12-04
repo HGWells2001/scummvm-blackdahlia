@@ -562,3 +562,9 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 
 - Build Windows Release x64, rilevamento e modo 71 superati. Il percorso passa da E07/N1 a N2, N17, N18, N6 e N19. Il modo 71 ricarica il salvataggio con bussola a 300 gradi prima di raggiungere E11/N1 tramite la terza porta. Log in `%TEMP%/blackdahlia-tests-7830c049d65c4e3d8fdf5a02118065f0`.
 - Riprendere da E11/N1 a `0x0c6f`. Il ramo `codex/blackdahlia-temple-checkpoint` conserva P44. Il modo 72 ha collaudato i sedici cilindri e il flag 243 nella build di sviluppo. Verificare l'accesso a N2, i quattro hotspot AGES, la persistenza e il trasferimento a E13.
+
+## Ripresa dopo i cilindri del tempio E11
+
+- Il comando AGES 44 apre ciascuna faccia di P44 dal rispettivo hotspot di E11/N2. I sedici cilindri avanzano per trascinamento, le posizioni persistono nei salvataggi versione 6 e il flag 243 scatta dopo il completamento di tutte le facce.
+- Build Windows Release x64, rilevamento, modi 73, 72, 7 e 20 e avvio da salvataggio superati. Il modo 73 percorre la cripta, attraversa E11/N1, risolve i quattro hotspot di E11/N2 con un salvataggio dopo la prima faccia e verifica i filmati e il trasferimento a E13/N1. Log in `%TEMP%/blackdahlia-tests-8a894808d1ea41088fb0ab178498c553`.
+- Riprendere da E13/N1 a `0x1371`. I rami da verificare includono il sacco di rune sul dettaglio di N2, i tre inserti animati di N3 e N5, gli occhiali e il pugnale che avvia E14. Restano le porte alternative della cripta e il confronto visivo di P44 con il gioco originale.
