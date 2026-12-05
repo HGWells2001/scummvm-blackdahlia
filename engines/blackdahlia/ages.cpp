@@ -1010,6 +1010,13 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 					suspend = {AgesCall::kCommand, pc->offset, init.offset, command, choiceEnd};
 				break;
 			}
+			if (command == 73 && record[8] == 1 && argument >= 1 && argument <= 2 && READ_LE_UINT16(record + 9) == 250) {
+				const auto kind = argument == 1 ? AgesEntryAction::kTelescopeDials : AgesEntryAction::kTelescopeView;
+				pending.actions.push_back({kind, {}, 250});
+				if (call)
+					suspend = {AgesCall::kCommand, pc->offset, init.offset, command, choiceEnd};
+				break;
+			}
 			if (record[8] != 1 || READ_LE_UINT16(record + 9))
 				return false;
 			if (command == 100 && !argument)

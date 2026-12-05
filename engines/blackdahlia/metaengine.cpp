@@ -91,6 +91,7 @@ struct SavedGame {
 	Common::Array<byte> doorSymbols;
 	Common::Array<byte> templeFrames;
 	Common::Array<byte> caneFrames;
+	Common::Point telescopeSetting;
 	Common::Array<Common::Point> runePositions;
 	Common::Array<int8> runeSlots;
 	uint32 suitcaseRemaining = 0;
@@ -316,9 +317,13 @@ private:
 	bool verifyLosAngelesStudio(Common::FSDirectory &data);
 	bool verifyLosAngelesEvidence(Common::FSDirectory &data);
 	bool verifyLosAngelesCane(Common::FSDirectory &data);
+	bool verifyTelescopeDials(Common::FSDirectory &data, bool transfer);
 	bool showLosAngelesCane(Common::FSDirectory &data, bool verifyOnly);
 	bool overlayObservatoryMap(Common::FSDirectory &data, const Common::Path &section, const Graphics::Surface &map,
 	                           const Common::Point &origin, bool verifyOnly);
+	bool showTelescopeDials(Common::FSDirectory &data, const Common::Path &section, bool verifyOnly);
+	bool showTelescopeView(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
+	                       uint16 solvedFlag, bool verifyOnly);
 	bool visitLosAngelesWindow(Common::FSDirectory &data, const AgesPanorama &current, const AgesScript &script,
 	                           const AgesBlock &view, AgesPanorama &next, uint16 testEvent = 0);
 	bool verifyWinslowCrate(Common::FSDirectory &data);
@@ -420,6 +425,7 @@ private:
 	Common::Array<byte> _doorSymbols;
 	Common::Array<byte> _templeFrames;
 	Common::Array<byte> _caneFrames;
+	Common::Point _telescopeSetting;
 	Common::Array<Common::Point> _runePositions;
 	Common::Array<int8> _runeSlots;
 	uint32 _suitcaseStarted = 0;
@@ -1263,7 +1269,7 @@ static const AgesBlock *findView(const AgesScript &script, const AgesPanorama *p
 }
 
 static constexpr uint32 kSaveMagic = MKTAG('B', 'D', 'S', 'V');
-static constexpr uint16 kSaveVersion = 9;
+static constexpr uint16 kSaveVersion = 10;
 
 static bool writeSaveString(Common::WriteStream &stream, const Common::String &value) {
 	if (value.size() > 0xffff)
@@ -1341,6 +1347,8 @@ Common::Error BlackDahliaEngine::saveGameStream(Common::WriteStream *stream, boo
 	stream->writeByte(_caneFrames.size());
 	if (!_caneFrames.empty())
 		stream->write(_caneFrames.data(), _caneFrames.size());
+	stream->writeSint16LE(_telescopeSetting.x);
+	stream->writeSint16LE(_telescopeSetting.y);
 	return stream->err() ? Common::kWritingFailed : Common::kNoError;
 }
 
@@ -1477,6 +1485,12 @@ Common::Error BlackDahliaEngine::loadGameStream(Common::SeekableReadStream *stre
 			saved->caneFrames.push_back(frame);
 		}
 	}
+	if (version >= 10) {
+		saved->telescopeSetting.x = stream->readSint16LE();
+		saved->telescopeSetting.y = stream->readSint16LE();
+		if (ABS(saved->telescopeSetting.x) > 20 || ABS(saved->telescopeSetting.y) > 45)
+			return Common::kReadingFailed;
+	}
 	if (stream->err() || stream->eos())
 		return Common::kReadingFailed;
 
@@ -1528,6 +1542,7 @@ bool BlackDahliaEngine::consumeLoadedGame(Common::FSDirectory &data, AgesPanoram
 	_doorSymbols = Common::move(saved->doorSymbols);
 	_templeFrames = Common::move(saved->templeFrames);
 	_caneFrames = Common::move(saved->caneFrames);
+	_telescopeSetting = saved->telescopeSetting;
 	_runeSlots = Common::move(saved->runeSlots);
 	_suitcaseStarted = _system->getMillis();
 	_suitcaseDelay = saved->suitcaseRemaining;
@@ -4361,7 +4376,9 @@ static bool isPanoramaDocumentCall(const AgesScript &script, const AgesCall &cal
 }
 
 static bool isPanoramaPuzzleCall(const AgesCall &call) {
-	return call.kind == AgesCall::kCommand && (call.target == 21 || call.target == 27 || call.target == 35 || call.target == 38 || call.target == 39 || call.target == 40 || call.target == 41 || call.target == 42 || call.target == 44);
+	return call.kind == AgesCall::kCommand && (call.target == 21 || call.target == 27 || call.target == 35 ||
+	       call.target == 38 || call.target == 39 || call.target == 40 || call.target == 41 || call.target == 42 ||
+	       call.target == 44 || call.target == 73);
 }
 
 static bool supportsGameEnd(const AgesEntryResult &result) {
@@ -5015,6 +5032,14 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 				break;
 			case AgesEntryAction::kWinslowCrate:
 				if (!showWinslowCrate(data, section, flags, action.first, testDetail))
+					return false;
+				break;
+			case AgesEntryAction::kTelescopeDials:
+				if (!showTelescopeDials(data, section, testDetail))
+					return false;
+				break;
+			case AgesEntryAction::kTelescopeView:
+				if (!showTelescopeView(data, section, flags, action.first, testDetail))
 					return false;
 				break;
 			case AgesEntryAction::kTreasureKeys:
@@ -13118,6 +13143,317 @@ bool BlackDahliaEngine::overlayObservatoryMap(Common::FSDirectory &data, const C
 	return false;
 }
 
+bool BlackDahliaEngine::showTelescopeDials(Common::FSDirectory &data, const Common::Path &section, bool verifyOnly) {
+	const auto package = section.join("PUZZLE/P73/PUZZLE.PL");
+	Image::PCXDecoder background;
+	Common::ScopedPtr<Common::SeekableReadStream> backgroundFile(openPuzzleMember(data, package, "P73_BG.PCX"));
+	if (!backgroundFile || !loadSceneImage(*backgroundFile, background) ||
+	    background.getSurface()->w != 600 || background.getSurface()->h != 450) {
+		warning("Black Dahlia: could not load the P73 dial backdrop");
+		return false;
+	}
+
+	const auto loadTile = [&](const Common::String &name, Graphics::ManagedSurface &tile) {
+		Common::ScopedPtr<Common::SeekableReadStream> file(openPuzzleMember(data, package, name));
+		if (!file || !loadPaddedPbm(*file, tile)) {
+			warning("Black Dahlia: could not load P73 tile %s", name.c_str());
+			return false;
+		}
+		return true;
+	};
+	// The native placement tables at 0x4998d0 and 0x4998f0 store y, x.
+	const Common::Point digitPositions[] = {{105, 37}, {191, 37}, {416, 45}, {486, 48}};
+	const Common::Point signPositions[] = {{47, 37}, {355, 38}};
+	const Common::Point wheelPositions[] = {{19, 111}, {475, 114}};
+	const Common::Rect controls[] = {{15, 111, 105, 156}, {95, 111, 185, 156},
+	                               {474, 111, 564, 156}, {555, 111, 645, 156}};
+	const Common::Rect exitBounds(0, 260, 600, 450);
+	const Common::Point origin(20, 15);
+	const uint digitCounts[] = {3, 10, 5, 10};
+	const char *digitPrefixes[] = {"L0", "L1", "R0", "R1"};
+	Common::Array<Graphics::ManagedSurface> digits[4], wheels[2];
+	Graphics::ManagedSurface signs[2][2];
+	for (uint digit = 0; digit < ARRAYSIZE(digits); ++digit) {
+		digits[digit].resize(digitCounts[digit]);
+		for (uint index = 0; index < digitCounts[digit]; ++index) {
+			if (!loadTile(Common::String::format("P73_%s%u.BBM", digitPrefixes[digit], index), digits[digit][index]))
+				return false;
+		}
+	}
+	for (uint side = 0; side < ARRAYSIZE(signs); ++side) {
+		for (uint sign = 0; sign < ARRAYSIZE(signs[side]); ++sign) {
+			if (!loadTile(Common::String::format("P73_S%u%u.BBM", side, sign), signs[side][sign]))
+				return false;
+		}
+		Video::SmackerDecoder wheel;
+		auto *file = openPuzzleMember(data, package, Common::String::format("P73_W%u.SMK", side));
+		if (!file || !wheel.loadStream(file) || wheel.getFrameCount() != 54) {
+			warning("Black Dahlia: could not load P73 wheel %u", side);
+			return false;
+		}
+		wheels[side].resize(wheel.getFrameCount());
+		for (auto &frame : wheels[side]) {
+			const auto *picture = wheel.decodeNextFrame();
+			if (!picture)
+				return false;
+			frame.copyFrom(*picture);
+		}
+	}
+
+	Common::Point selected = _telescopeSetting;
+	uint wheelFrame[2] = {};
+	Graphics::ManagedSurface frame;
+	_system->getPaletteManager()->setPalette(background.getPalette());
+	_system->fillScreen(0);
+	const auto draw = [&]() {
+		frame.copyFrom(*background.getSurface());
+		const uint values[] = {uint(ABS(selected.x) / 10), uint(ABS(selected.x) % 10),
+		                       uint(ABS(selected.y) / 10), uint(ABS(selected.y) % 10)};
+		for (uint i = 0; i < ARRAYSIZE(digits); ++i)
+			frame.transBlitFrom(digits[i][values[i]], digitPositions[i], 255);
+		frame.transBlitFrom(signs[0][selected.x >= 0], signPositions[0], 255);
+		frame.transBlitFrom(signs[1][selected.y >= 0], signPositions[1], 255);
+		for (uint i = 0; i < ARRAYSIZE(wheels); ++i)
+			frame.transBlitFrom(wheels[i][wheelFrame[i]], wheelPositions[i], 255);
+		_system->copyRectToScreen(frame.getPixels(), frame.pitch, origin.x, origin.y, frame.w, frame.h);
+	};
+	const auto controlAt = [&](const Common::Point &pointer) -> int {
+		const Common::Point local = pointer - origin;
+		for (uint i = 0; i < ARRAYSIZE(controls); ++i) {
+			if (controls[i].contains(local))
+				return i;
+		}
+		return -1;
+	};
+	Audio::SoundHandle effects;
+	const auto turn = [&](uint control, bool sound) {
+		const uint side = control / 2;
+		const int direction = (control & 1) ? 1 : -1;
+		int16 &value = side ? selected.y : selected.x;
+		const int limit = side ? 45 : 20;
+		const int next = CLIP(int(value) + direction, -limit, limit);
+		if (next == value)
+			return;
+		value = next;
+		wheelFrame[side] = (wheelFrame[side] + 54 + direction) % 54;
+		if (sound) {
+			auto *file = openPuzzleMember(data, package, "P73FLIP.WAV");
+			auto *sample = file ? Audio::makeWAVStream(file, DisposeAfterUse::YES) : nullptr;
+			if (sample) {
+				_mixer->stopHandle(effects);
+				_mixer->playStream(Audio::Mixer::kSFXSoundType, &effects, sample);
+			}
+		}
+		draw();
+	};
+	draw();
+	if (verifyOnly) {
+		if (selected != Common::Point() || controlAt(origin + Common::Point(33, 130)) != 0 ||
+		    controlAt(origin + Common::Point(572, 130)) != 3)
+			return false;
+		for (int i = 0; i < 21; ++i)
+			turn(0, false);
+		if (selected.x != -20)
+			return false;
+		for (int i = 0; i < 25; ++i)
+			turn(1, false);
+		for (int i = 0; i < 27; ++i)
+			turn(3, false);
+		_telescopeSetting = selected;
+		_system->updateScreen();
+		debug(1, "Black Dahlia: verified P73 dial controls, reversal and signed limits");
+		return selected == Common::Point(5, 27);
+	}
+
+	ScriptMouse mouse(data);
+	if (!mouse.showDefault())
+		return false;
+	bool closed = false;
+	int held = -1;
+	uint32 repeatAt = 0;
+	while (!closed && !shouldQuit()) {
+		updateSceneMusic();
+		Common::Event event;
+		while (!closed && _eventMan->pollEvent(event)) {
+			if (event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE) {
+				closed = true;
+			} else if (event.type == Common::EVENT_LBUTTONDOWN) {
+				held = controlAt(event.mouse);
+				if (held >= 0) {
+					turn(held, true);
+					repeatAt = _system->getMillis() + 180;
+				} else if (exitBounds.contains(event.mouse - origin)) {
+					closed = true;
+				}
+			} else if (event.type == Common::EVENT_LBUTTONUP || event.type == Common::EVENT_FOCUS_LOST) {
+				held = -1;
+			}
+		}
+		const uint32 now = _system->getMillis();
+		const auto pointer = _eventMan->getMousePos();
+		if (held >= 0 && controlAt(pointer) == held && now >= repeatAt) {
+			turn(held, true);
+			repeatAt = now + 90;
+		}
+		if (controlAt(pointer) >= 0)
+			mouse.select(9);
+		else if (exitBounds.contains(pointer - origin))
+			mouse.select(11);
+		else
+			mouse.showDefault();
+		mouse.advance(now);
+		_system->updateScreen();
+		_system->delayMillis(10);
+	}
+	_mixer->stopHandle(effects);
+	_telescopeSetting = selected;
+	return !shouldQuit();
+}
+
+bool BlackDahliaEngine::showTelescopeView(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
+                                         uint16 solvedFlag, bool verifyOnly) {
+	const Common::Path folder = section.join("PUZZLE/P73");
+	const auto package = folder.appendComponent("PUZZLE.PL");
+	Image::PCXDecoder landscapeImage, spotImage;
+	Common::ScopedPtr<Common::SeekableReadStream> landscapeFile(openPuzzleMember(data, package, "P73_LAND.PCX"));
+	Common::ScopedPtr<Common::SeekableReadStream> spotFile(openPuzzleMember(data, package, "P73_SPOT.PCX"));
+	Common::ScopedPtr<Common::SeekableReadStream> lighting(openPuzzleMember(data, package, "P73_LAND.LTB"));
+	byte levels[32 * 256];
+	if (!landscapeFile || !loadSceneImage(*landscapeFile, landscapeImage, true, 975) ||
+	    !spotFile || !loadSceneImage(*spotFile, spotImage) || !lighting ||
+	    lighting->size() != sizeof(levels) || lighting->read(levels, sizeof(levels)) != sizeof(levels))
+		return false;
+	const auto *landscape = landscapeImage.getSurface();
+	const auto *spot = spotImage.getSurface();
+	if (landscape->w != 1200 || landscape->h != 975 || spot->w != 175 || spot->h != 175)
+		return false;
+	Graphics::ManagedSurface scales[2], pointers[2];
+	for (uint i = 0; i < ARRAYSIZE(scales); ++i) {
+		const auto scaleName = Common::String::format("P73_G%u.BBM", i);
+		const auto pointerName = Common::String::format("P73_A%u.BBM", i);
+		Common::ScopedPtr<Common::SeekableReadStream> scaleFile(openPuzzleMember(data, package, scaleName));
+		Common::ScopedPtr<Common::SeekableReadStream> pointerFile(openPuzzleMember(data, package, pointerName));
+		if (!scaleFile || !loadPaddedPbm(*scaleFile, scales[i]) ||
+		    !pointerFile || !loadPaddedPbm(*pointerFile, pointers[i]))
+			return false;
+	}
+
+	const Common::Point origin(145, 65);
+	const Common::Rect view(origin.x, origin.y, origin.x + 350, origin.y + 350);
+	Common::Point source((20 - _telescopeSetting.x) * 15, (_telescopeSetting.y + 45) * 9);
+	Graphics::ManagedSurface frame(view.width(), view.height(), Graphics::PixelFormat::createFormatCLUT8());
+	const auto draw = [&]() {
+		_system->getPaletteManager()->setPalette(landscapeImage.getPalette());
+		for (int y = 0; y < frame.h; ++y) {
+			const auto *ground = static_cast<const byte *>(landscape->getBasePtr(source.y, source.x + y));
+			const auto *mask = static_cast<const byte *>(spot->getBasePtr(0, y / 2));
+			auto *row = static_cast<byte *>(frame.getBasePtr(0, y));
+			for (int x = 0; x < frame.w; ++x)
+				row[x] = levels[MIN<int>(31, mask[x / 2]) * 256 + ground[x]];
+		}
+		frame.transBlitFrom(scales[0], Common::Point(62, 80), 255);
+		frame.transBlitFrom(scales[1], Common::Point(62, 210), 255);
+		frame.transBlitFrom(pointers[0], Common::Point(79, 83 + 3 * (source.x / 15)), 255);
+		frame.transBlitFrom(pointers[1], Common::Point(101 + 2 * (source.y / 9), 205), 255);
+		_system->fillScreen(0);
+		_system->copyRectToScreen(frame.getPixels(), frame.pitch, origin.x, origin.y, frame.w, frame.h);
+	};
+	// The first entry in the PE table at 0x499918 ends the puzzle. The next
+	// three select the alternate films without changing the AGES result flag.
+	const Common::Point targets[] = {{5, 27}, {-8, -45}, {-10, -25}, {2, 5}};
+	const auto targetAt = [&]() -> int {
+		const Common::Point aim(20 - source.x / 15, source.y / 9 - 45);
+		for (uint i = 0; i < ARRAYSIZE(targets); ++i) {
+			if (aim == targets[i])
+				return i;
+		}
+		return -1;
+	};
+	draw();
+	if (verifyOnly) {
+		const auto correct = source;
+		source = Common::Point(0, 0);
+		draw();
+		if (targetAt() != -1)
+			return false;
+		source = correct;
+		draw();
+		_system->updateScreen();
+		if (targetAt() != 0)
+			return false;
+		flags[solvedFlag] = true;
+		debug(1, "Black Dahlia: verified P73 landscape sampling and the native target coordinates");
+		return true;
+	}
+
+	ScriptMouse mouse(data);
+	if (!mouse.showDefault())
+		return false;
+	bool held = false;
+	Common::Point previous;
+	Common::RandomSource filmChoice("blackdahlia-telescope");
+	while (!shouldQuit()) {
+		updateSceneMusic();
+		Common::Event event;
+		while (_eventMan->pollEvent(event)) {
+			if (event.type == Common::EVENT_KEYDOWN) {
+				if (event.kbd.keycode == Common::KEYCODE_ESCAPE)
+					return true;
+				switch (event.kbd.keycode) {
+				case Common::KEYCODE_LEFT: source.y -= 9; break;
+				case Common::KEYCODE_RIGHT: source.y += 9; break;
+				case Common::KEYCODE_UP: source.x -= 15; break;
+				case Common::KEYCODE_DOWN: source.x += 15; break;
+				default: continue;
+				}
+			} else if (event.type == Common::EVENT_LBUTTONDOWN) {
+				held = view.contains(event.mouse);
+				previous = event.mouse;
+			} else if (event.type == Common::EVENT_MOUSEMOVE && held) {
+				source.x += event.mouse.y - previous.y;
+				source.y += event.mouse.x - previous.x;
+				previous = event.mouse;
+			} else if (event.type == Common::EVENT_FOCUS_LOST) {
+				held = false;
+			} else if (event.type == Common::EVENT_LBUTTONUP) {
+				if (event.mouse.y < 60 || event.mouse.y >= 439)
+					return true;
+				if (held) {
+					const int target = targetAt();
+					if (target == 0) {
+						flags[solvedFlag] = true;
+						return true;
+					}
+					if (target > 0) {
+						const bool alternate = filmChoice.getRandomBit();
+						const char *film = target == 1 ? (alternate ? "TE2617A2.SSK" : "TE2617A.SSK") :
+						                   target == 2 ? (alternate ? "TE3617EE.SSK" : "TE3617A.SSK") : "TE1617A.SSK";
+						if (!playSceneMovie(data, folder.appendComponent(film)))
+							return false;
+					}
+				}
+				held = false;
+			} else {
+				continue;
+			}
+			source.x = CLIP<int>(source.x, 0, 614);
+			source.y = CLIP<int>(source.y, 0, 813);
+			draw();
+		}
+		const auto pointer = _eventMan->getMousePos();
+		if (pointer.y < 60 || pointer.y >= 439)
+			mouse.select(11);
+		else if (view.contains(pointer))
+			mouse.select(9);
+		else
+			mouse.showDefault();
+		mouse.advance(_system->getMillis());
+		_system->updateScreen();
+		_system->delayMillis(10);
+	}
+	return false;
+}
+
 bool BlackDahliaEngine::showLosAngelesCane(Common::FSDirectory &data, bool verifyOnly) {
 	const Common::Path folder("BDAHLIA/INVENTOR/PUZZLE/P67");
 	Common::ScopedPtr<Common::FSDirectory> assets(data.getSubDirectory(folder));
@@ -13269,6 +13605,62 @@ bool BlackDahliaEngine::verifyLosAngelesCane(Common::FSDirectory &data) {
 	    memcmp(_caneFrames.data(), frames.data(), frames.size()) != 0 || !_flags.getValOrDefault(149))
 		return false;
 	debug(1, "Black Dahlia: verified the cane, relative ring combination, treasure map and save restoration");
+	return true;
+}
+
+bool BlackDahliaEngine::verifyTelescopeDials(Common::FSDirectory &data, bool transfer) {
+	const auto section = readDiscSection(data, 12);
+	const Common::Path scriptPath("BDAHLIA/SCRIPT/L17.AEX");
+	AgesScript script;
+	if (section.empty() || !loadAgesScript(data, scriptPath, script))
+		return false;
+	const AgesPanorama panorama{scriptPath, section.appendComponent("L17S2.SMK"), 0x215b};
+	const auto *room = findView(script, &panorama, panorama.media);
+	if (!room)
+		return false;
+	const auto dials = Common::find_if(room->events.begin(), room->events.end(),
+	                                 [](const AgesEvent &event) { return event.offset == 0x223b; });
+	if (dials == room->events.end())
+		return false;
+	const uint index = dials - room->events.begin();
+	ViewInteractionState state;
+	state.enabled[index] = true;
+	if (!supportsViewHotspot(script, *room, index)) {
+		warning("Black Dahlia: P73 dial handler 0x223b is unavailable");
+		return false;
+	}
+	if (!runViewCalls(data, section, script, *room, index, state, {}, true, scriptPath) ||
+	    _telescopeSetting != Common::Point(5, 27) || _flags.getValOrDefault(250)) {
+		warning("Black Dahlia: P73 dial handler did not return the expected coordinates");
+		return false;
+	}
+
+	_savePanorama = panorama;
+	_saveAvailable = true;
+	const auto saved = saveGameState(76, "P73 dial regression");
+	_saveAvailable = false;
+	_telescopeSetting = Common::Point();
+	AgesPanorama loaded;
+	if (saved.getCode() != Common::kNoError || loadGameState(76).getCode() != Common::kNoError ||
+	    !consumeLoadedGame(data, loaded) || loaded.blockOffset != panorama.blockOffset ||
+	    _telescopeSetting != Common::Point(5, 27))
+		return false;
+	debug(1, "Black Dahlia: restored both P73 dial settings in the observatory panorama");
+	if (!transfer)
+		return true;
+	const auto scope = Common::find_if(room->events.begin(), room->events.end(),
+	                                 [](const AgesEvent &event) { return event.offset == 0x227f; });
+	if (scope == room->events.end())
+		return false;
+	const uint scopeIndex = scope - room->events.begin();
+	state.enabled[scopeIndex] = true;
+	AgesPanorama next;
+	if (!supportsViewHotspot(script, *room, scopeIndex) ||
+	    !runViewCalls(data, section, script, *room, scopeIndex, state, {}, true, scriptPath, &next) ||
+	    !next.script.baseName().equalsIgnoreCase("L20.AEX") || next.blockOffset != 0x0ed4 ||
+	    !_flags.getValOrDefault(250))
+		return false;
+	debug(1, "Black Dahlia: verified P73 and the CD6B transfer to L20/N1");
 	return true;
 }
 
@@ -14349,6 +14741,7 @@ void BlackDahliaEngine::resetStory() {
 	_doorSymbols.clear();
 	_templeFrames.clear();
 	_caneFrames.clear();
+	_telescopeSetting = Common::Point();
 	_runeSlots.clear();
 	_runePositions.clear();
 	_suitcaseDelay = 0;
@@ -15387,6 +15780,9 @@ Common::Error BlackDahliaEngine::run() {
 		if (section.empty() || !map || !showPagedDocument(data, section, script, *map, true) ||
 		    !showPagedDocument(data, section, script, *map, true))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare la lente sulla mappa di L17.");
+	} else if (bootMode == 109 || bootMode == 110) {
+		if (!verifyTelescopeDials(data, bootMode == 110))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare i quadranti del telescopio in L17.");
 	} else if (bootMode == 78 || bootMode == 80) {
 		if (!verifyFirstTrain(data, bootMode == 80))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il vagone ristorante.");

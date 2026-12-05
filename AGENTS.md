@@ -120,3 +120,4 @@
 - Il modo 107 verifica l'allineamento del bastone P67, la mappa dentro il bastone e il ripristino delle rotazioni da salvataggio. Abbinalo al modo 20.
 - Per verificare anche la posizione del cursore disegnato nel fascicolo, usa `python tools/test-document-cursor.py SCUMMVM_EXE GAME_DATA` su un desktop Windows con Pillow e la build separata disponibile. La prova apre il modo 67, muove il puntatore in due punti per schermata ed entra ed esce dai due dettagli.
 - Il modo 108 verifica l'uso ripetuto della mappa del bastone in L17, la composizione della lente e il ritaglio ai due angoli. Dopo modifiche alla gestione dei dettagli abbinalo ai modi 34 e 39.
+- Il modo 109 verifica i quadranti P73 e il ripristino delle coordinate. Il modo 110 prosegue nell'oculare, riproduce i filmati originali e verifica il trasferimento verso L20. Usa almeno 420 secondi per il modo 110. Dopo modifiche alla persistenza esegui anche i modi 20 e 107.
