@@ -405,3 +405,13 @@ Il bidone a `0x2138` consegna l'oggetto 141. Il segnale inventario di `l02_shipp
 La voce 299 di GAMETEXT.TF contiene `~!rc5l2ic2~l02_receiving`. Il prefisso esclude il segnale quando il relativo filmato è già stato riprodotto. In L02 a `0x2679` il segnale apre il ramo dell'indizio. La pagina a `0x27ed` viene mostrata sul fotogramma finale di RC5L2IC2 e usa VO5L2A. RC5L2C2B e JP5L2B precedono il ritorno all'esterno.
 
 Alcune conversioni SSK riportano la lunghezza integrale del primo fotogramma nei bit bassi del campo dimensione. Il motore aggiunge da uno a tre byte di allineamento in memoria quando la misura del file coincide con quella dei fotogrammi e comprende quei bit iniziali. Per SC5L2IB1 e SC5L2IB2, il resto di tre byte richiede un byte di riempimento.
+
+### Ufficio trasporti, museo e seconda mappa di Los Angeles
+
+L03/N1 a `0x10c0` apre la scrivania a `0x1208`, il promemoria a `0x13c3` e l'archivio a `0x1524`. La settima cartella nel terzo cassetto, a `0x2082`, apre `right_file`, che mostra due pagine. Il gestore abilita L04 con il flag 63 se il colloquio SG5L4IA deve ancora avvenire. Il dispatch del comando 61 a `0x4079f1` installa la routine `0x430d64`. A `0x430db4` la routine conta le selezioni nell'intervallo eventi del cassetto, imposta il flag indicato dal chiamante al quindicesimo evento e azzera il contatore. In L03 è il flag 366, consumato da `wrong_file` a `0x25d4` dopo JP5L3EE.
+
+La visita L04 riproduce CIN5L4A e SG5L4IA, cancella il flag 63 e torna a L01. L05/N1 ha due argomenti con Maxwell, a `0x066d` e `0x068b`. Il successivo clic a `0x06b0` riproduce CIN5L5B e torna a L01. In L06 il dettaglio `nsdrawer1` passa da L06Z6A a L06Z6B dopo aver preso la lettera 143. Il tovagliolo a `0x10d9` attende un secondo, riproduce VO5L6A e abilita L07 all'uscita.
+
+L07/N1 usa l'oggetto 140, destinato a `L07N1` dalla voce 300 di GAMETEXT.TF. L'ingresso seleziona N2 quando la lettera 143 e le scene SG5L4IA e CIN5L5B sono registrate. Il secondo argomento di Lizzie a `0x1c60` avvia CD6A e trasferisce a L08.
+
+Il nono record mappa del PE italiano a `0x4972b8` usa WMAP6A.PCX a 600×452 e WMAP6A.SMK a (0, 152). Le sette destinazioni usano i flag 67, 68 e 72–76. WMAP12 rende disponibili 367 e 369 con due viaggi distinti dopo CIN608B. L08/N1 aggiunge la maschera del lasciapassare a (2152, 368) quando 369 è vero e 147 è falso. Il ritiro usa VO608E, imposta 147 e 74 e rimuove la maschera. Lo script apre in ACTIVE il primo menu di Maxwell in L08/N2.

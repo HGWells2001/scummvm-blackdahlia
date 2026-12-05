@@ -106,3 +106,8 @@
 
 - Il modo 91 verifica la raccolta del pacco di L02, la spedizione espresso, il rifiuto anticipato della ricevuta, l’avanzamento della consegna sulla mappa e il registro in ricezione. Usa almeno 760 secondi.
 - Il modo 92 verifica le tre viste di P59, i 19 clic della soluzione, JP5T3E e la disattivazione della cassa. Usa almeno 160 secondi. Il modo 93 riparte dalla cassa e continua con Alice, CD5B e L01. Usa almeno 630 secondi.
+
+- Il modo 94 verifica scrivania, promemoria, quindici ricerche nei cassetti, aiuto, fascicolo e sblocco di L04. Usa almeno 310 secondi.
+- Il modo 95 verifica L04, il ritorno all'albergo, entrambi gli argomenti di Maxwell in L05 e il rientro. Il modo 96 verifica Underhill, guardaroba, cassettiera, lettera e tovagliolo. Usa almeno 590 secondi.
+- Il modo 97 verifica l'uso delle lettere con Ike in L07, il rientro dopo i due colloqui di polizia e il trasferimento a L08 attraverso CD6A. Usa almeno 760 secondi.
+- I modi 98 e 99 verificano la mappa del CD6, i viaggi di WMAP12 e il ritiro del lasciapassare a L08/N1. Dopo cambiamenti alla mappa esegui anche i modi 13, 19, 30 e 50.

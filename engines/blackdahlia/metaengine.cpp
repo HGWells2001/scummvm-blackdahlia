@@ -127,6 +127,7 @@ struct ViewInteractionState {
 	uint16 loopVolume = 100;
 	uint16 loopColumn = 0;
 	uint16 soundProfile = 0;
+	int pendingMenu = -1;
 	bool watchWinch = false;
 	bool storyEnded = false;
 	uint32 winchHoverStart = 0;
@@ -297,9 +298,15 @@ private:
 	bool verifyBaggageTimer(Common::FSDirectory &data, bool escape);
 	bool verifyConductorDesk(Common::FSDirectory &data);
 	bool verifyWinslowCabin(Common::FSDirectory &data, bool wrongDoors);
-	bool verifyLosAngelesArrival(Common::FSDirectory &data, bool solveCrate = false);
+	bool verifyLosAngelesArrival(Common::FSDirectory &data, bool solveCrate);
 	bool verifyLosAngelesPhone(Common::FSDirectory &data);
 	bool verifyWarehouse(Common::FSDirectory &data);
+	bool verifyFreightOffice(Common::FSDirectory &data);
+	bool verifyLosAngelesPolice(Common::FSDirectory &data);
+	bool verifyLosAngelesMuseum(Common::FSDirectory &data);
+	bool verifyLosAngelesDeparture(Common::FSDirectory &data);
+	bool verifySecondLosAngelesMap(Common::FSDirectory &data);
+	bool verifyLosAngelesPass(Common::FSDirectory &data);
 	bool verifyWinslowCrate(Common::FSDirectory &data);
 	bool showWinslowCrate(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
 	                      uint16 resultFlag, bool verifyOnly);
@@ -402,6 +409,7 @@ private:
 	Common::Array<int8> _runeSlots;
 	uint32 _suitcaseStarted = 0;
 	uint32 _suitcaseDelay = 0;
+	uint8 _freightFileSelections = 0;
 	bool _suitcaseTiedPhase = false;
 	AgesPanorama _savePanorama;
 	Common::ScopedPtr<SavedGame> _loadedGame;
@@ -1492,6 +1500,7 @@ bool BlackDahliaEngine::consumeLoadedGame(Common::FSDirectory &data, AgesPanoram
 	_suitcaseStarted = _system->getMillis();
 	_suitcaseDelay = saved->suitcaseRemaining;
 	_suitcaseTiedPhase = saved->suitcaseTiedPhase;
+	_freightFileSelections = 0;
 	_runePositions = Common::move(saved->runePositions);
 	_lightingTable.clear();
 	_flashlightFrames.clear();
@@ -2908,6 +2917,21 @@ static bool isWarehouseMovie(const AgesBlock &view) {
 	                         view.media.equalsIgnoreCase("l02b.smk") || view.media.equalsIgnoreCase("l02r.smk"));
 }
 
+static bool isFreightOfficeDetail(const AgesBlock &detail) {
+	return detail.media.hasPrefixIgnoreCase("l03z") ||
+	       (detail.kind == 2 && detail.name.equalsIgnoreCase("memo") && detail.offset == 0x13c3);
+}
+
+static bool isLosAngelesMuseumDetail(const AgesBlock &detail) {
+	return detail.media.hasPrefixIgnoreCase("l06z") ||
+	       (detail.media.hasPrefixIgnoreCase("l06d") && detail.name.hasPrefixIgnoreCase("drawer")) ||
+	       (detail.kind == 2 && detail.name.equalsIgnoreCase("nsdrawer1"));
+}
+
+static bool isLosAngelesPassDetail(const AgesBlock &detail) {
+	return detail.media.equalsIgnoreCase("l08z1.pcx") || detail.media.equalsIgnoreCase("l08z1b.pcx");
+}
+
 bool BlackDahliaEngine::showScriptDetail(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
                                         const AgesBlock &detail, const Common::Point *testClick, uint depth, int testEvent) {
 	if (depth >= 16)
@@ -2935,6 +2959,7 @@ bool BlackDahliaEngine::showScriptDetail(Common::FSDirectory &data, const Common
 		return false;
 	}
 	if (isConductorDeskDetail(detail) || isWinslowCabinDetail(detail) || isLosAngelesPhone(detail) ||
+	    isFreightOfficeDetail(detail) || isLosAngelesMuseumDetail(detail) || isLosAngelesPassDetail(detail) ||
 	    detail.media.equalsIgnoreCase("l02z1.pcx") ||
 	    detail.kind == 2 || (detail.kind == 0 && (detail.name.equalsIgnoreCase("police_report") ||
 	                                          detail.name.equalsIgnoreCase("holy_card") ||
@@ -3371,6 +3396,7 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 	const bool armoireHandle = document.name.equalsIgnoreCase("armoir_handle");
 	const bool runeBagDetail = document.name.equalsIgnoreCase("e13z7");
 	const bool airBaseTrunk = document.name.equalsIgnoreCase("trunk");
+	uint16 freightHintFlag = 0;
 	const Common::Point trayOrigin(96, 204);
 	Common::Array<Graphics::ManagedSurface> trayFrames, trayMasks;
 	int trayFrame = 9;
@@ -3500,6 +3526,11 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 			case AgesEntryAction::kSetSubtitle:
 				// Subtitle rendering for original movies is handled separately.
 				break;
+			case AgesEntryAction::kCountFreightFiles:
+				if (!isFreightOfficeDetail(document) || !document.name.hasPrefixIgnoreCase("cabinet"))
+					return false;
+				freightHintFlag = action.first;
+				break;
 			case AgesEntryAction::kSetToolbar:
 				if (!document.name.equalsIgnoreCase("train_map2"))
 					return false;
@@ -3510,7 +3541,8 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 				break;
 			case AgesEntryAction::kPlayMovie: {
 				const auto path = resolveDiscFile(data, section, listDiscSections(data), action.media, true);
-				const bool grab = matchbook || (lockboxInventory && page.empty()) || action.retainLastFrame;
+				const bool grab = matchbook || (lockboxInventory && page.empty()) || action.retainLastFrame ||
+				                  (document.name.equalsIgnoreCase("nsdrawer1") && page.empty());
 				Common::Point topLeft(-1, -1);
 				if (path.empty() || !playSceneMovie(data, path, grab ? &topLeft : nullptr) || (grab && !grabOpening(topLeft)))
 					return false;
@@ -3630,7 +3662,9 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 	if (document.kind == 0 || phoneCode || document.name.equalsIgnoreCase("todo_list_drawer")) {
 		AgesEntryResult background;
 		if (document.name.equalsIgnoreCase("wolf_tooth") || document.name.equalsIgnoreCase("armoir_inside") ||
-		    document.name.equalsIgnoreCase("t02z1a") || isWinslowCabinDetail(document) || phoneCode || airBaseTrunk) {
+		    document.name.equalsIgnoreCase("t02z1a") || isWinslowCabinDetail(document) || phoneCode || airBaseTrunk ||
+		    ((isFreightOfficeDetail(document) || isLosAngelesMuseumDetail(document)) &&
+		     document.media.hasSuffixIgnoreCase(".tsh"))) {
 			const auto opening = resolveDiscFile(data, section, listDiscSections(data), document.media, true);
 			Common::Point topLeft(-1, -1);
 			if (opening.empty() || !playSceneMovie(data, opening, &topLeft) || !grabOpening(topLeft))
@@ -3656,6 +3690,10 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 		AgesFlags pending = flags;
 		AgesSceneFlags pendingScenes = scenes;
 		AgesCall call;
+		const bool freightFile = freightHintFlag && index >= 2 && index < document.events.size() &&
+		                         document.events[index].kind == 9;
+		if (freightFile && _freightFileSelections == 14)
+			pending[freightHintFlag] = true;
 		if (item) {
 			const auto name = inventorySignal(data, item, document.name, pending, pendingScenes);
 			if (name.empty() || !pending.getValOrDefault(item) || pending.getValOrDefault(item + 60))
@@ -3740,6 +3778,8 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 		}
 		flags = Common::move(pending);
 		scenes = Common::move(pendingScenes);
+		if (freightFile)
+			_freightFileSelections = (_freightFileSelections + 1) % 15;
 		return true;
 	};
 	uint left = 0;
@@ -3996,6 +4036,86 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 	} else if (verifyOnly && document.media.equalsIgnoreCase("l02z1.pcx")) {
 		if (!execute(right) || !closed || !flags.getValOrDefault(141))
 			return false;
+	} else if (verifyOnly && isFreightOfficeDetail(document)) {
+		const auto eventAt = [&](uint16 address) {
+			const auto event = Common::find_if(document.events.begin(), document.events.end(),
+			                                  [address](const AgesEvent &candidate) { return candidate.offset == address; });
+			return event != document.events.end() && execute(event - document.events.begin());
+		};
+		if (document.name.equalsIgnoreCase("memo")) {
+			if (!flags.getValOrDefault(301) || !execute(right) || !flags.getValOrDefault(302) ||
+			    !execute(right) || !flags.getValOrDefault(303) || !execute(right) || !flags.getValOrDefault(301))
+				return false;
+		} else if (document.media.equalsIgnoreCase("l03z1.pcx") || document.media.equalsIgnoreCase("l03z1a.tsh")) {
+			if (!execute(right) || closed)
+				return false;
+		} else if (document.media.equalsIgnoreCase("l03z1a1.pcx")) {
+			if (flags.getValOrDefault(301) || !execute(right) || !flags.getValOrDefault(301) ||
+			    !execute(right) || flags.getValOrDefault(301))
+				return false;
+		} else if (document.media.equalsIgnoreCase("l03z2.pcx")) {
+			if (!eventAt(0x1555) || !eventAt(0x158b) || !eventAt(0x15c1) || !flags.getValOrDefault(63))
+				return false;
+		} else if (document.media.equalsIgnoreCase("l03z2a.tsh") || document.media.equalsIgnoreCase("l03z2b.tsh")) {
+			const bool first = document.media.equalsIgnoreCase("l03z2a.tsh");
+			const uint attempts = first ? 8 : 7;
+			for (uint i = 0; i < attempts; ++i) {
+				if (!execute(2 + i) || closed || flags.getValOrDefault(63))
+					return false;
+			}
+			if (!first && (!scenes.getValOrDefault("jp5l3ee") || flags.getValOrDefault(freightHintFlag)))
+				return false;
+		} else if (document.media.equalsIgnoreCase("l03z2c.tsh")) {
+			if (!eventAt(0x2082) || closed || !flags.getValOrDefault(63))
+				return false;
+		} else if (document.media.equalsIgnoreCase("l03z4a.pcx")) {
+			if (execute(left) || !execute(right) || execute(right) || !execute(left) || execute(left))
+				return false;
+		}
+		const auto exit = Common::find_if(document.events.begin(), document.events.end(), [&](const AgesEvent &event) {
+			return event.kind == 9 && script.getHotspotCursor(event) == 11;
+		});
+		if (exit == document.events.end() || !execute(exit - document.events.begin()) || !closed)
+			return false;
+	} else if (verifyOnly && document.kind == 2 && document.name.equalsIgnoreCase("wrong_file")) {
+		if (!closed)
+			return false;
+	} else if (verifyOnly && document.media.equalsIgnoreCase("l08z1.pcx")) {
+		if (!execute(right) || !closed || !flags.getValOrDefault(147) || !flags.getValOrDefault(74))
+			return false;
+	} else if (verifyOnly && isLosAngelesMuseumDetail(document)) {
+		const auto eventAt = [&](uint16 address) {
+			const auto event = Common::find_if(document.events.begin(), document.events.end(),
+			                                  [address](const AgesEvent &candidate) { return candidate.offset == address; });
+			return event != document.events.end() && execute(event - document.events.begin());
+		};
+		if (document.name.equalsIgnoreCase("nightstand")) {
+			for (uint16 address : {0x0da0, 0x0dd6, 0x0dfc, 0x0e58}) {
+				if (!eventAt(address))
+					return false;
+			}
+			if (!flags.getValOrDefault(143) || !flags.getValOrDefault(66))
+				return false;
+		} else if (document.name.equalsIgnoreCase("nsdrawer1")) {
+			if (flags.getValOrDefault(143) ? eventAt(0x0f3d) : !eventAt(0x0f3d))
+				return false;
+		} else if (document.name.equalsIgnoreCase("nsdrawer3")) {
+			if (!eventAt(0x102c) || !eventAt(0x0ff6))
+				return false;
+		} else if (document.name.equalsIgnoreCase("closet")) {
+			if (!eventAt(0x0cfa))
+				return false;
+		} else if (document.name.equalsIgnoreCase("dresser")) {
+			for (uint16 address : {0x1175, 0x11ab, 0x11e1, 0x124d, 0x12ef}) {
+				if (!eventAt(address))
+					return false;
+			}
+		}
+		const auto exit = Common::find_if(document.events.begin(), document.events.end(), [&](const AgesEvent &event) {
+			return event.kind == 9 && script.getHotspotCursor(event) == 11;
+		});
+		if (exit == document.events.end() || !execute(exit - document.events.begin()) || !closed)
+			return false;
 	} else if (verifyOnly && (document.name.equalsIgnoreCase("porter_station") ||
 	                          document.name.equalsIgnoreCase("baggage_chart") ||
 	                          document.name.equalsIgnoreCase("train_map"))) {
@@ -4117,7 +4237,8 @@ static bool isPanoramaDocumentCall(const AgesScript &script, const AgesCall &cal
 	                  detail->name.equalsIgnoreCase("porter_station") || isTrainDoorDetail(*detail) || isWinslowCrateDetail(*detail) ||
 	                  detail->name.equalsIgnoreCase("train_map") || detail->name.equalsIgnoreCase("baggage_chart") ||
 	                  detail->name.equalsIgnoreCase("get_string") || isConductorDeskDetail(*detail) || isWinslowCabinDetail(*detail) ||
-	                  isLosAngelesPhone(*detail) || detail->media.equalsIgnoreCase("l02z1.pcx") ||
+	                  isLosAngelesPhone(*detail) || isFreightOfficeDetail(*detail) || isLosAngelesMuseumDetail(*detail) ||
+	                  isLosAngelesPassDetail(*detail) || detail->media.equalsIgnoreCase("l02z1.pcx") ||
 	                  isSinglePageDocument(*detail));
 }
 
@@ -4144,6 +4265,7 @@ static bool supportsScriptTransfer(const AgesEntryResult &result) {
 		    action.kind != AgesEntryAction::kDisableFlashlight && action.kind != AgesEntryAction::kSetViewVisibility &&
 		    action.kind != AgesEntryAction::kSetNextNode && action.kind != AgesEntryAction::kSetCentering &&
 		    action.kind != AgesEntryAction::kSetHelp && action.kind != AgesEntryAction::kSetCurrentActive &&
+		    action.kind != AgesEntryAction::kSetToolbar &&
 		    action.kind != AgesEntryAction::kBlackPalette && action.kind != AgesEntryAction::kClearScreen &&
 		    !(action.kind == AgesEntryAction::kSetMusic && (action.media.equalsIgnoreCase("stop") ||
 		      action.media.equalsIgnoreCase("fade") || action.media.equalsIgnoreCase("restore"))))
@@ -4155,14 +4277,16 @@ static bool supportsScriptTransfer(const AgesEntryResult &result) {
 static bool supportsMovieTransfer(const AgesEntryResult &result) {
 	if (!result.view || !result.script.empty())
 		return false;
-	const bool warehouse = isWarehouseMovie(*result.view) || result.view->media.equalsIgnoreCase("l02s1.smk");
-	if (!warehouse && result.view->kind != 1 && result.view->kind != 2)
+	const bool losAngeles = isWarehouseMovie(*result.view) || result.view->media.equalsIgnoreCase("l02s1.smk") ||
+	                       result.view->media.hasPrefixIgnoreCase("l08s");
+	if (!losAngeles && result.view->kind != 1 && result.view->kind != 2)
 		return false;
-	return Common::find_if(result.actions.begin(), result.actions.end(), [warehouse](const AgesEntryAction &action) {
+	return Common::find_if(result.actions.begin(), result.actions.end(), [losAngeles](const AgesEntryAction &action) {
 		using Action = AgesEntryAction;
 		return action.kind != Action::kBlackPalette && action.kind != Action::kClearScreen &&
-		       !(warehouse && (action.kind == Action::kPlayMovie || action.kind == Action::kSetSubtitle ||
-		                        action.kind == Action::kSetToolbar || action.kind == Action::kSetCurrentActive));
+		       !(losAngeles && (action.kind == Action::kPlayMovie || action.kind == Action::kSetSubtitle ||
+		                        action.kind == Action::kSetToolbar || action.kind == Action::kSetCurrentActive ||
+		                        action.kind == Action::kRefreshView));
 	}) == result.actions.end();
 }
 
@@ -5130,6 +5254,8 @@ bool BlackDahliaEngine::supportsViewHotspot(const AgesScript &script, const Ages
 	if (actions.size() == 3 && actions[0].kind == Action::kOpenWorldMap &&
 	    actions[1].kind == Action::kRestorePalette && actions[2].kind == Action::kRefreshView)
 		return true;
+	if (actions.size() == 1 && actions.front().kind == Action::kPlaySpeech)
+		return isLocalName(actions.front().media, ".wav");
 	if ((actions.size() == 3 || actions.size() == 6) &&
 	    actions[actions.size() - 3].kind == Action::kLightTable &&
 	    actions[actions.size() - 2].kind == Action::kRestorePalette && actions.back().kind == Action::kRefreshView)
@@ -5336,6 +5462,7 @@ bool BlackDahliaEngine::enterOfficeView(Common::FSDirectory &data, const Common:
 			break;
 		case AgesEntryAction::kSetMapPause:
 		case AgesEntryAction::kSetMapUpdate:
+		case AgesEntryAction::kSetToolbar:
 			// INIT and ACTIVE finish before the panorama decoder starts.
 			break;
 		default:
@@ -5349,6 +5476,12 @@ bool BlackDahliaEngine::enterOfficeView(Common::FSDirectory &data, const Common:
 			continue;
 		if (view.media.equalsIgnoreCase("l02b.smk"))
 			continue; // The fixed-view host opens the service menu after presenting its first frame.
+		if (view.media.equalsIgnoreCase("l08s1.smk")) {
+			// Maxwell's ACTIVE menu opens over the first panorama frame.
+			state.pendingMenu = i;
+			state.enabled[i] = true;
+			continue;
+		}
 		AgesFlags pendingFlags = _flags;
 		AgesSceneFlags pendingScenes = _sceneFlags;
 		AgesEntryResult pending;
@@ -5818,6 +5951,13 @@ bool BlackDahliaEngine::showWorldMap(Common::FSDirectory &data, const Common::St
 	static const Location losAngelesPhotos[] = {
 		{"l03a", 258, 0, 62}, {"l04a", 418, 19, 63}, {"l05a", 383, 174, 64}, {"l07a", 209, 152, 66}
 	};
+	static const Location secondLosAngelesMap[] = {
+		{"l08", 189, 223, 67}, {"l09", 84, 55, 68}, {"l14", 419, 145, 72}, {"l15", 310, 199, 73},
+		{"l16", 264, 44, 74}, {"l17", 9, 235, 75}, {"l18", 414, 17, 76}
+	};
+	static const Location secondLosAngelesPhotos[] = {
+		{"l15a", 310, 199, 73}, {"l16a", 264, 44, 74}, {"l17a", 9, 235, 75}, {"l18a", 414, 17, 76}
+	};
 	struct MapLayout {
 		const char *image;
 		const char *animation;
@@ -5836,7 +5976,9 @@ bool BlackDahliaEngine::showWorldMap(Common::FSDirectory &data, const Common::St
 		{"WMAP3A.PCX", "WMAP3.SMK", nullptr, {460, 0}, fifthMap, ARRAYSIZE(fifthMap), fifthPhotos, ARRAYSIZE(fifthPhotos)},
 		{"WMAP3B.PCX", "WMAP3.SMK", nullptr, {460, 0}, sixthMap, ARRAYSIZE(sixthMap), nullptr, 0},
 		{"WMAP5A.PCX", nullptr, nullptr, {}, trainMap, ARRAYSIZE(trainMap), nullptr, 0},
-		{"WMAP5B.PCX", "WMAP5B.SMK", nullptr, {0, 235}, losAngelesMap, ARRAYSIZE(losAngelesMap), losAngelesPhotos, ARRAYSIZE(losAngelesPhotos)}
+		{"WMAP5B.PCX", "WMAP5B.SMK", nullptr, {0, 235}, losAngelesMap, ARRAYSIZE(losAngelesMap), losAngelesPhotos, ARRAYSIZE(losAngelesPhotos)},
+		{"WMAP6A.PCX", "WMAP6A.SMK", nullptr, {0, 152}, secondLosAngelesMap, ARRAYSIZE(secondLosAngelesMap),
+		 secondLosAngelesPhotos, ARRAYSIZE(secondLosAngelesPhotos)}
 	};
 	// DISKGEOG leaves the shared tower in the caller's chapter.
 	const int geography = current.equalsIgnoreCase("c40") ?
@@ -11945,6 +12087,248 @@ bool BlackDahliaEngine::verifyWinslowCrate(Common::FSDirectory &data) {
 	return true;
 }
 
+bool BlackDahliaEngine::verifyFreightOffice(Common::FSDirectory &data) {
+	const auto section = readDiscSection(data, 11);
+	_flags[62] = true; // Mode 89 obtains the address from the hotel telephone.
+	Common::String selected;
+	const Common::Point freight(282, 20);
+	if (!showWorldMap(data, "l01", selected, &freight) || !selected.equalsIgnoreCase("l03.aex"))
+		return false;
+	AgesPanorama current;
+	Common::Array<Audio::SoundHandle> samples;
+	AgesScript script;
+	if (!runScriptChain(data, selected, {}, "l01", section, _flags, _sceneFlags, current, samples) ||
+	    current.blockOffset != 0x10c0 || !loadAgesScript(data, current.script, script))
+		return false;
+	const auto *room = findView(script, &current, current.media);
+	Image::PCXDecoder backdrop;
+	if (!room || !loadSceneImage(data, current.media, backdrop, true))
+		return false;
+	ViewInteractionState state;
+	state.panorama.copyFrom(*backdrop.getSurface());
+	for (uint index : {0, 2, 1}) {
+		state.enabled[index] = true;
+		if (!supportsViewHotspot(script, *room, index) ||
+		    !runViewCalls(data, section, script, *room, index, state, {}, true, current.script))
+			return false;
+	}
+	if (!_flags.getValOrDefault(63) || !_sceneFlags.getValOrDefault("jp5l3a") ||
+	    !_sceneFlags.getValOrDefault("vo5l3c") || !_sceneFlags.getValOrDefault("vo5l3d"))
+		return false;
+	const Common::Point station(441, 39);
+	if (!previewScene(data, 19, &current) ||
+	    !showWorldMap(data, "l03", selected, &station) || !selected.equalsIgnoreCase("l04.aex"))
+		return false;
+	debug(1, "Black Dahlia: verified the freight desk, memo, cabinets, correct manifest and station unlock");
+	return true;
+}
+
+bool BlackDahliaEngine::verifyLosAngelesPolice(Common::FSDirectory &data) {
+	const auto section = readDiscSection(data, 11);
+	_flags[63] = true; // Mode 94 unlocks L04 after the freight manifest.
+	_flags[64] = true; // Mode 89 unlocks L05 after the call to the police.
+	_sceneFlags["cin5t1b2"] = true;
+	Common::String selected;
+	const Common::Point station(441, 39);
+	if (!showWorldMap(data, "l03", selected, &station) || !selected.equalsIgnoreCase("l04.aex"))
+		return false;
+	AgesPanorama hotel, diner, next;
+	Common::Array<Audio::SoundHandle> samples;
+	if (!runScriptChain(data, selected, {}, "l03", section, _flags, _sceneFlags, hotel, samples) ||
+	    !hotel.script.baseName().equalsIgnoreCase("l01.aex") || _flags.getValOrDefault(63) ||
+	    !_sceneFlags.getValOrDefault("sg5l4ia"))
+		return false;
+	const Common::Point restaurant(407, 195);
+	AgesScript script;
+	if (!showWorldMap(data, "l01", selected, &restaurant) || !selected.equalsIgnoreCase("l05.aex") ||
+	    !runScriptChain(data, selected, {}, "l01", section, _flags, _sceneFlags, diner, samples) ||
+	    diner.blockOffset != 0x0652 || !loadAgesScript(data, diner.script, script))
+		return false;
+	const auto *room = findView(script, &diner, diner.media);
+	ViewInteractionState state;
+	bool display = true;
+	if (!room || !enterOfficeView(data, section, script, *room, state, display))
+		return false;
+	const auto eventAt = [&](uint16 address) {
+		return Common::find_if(room->events.begin(), room->events.end(),
+		                       [address](const AgesEvent &event) { return event.offset == address; });
+	};
+	const auto maxwellEvent = eventAt(0x06b0);
+	const auto menu = eventAt(0x0736);
+	const auto voice = eventAt(0x0760);
+	if (maxwellEvent == room->events.end() || menu == room->events.end() || voice == room->events.end() ||
+	    !supportsViewHotspot(script, *room, maxwellEvent - room->events.begin()) ||
+	    !supportsViewHotspot(script, *room, menu - room->events.begin()) ||
+	    !supportsViewHotspot(script, *room, voice - room->events.begin()) ||
+	    !applyViewEvent(data, section, script, *room, voice - room->events.begin(), state) ||
+	    !_sceneFlags.getValOrDefault("vo5l5a"))
+		return false;
+	const uint maxwell = maxwellEvent - room->events.begin();
+	state.enabled[maxwell] = true;
+	for (const uint16 choice : {0x066d, 0x068b}) {
+		if (!runViewCalls(data, section, script, *room, maxwell, state, {choice}, false, diner.script, &next) || !next.script.empty())
+			return false;
+	}
+	if (!_sceneFlags.getValOrDefault("sm5l5ia") || !_sceneFlags.getValOrDefault("sm5l5ib") ||
+	    !runViewCalls(data, section, script, *room, maxwell, state, {}, true, diner.script, &next) ||
+	    !next.script.baseName().equalsIgnoreCase("l01.aex") || _flags.getValOrDefault(64) ||
+	    !_sceneFlags.getValOrDefault("cin5l5b"))
+		return false;
+	debug(1, "Black Dahlia: verified the L04 station, both Maxwell topics, the diner voice and the hotel return");
+	return true;
+}
+
+bool BlackDahliaEngine::verifyLosAngelesMuseum(Common::FSDirectory &data) {
+	const auto section = readDiscSection(data, 11);
+	_flags[65] = true; // CD5B unlocks the museum.
+	Common::String selected;
+	const Common::Point museum(57, 84);
+	if (!showWorldMap(data, "l01", selected, &museum) || !selected.equalsIgnoreCase("l06.aex"))
+		return false;
+	AgesPanorama current, next;
+	Common::Array<Audio::SoundHandle> samples;
+	AgesScript script;
+	if (!runScriptChain(data, selected, {}, "l01", section, _flags, _sceneFlags, current, samples) ||
+	    current.blockOffset != 0x0aa2 || !loadAgesScript(data, current.script, script))
+		return false;
+	const auto *room = findView(script, &current, current.media);
+	ViewInteractionState state;
+	bool display = true;
+	if (!room || !enterOfficeView(data, section, script, *room, state, display))
+		return false;
+	const auto click = [&](uint16 address, const Common::Array<uint16> &choices = {}) {
+		const auto event = Common::find_if(room->events.begin(), room->events.end(),
+		                                  [address](const AgesEvent &candidate) { return candidate.offset == address; });
+		if (event == room->events.end())
+			return false;
+		const uint index = event - room->events.begin();
+		if (!supportsViewHotspot(script, *room, index))
+			return false;
+		if (!state.enabled.contains(index))
+			state.enabled[index] = true;
+		if (choices.empty() && (address == 0x0b2b || address == 0x0b87))
+			return applyViewEvent(data, section, script, *room, index, state);
+		return runViewCalls(data, section, script, *room, index, state, choices, true, current.script, &next);
+	};
+	if (!click(0x0b2b, {0x0ae8}) || !click(0x0b2b, {0x0b06}) || !click(0x0b2b) ||
+	    !_sceneFlags.getValOrDefault("mu5l6ia") || !_sceneFlags.getValOrDefault("mu5l6ib") ||
+	    !_sceneFlags.getValOrDefault("mu5l6pc") ||
+	    !click(0x0b87) || !_sceneFlags.getValOrDefault("jp5l6a") ||
+	    !click(0x0c63) || !click(0x0be5) || !click(0x0c39) ||
+	    !_flags.getValOrDefault(143) || !_flags.getValOrDefault(66))
+		return false;
+	const Common::Point nextDestination(231, 173);
+	if (!previewScene(data, 19, &current) ||
+	    !showWorldMap(data, "l06", selected, &nextDestination) || !selected.equalsIgnoreCase("l07.aex"))
+		return false;
+	debug(1, "Black Dahlia: verified Underhill, the museum details, the letter and the L07 unlock");
+	return true;
+}
+
+bool BlackDahliaEngine::verifyLosAngelesDeparture(Common::FSDirectory &data) {
+	const auto section = readDiscSection(data, 11);
+	_flags[66] = true; // Mode 96 obtains the destination and the letter.
+	_flags[143] = true;
+	_flags[140] = true; // Mode 77 collects the air base letters.
+	Common::String selected;
+	const Common::Point lizzie(231, 173);
+	if (!showWorldMap(data, "l06", selected, &lizzie) || !selected.equalsIgnoreCase("l07.aex"))
+		return false;
+	AgesPanorama current, next;
+	Common::Array<Audio::SoundHandle> samples;
+	AgesScript script;
+	if (!runScriptChain(data, selected, {}, "l06", section, _flags, _sceneFlags, current, samples) ||
+	    current.blockOffset != 0x1b47 || !loadAgesScript(data, current.script, script))
+		return false;
+	const auto *outside = findView(script, &current, current.media);
+	ViewInteractionState exterior;
+	if (!outside || !runViewCalls(data, section, script, *outside, 0, exterior, {}, true, current.script, &next, 140) ||
+	    !_sceneFlags.getValOrDefault("ib5l7ia") || !next.script.empty())
+		return false;
+	_sceneFlags["sg5l4ia"] = true; // Mode 95 verifies both police encounters.
+	_sceneFlags["cin5l5b"] = true;
+	if (!runScriptChain(data, selected, {}, "l01", section, _flags, _sceneFlags, current, samples) ||
+	    current.blockOffset != 0x1bfe)
+		return false;
+	const auto *room = findView(script, &current, current.media);
+	if (!room)
+		return false;
+	const auto event = Common::find_if(room->events.begin(), room->events.end(),
+	                                  [](const AgesEvent &candidate) { return candidate.offset == 0x1cd4; });
+	if (event == room->events.end())
+		return false;
+	const uint index = event - room->events.begin();
+	ViewInteractionState state;
+	bool display = true;
+	if (!enterOfficeView(data, section, script, *room, state, display) || !supportsViewHotspot(script, *room, index))
+		return false;
+	state.enabled[index] = true;
+	if (!runViewCalls(data, section, script, *room, index, state, {0x1c42}, false, current.script, &next) ||
+	    !next.script.empty() || !_sceneFlags.getValOrDefault("es5l7ia") ||
+	    !runViewCalls(data, section, script, *room, index, state, {0x1c60}, false, current.script, &next) ||
+	    !next.script.baseName().equalsIgnoreCase("l08.aex") || next.blockOffset != 0x25fb ||
+	    !_sceneFlags.getValOrDefault("cin5l7b") || !_flags.getValOrDefault(10))
+		return false;
+	debug(1, "Black Dahlia: verified Ike, Lizzie, CD6A and the entrance to L08");
+	return true;
+}
+
+bool BlackDahliaEngine::verifySecondLosAngelesMap(Common::FSDirectory &data) {
+	Common::String selected;
+	const Common::Point first(213, 267), second(107, 89), third(444, 181);
+	_flags[67] = true; // CD6A enables the first three locations.
+	_flags[68] = true;
+	_flags[72] = true;
+	_sceneFlags["cin608b"] = true; // The hotel reception has already started the pass request.
+	if (!showWorldMap(data, "l08", selected, &first) || !selected.empty() || _flags.getValOrDefault(367) ||
+	    !showWorldMap(data, "l08", selected, &second) || !selected.equalsIgnoreCase("l09.aex") ||
+	    !_flags.getValOrDefault(367) || _flags.getValOrDefault(369) ||
+	    !showWorldMap(data, "l09", selected, &third) || !selected.equalsIgnoreCase("l14.aex") ||
+	    !_flags.getValOrDefault(369))
+		return false;
+	debug(1, "Black Dahlia: verified the CD6 map and both WMAP12 steps for the hotel pass");
+	return true;
+}
+
+bool BlackDahliaEngine::verifyLosAngelesPass(Common::FSDirectory &data) {
+	const auto section = readDiscSection(data, 12);
+	const Common::Path path("BDAHLIA/SCRIPT/L08.AEX");
+	AgesScript script;
+	if (!loadAgesScript(data, path, script))
+		return false;
+	const auto *room = Common::find_if(script.blocks.begin(), script.blocks.end(),
+	                                  [](const AgesBlock &block) { return block.offset == 0x25fb; });
+	const uint pass = 2;
+	Image::PCXDecoder backdrop;
+	if (room == script.blocks.end() || room->events.size() <= pass || room->events[pass].offset != 0x2692 ||
+	    !loadSceneImage(data, section.appendComponent(room->media), backdrop, true))
+		return false;
+	ViewInteractionState before, after;
+	before.panorama.copyFrom(*backdrop.getSurface());
+	after.panorama.copyFrom(before.panorama);
+	bool display = true;
+	if (!enterOfficeView(data, section, script, *room, before, display) ||
+	    before.enabled.getValOrDefault(pass, true) || display)
+		return false;
+	_sceneFlags["cin608b"] = true; // Mode 97 reaches the CD6 hotel.
+	_flags[68] = true;
+	_flags[72] = true;
+	Common::String selected;
+	const Common::Point station(107, 89), otherHotel(444, 181);
+	if (!showWorldMap(data, "l08", selected, &station) || !selected.equalsIgnoreCase("l09.aex") ||
+	    !showWorldMap(data, "l09", selected, &otherHotel) || !selected.equalsIgnoreCase("l14.aex") ||
+	    !_flags.getValOrDefault(369) ||
+	    !enterOfficeView(data, section, script, *room, after, display) ||
+	    !after.enabled.getValOrDefault(pass) || !supportsViewHotspot(script, *room, pass))
+		return false;
+	if (!runViewCalls(data, section, script, *room, pass, after, {}, true, path) ||
+	    after.enabled.getValOrDefault(pass, true) || !_flags.getValOrDefault(147) ||
+	    !_flags.getValOrDefault(74) || !_sceneFlags.getValOrDefault("vo608e"))
+		return false;
+	debug(1, "Black Dahlia: verified the hotel pass after two trips, item 147 and the L16 unlock");
+	return true;
+}
+
 bool BlackDahliaEngine::verifyC22C(Common::FSDirectory &data) {
 	const auto section = readDiscSection(data, 4);
 	const Common::Path scriptPath("BDAHLIA/SCRIPT/C22C.AEX");
@@ -13024,6 +13408,7 @@ void BlackDahliaEngine::resetStory() {
 	_runePositions.clear();
 	_suitcaseDelay = 0;
 	_suitcaseTiedPhase = false;
+	_freightFileSelections = 0;
 	_flags.clear();
 	_sceneFlags.clear();
 	_mixer->stopHandle(_sceneAmbient);
@@ -13189,7 +13574,10 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	const bool temple = scriptName.equalsIgnoreCase("E11.AEX");
 	const bool runeChamber = scriptName.equalsIgnoreCase("E13.AEX");
 	const bool airBase = scriptName.equalsIgnoreCase("E16.AEX");
-	const bool losAngeles = scriptName.equalsIgnoreCase("L01.AEX") || warehouse;
+	const bool losAngeles = scriptName.equalsIgnoreCase("L01.AEX") || warehouse ||
+	                        scriptName.equalsIgnoreCase("L03.AEX") || scriptName.equalsIgnoreCase("L05.AEX") ||
+	                        scriptName.equalsIgnoreCase("L06.AEX") || scriptName.equalsIgnoreCase("L07.AEX") ||
+	                        scriptName.equalsIgnoreCase("L08.AEX");
 	const bool baggage = scriptName.equalsIgnoreCase("T03.AEX");
 	const bool train = scriptName.equalsIgnoreCase("T01.AEX") || scriptName.equalsIgnoreCase("T02.AEX") || scriptName.equalsIgnoreCase("T05.AEX") ||
 	                   baggage || scriptName.hasPrefixIgnoreCase("T04");
@@ -13285,6 +13673,20 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 		}
 		if ((bootMode == 9 || bootMode == 19) && frameCount)
 			break;
+		if (frameCount && interactiveView && interaction.pendingMenu >= 0) {
+			const uint menu = interaction.pendingMenu;
+			interaction.pendingMenu = -1;
+			decoder.pauseVideo(true);
+			if (!runViewCalls(data, section, sceneScript, *interactiveView, menu, interaction, {}, false, scriptPath, &next))
+				return false;
+			if (!next.script.empty())
+				return true;
+			decoder.pauseVideo(false);
+			restorePalette();
+			presentPanorama(*frame, offset, nullptr, verticalOffset);
+			mouse.resetPress(_eventMan->getMousePos());
+			priorTick = _system->getMillis();
+		}
 		Common::Event event;
 		const uint32 now = _system->getMillis();
 		int pan = mouse.advance(now - priorTick);
@@ -13982,6 +14384,24 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 92) {
 		if (!verifyWinslowCrate(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare la cassa di Winslow.");
+	} else if (bootMode == 94) {
+		if (!verifyFreightOffice(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare l'ufficio di ABC Trasporti.");
+	} else if (bootMode == 95) {
+		if (!verifyLosAngelesPolice(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare gli incontri con la polizia a Los Angeles.");
+	} else if (bootMode == 96) {
+		if (!verifyLosAngelesMuseum(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare il museo di Los Angeles.");
+	} else if (bootMode == 97) {
+		if (!verifyLosAngelesDeparture(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare l'incontro con Lizzie e il cambio del disco.");
+	} else if (bootMode == 98) {
+		if (!verifySecondLosAngelesMap(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare la seconda mappa di Los Angeles.");
+	} else if (bootMode == 99) {
+		if (!verifyLosAngelesPass(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare il lasciapassare di Los Angeles.");
 	} else if (bootMode == 78 || bootMode == 80) {
 		if (!verifyFirstTrain(data, bootMode == 80))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il vagone ristorante.");
