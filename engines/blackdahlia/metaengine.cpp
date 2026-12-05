@@ -308,6 +308,11 @@ private:
 	bool verifySecondLosAngelesMap(Common::FSDirectory &data);
 	bool verifyLosAngelesPass(Common::FSDirectory &data);
 	bool verifyLosAngelesHotelDialogue(Common::FSDirectory &data);
+	bool verifyLosAngelesAlley(Common::FSDirectory &data);
+	bool verifyLosAngelesRoom(Common::FSDirectory &data);
+	bool verifyLosAngelesLockers(Common::FSDirectory &data);
+	bool visitLosAngelesWindow(Common::FSDirectory &data, const AgesPanorama &current, const AgesScript &script,
+	                           const AgesBlock &view, AgesPanorama &next, uint16 testEvent = 0);
 	bool verifyWinslowCrate(Common::FSDirectory &data);
 	bool showWinslowCrate(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
 	                      uint16 resultFlag, bool verifyOnly);
@@ -2933,6 +2938,19 @@ static bool isLosAngelesPassDetail(const AgesBlock &detail) {
 	return detail.media.equalsIgnoreCase("l08z1.pcx") || detail.media.equalsIgnoreCase("l08z1b.pcx");
 }
 
+static bool isLosAngelesHallDoor(const AgesBlock &detail) {
+	return detail.kind == 2 && detail.name.equalsIgnoreCase("do_door") && detail.offset == 0x0825;
+}
+
+static bool isLosAngelesRoomDetail(const AgesBlock &detail) {
+	return detail.media.hasPrefixIgnoreCase("l12z");
+}
+
+static bool isLosAngelesLockerDetail(const AgesBlock &detail) {
+	return detail.media.hasPrefixIgnoreCase("l14z") ||
+	       (detail.kind == 2 && detail.name.equalsIgnoreCase("es_locker"));
+}
+
 bool BlackDahliaEngine::showScriptDetail(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
                                         const AgesBlock &detail, const Common::Point *testClick, uint depth, int testEvent) {
 	if (depth >= 16)
@@ -2961,6 +2979,7 @@ bool BlackDahliaEngine::showScriptDetail(Common::FSDirectory &data, const Common
 	}
 	if (isConductorDeskDetail(detail) || isWinslowCabinDetail(detail) || isLosAngelesPhone(detail) ||
 	    isFreightOfficeDetail(detail) || isLosAngelesMuseumDetail(detail) || isLosAngelesPassDetail(detail) ||
+	    isLosAngelesRoomDetail(detail) || isLosAngelesLockerDetail(detail) ||
 	    detail.media.equalsIgnoreCase("l02z1.pcx") ||
 	    detail.kind == 2 || (detail.kind == 0 && (detail.name.equalsIgnoreCase("police_report") ||
 	                                          detail.name.equalsIgnoreCase("holy_card") ||
@@ -3664,7 +3683,7 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 		AgesEntryResult background;
 		if (document.name.equalsIgnoreCase("wolf_tooth") || document.name.equalsIgnoreCase("armoir_inside") ||
 		    document.name.equalsIgnoreCase("t02z1a") || isWinslowCabinDetail(document) || phoneCode || airBaseTrunk ||
-		    ((isFreightOfficeDetail(document) || isLosAngelesMuseumDetail(document)) &&
+		    ((isFreightOfficeDetail(document) || isLosAngelesMuseumDetail(document) || isLosAngelesRoomDetail(document)) &&
 		     document.media.hasSuffixIgnoreCase(".tsh"))) {
 			const auto opening = resolveDiscFile(data, section, listDiscSections(data), document.media, true);
 			Common::Point topLeft(-1, -1);
@@ -4084,6 +4103,21 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 	} else if (verifyOnly && document.media.equalsIgnoreCase("l08z1.pcx")) {
 		if (!execute(right) || !closed || !flags.getValOrDefault(147) || !flags.getValOrDefault(74))
 			return false;
+	} else if (verifyOnly && (document.media.equalsIgnoreCase("l12z6.pcx") || document.media.equalsIgnoreCase("l12z6a.pcx"))) {
+		if (!execute(right) || !closed || !flags.getValOrDefault(145) || !scenes.getValOrDefault("jp612b"))
+			return false;
+	} else if (verifyOnly && document.media.equalsIgnoreCase("l14z3338.pcx")) {
+		if (!execute(1) || closed || !scenes.getValOrDefault("jp614b") || flags.getValOrDefault(144) ||
+		    !execute(5) || closed || !flags.getValOrDefault(144) || !flags.getValOrDefault(73) ||
+		    !execute(0) || !closed)
+			return false;
+	} else if (verifyOnly && document.name.equalsIgnoreCase("es_locker")) {
+		if (!execute(right) || closed || !execute(left) || closed || !flags.getValOrDefault(144) ||
+		    execute(left) || !execute(1) || !closed)
+			return false;
+	} else if (verifyOnly && document.media.equalsIgnoreCase("l14z2a1.pcx")) {
+		if (!execute(right) || !closed || !flags.getValOrDefault(144))
+			return false;
 	} else if (verifyOnly && isLosAngelesMuseumDetail(document)) {
 		const auto eventAt = [&](uint16 address) {
 			const auto event = Common::find_if(document.events.begin(), document.events.end(),
@@ -4239,7 +4273,9 @@ static bool isPanoramaDocumentCall(const AgesScript &script, const AgesCall &cal
 	                  detail->name.equalsIgnoreCase("train_map") || detail->name.equalsIgnoreCase("baggage_chart") ||
 	                  detail->name.equalsIgnoreCase("get_string") || isConductorDeskDetail(*detail) || isWinslowCabinDetail(*detail) ||
 	                  isLosAngelesPhone(*detail) || isFreightOfficeDetail(*detail) || isLosAngelesMuseumDetail(*detail) ||
-	                  isLosAngelesPassDetail(*detail) || detail->media.equalsIgnoreCase("l02z1.pcx") ||
+	                  isLosAngelesPassDetail(*detail) || isLosAngelesHallDoor(*detail) || isLosAngelesRoomDetail(*detail) ||
+	                  isLosAngelesLockerDetail(*detail) ||
+	                  detail->media.equalsIgnoreCase("l02z1.pcx") ||
 	                  isSinglePageDocument(*detail));
 }
 
@@ -4279,7 +4315,9 @@ static bool supportsMovieTransfer(const AgesEntryResult &result) {
 	if (!result.view || !result.script.empty())
 		return false;
 	const bool losAngeles = isWarehouseMovie(*result.view) || result.view->media.equalsIgnoreCase("l02s1.smk") ||
-	                       result.view->media.hasPrefixIgnoreCase("l08s");
+	                       result.view->media.hasPrefixIgnoreCase("l08s") ||
+	                       (result.view->kind == 2 && result.view->offset == 0x08c3 &&
+	                        result.view->name.equalsIgnoreCase("window"));
 	if (!losAngeles && result.view->kind != 1 && result.view->kind != 2)
 		return false;
 	return Common::find_if(result.actions.begin(), result.actions.end(), [losAngeles](const AgesEntryAction &action) {
@@ -4737,6 +4775,7 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 	}
 
 	auto enabled = state.enabled;
+	auto delayedEvents = state.delayedEvents;
 	Graphics::ManagedSurface updated;
 	AgesPanorama destination;
 	int horizontalOffset = 0;
@@ -4765,11 +4804,15 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 			case AgesEntryAction::kEndGame:
 				state.storyEnded = true;
 				break;
-			case AgesEntryAction::kCancelEvent:
-				// This view hosts dialogue and inventory use synchronously.
-				if (!itemFlag)
-					return false;
+			case AgesEntryAction::kCancelEvent: {
+				const auto event = Common::find_if(delayedEvents.begin(), delayedEvents.end(),
+				                                  [&](const ViewInteractionState::DelayedEvent &pending) {
+					                                  return pending.index == action.first;
+				                                  });
+				if (event != delayedEvents.end())
+					delayedEvents.remove_at(event - delayedEvents.begin());
 				break;
+			}
 			case AgesEntryAction::kSetCurrentActive:
 				if (itemFlag)
 					return false;
@@ -4988,6 +5031,18 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 				return false;
 			destination = {scriptPath, media, step.view->offset, horizontalOffset, state.brightness};
 			destination.verticalOffset = verticalOffset;
+			if (step.view->media.equalsIgnoreCase("l08s2.smk")) {
+				// Alice's panorama supplies its entrance camera in the target INIT.
+				AgesEntryResult init;
+				if (!script.executeViewInit(*step.view, {}, flags, scenes, init))
+					return false;
+				for (const auto &action : init.actions) {
+					if (action.kind == AgesEntryAction::kSetNextNode) {
+						destination.horizontalOffset = int(action.second) - kWidth / 2;
+						destination.verticalOffset = action.first;
+					}
+				}
+			}
 		}
 		nextScript = step.script;
 		nextEntry = step.entry;
@@ -4997,6 +5052,10 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 		const auto *child = script.findDetail(call.target);
 		if (!child)
 			return false;
+		if (isLosAngelesHallDoor(*child)) {
+			AgesEntryResult door;
+			return script.executeViewInit(*child, {}, flags, scenes, door) && apply(door);
+		}
 		if (child->kind == 2 && child->name.equalsIgnoreCase("solve_p44")) {
 			AgesEntryResult solution;
 			return script.executeViewInit(*child, {}, flags, scenes, solution) && apply(solution);
@@ -5128,6 +5187,7 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 	_flags = Common::move(flags);
 	_sceneFlags = Common::move(scenes);
 	state.enabled = Common::move(enabled);
+	state.delayedEvents = Common::move(delayedEvents);
 	if (!updated.empty())
 		state.panorama = Common::move(updated);
 	if (!destination.script.empty())
@@ -5458,6 +5518,9 @@ bool BlackDahliaEngine::enterOfficeView(Common::FSDirectory &data, const Common:
 		case AgesEntryAction::kLoadCursor:
 			// A movie encounter installs its own cursor when it opens.
 			break;
+		case AgesEntryAction::kSetNextNode:
+			// The transition has already set the camera. Keep saved camera offsets here.
+			break;
 		case AgesEntryAction::kEmergencySave:
 			// The interactive host makes the view saveable when its first frame is shown.
 			break;
@@ -5472,6 +5535,12 @@ bool BlackDahliaEngine::enterOfficeView(Common::FSDirectory &data, const Common:
 	}
 	_flags = Common::move(flags);
 	_sceneFlags = Common::move(sceneFlags);
+	if (view.media.equalsIgnoreCase("l10s3.pcx") && _sceneFlags.getValOrDefault("l10z1")) {
+		using Action = AgesEntryAction;
+		if (!drawPanoramaOverlay(data, section, {Action::kDrawOverlay, "l10winl.bbm", 0, 274}, state.panorama) ||
+		    !drawPanoramaOverlay(data, section, {Action::kDrawOverlay, "l10winr.bbm", 2493, 274}, state.panorama))
+			return false;
+	}
 	for (uint i = 0; i < view.events.size(); ++i) {
 		if (view.events[i].kind != 8)
 			continue;
@@ -12347,9 +12416,11 @@ bool BlackDahliaEngine::verifyLosAngelesHotelDialogue(Common::FSDirectory &data)
 	    !runViewCalls(data, section, script, *room, maxwell.pendingMenu, maxwell, {0x2778}, false, current.script, &next) ||
 	    !next.script.empty() || !maxwell.enabled.getValOrDefault(2) ||
 	    !runViewCalls(data, section, script, *room, 2, maxwell, {0x27d4}, false, current.script, &next) ||
-	    next.blockOffset != 0x28a2 || !_sceneFlags.getValOrDefault("cin608c"))
+	    next.blockOffset != 0x28a2 || next.horizontalOffset != 715 - kWidth / 2 ||
+	    next.verticalOffset != 106 || !_sceneFlags.getValOrDefault("cin608c"))
 		return false;
 	current = Common::move(next);
+	next = {};
 	const auto *alice = findView(script, &current, current.media);
 	ViewInteractionState conversation;
 	conversation.enabled[2] = true;
@@ -12360,6 +12431,362 @@ bool BlackDahliaEngine::verifyLosAngelesHotelDialogue(Common::FSDirectory &data)
 	    next.blockOffset != 0x25fb || !_sceneFlags.getValOrDefault("ac608pa"))
 		return false;
 	debug(1, "Black Dahlia: verified Maxwell's active menu, both hotel dialogues and the return to reception");
+	return true;
+}
+
+bool BlackDahliaEngine::verifyLosAngelesAlley(Common::FSDirectory &data) {
+	const auto section = readDiscSection(data, 12);
+	_flags[68] = true; // CD6A opens the alley on the map.
+	Common::String selected;
+	const Common::Point alley(107, 89);
+	if (!showWorldMap(data, "l08", selected, &alley) || !selected.equalsIgnoreCase("l09.aex"))
+		return false;
+	AgesPanorama current, next;
+	Common::Array<Audio::SoundHandle> samples;
+	AgesScript script;
+	if (!runScriptChain(data, selected, {}, "l08", section, _flags, _sceneFlags, current, samples) ||
+	    current.blockOffset != 0x1c59 || !loadAgesScript(data, current.script, script))
+		return false;
+	const auto *room = findView(script, &current, current.media);
+	const auto eventAt = [](const AgesBlock &view, uint16 address) {
+		return Common::find_if(view.events.begin(), view.events.end(),
+		                       [address](const AgesEvent &event) { return event.offset == address; });
+	};
+	if (!room)
+		return false;
+	const auto ike = eventAt(*room, 0x21fb);
+	ViewInteractionState exterior;
+	bool display = true;
+	if (ike == room->events.end() || !enterOfficeView(data, section, script, *room, exterior, display))
+		return false;
+	const uint ikeIndex = ike - room->events.begin();
+	exterior.enabled[ikeIndex] = true;
+	const Common::Array<Common::Array<uint16>> topics{{0x1ca4}, {0x1cc2, 0x1e7a}, {0x1cef, 0x1ef7}, {0x1d1c, 0x1f74}};
+	for (const auto &choices : topics) {
+		if (!supportsViewHotspot(script, *room, ikeIndex) ||
+		    !runViewCalls(data, section, script, *room, ikeIndex, exterior, choices, false, current.script, &next) ||
+		    !next.script.empty())
+			return false;
+	}
+	if (!_sceneFlags.getValOrDefault("ib6a1a") || !_sceneFlags.getValOrDefault("ib6a1b1") ||
+	    !_sceneFlags.getValOrDefault("ib6a1b2b"))
+		return false;
+	Common::Array<Common::String> labels;
+	Common::Array<PanoramaHotspot> regions;
+	const auto route = linkedPanoramas(data, script, &current, current.script, current.media, labels, regions, &_flags, &_sceneFlags);
+	const auto walk = Common::find_if(route.begin(), route.end(), [](const PanoramaLink &link) {
+		return link.view.blockOffset == 0x22a4;
+	});
+	Video::SmackerDecoder movie;
+	const auto *frame = openSmacker(data, current.media, movie) ? movie.decodeNextFrame() : nullptr;
+	if (walk == route.end() || !frame || !walkScriptView(data, section, script, *room, *walk, exterior, next, frame))
+		return false;
+	current = Common::move(next);
+	room = findView(script, &current, current.media);
+	ViewInteractionState steps;
+	if (!room || !enterOfficeView(data, section, script, *room, steps, display))
+		return false;
+	const auto stairs = eventAt(*room, 0x2352);
+	if (stairs == room->events.end())
+		return false;
+	const uint index = stairs - room->events.begin();
+	steps.enabled[index] = true;
+	next = {};
+	if (!supportsViewHotspot(script, *room, index) ||
+	    !runViewCalls(data, section, script, *room, index, steps, {}, true, current.script, &next) ||
+	    !next.script.baseName().equalsIgnoreCase("l10.aex") || next.blockOffset != 0x0883)
+		return false;
+	debug(1, "Black Dahlia: verified Ike's nested dialogue, alley walk and stairs to L10");
+	return true;
+}
+
+bool BlackDahliaEngine::visitLosAngelesWindow(Common::FSDirectory &data, const AgesPanorama &current, const AgesScript &script,
+                                            const AgesBlock &view, AgesPanorama &next, uint16 testEvent) {
+	const auto section = current.media.getParent();
+	Image::PCXDecoder image;
+	ScriptMouse mouse(data);
+	if (!loadSceneImage(data, current.media, image, true, 600) ||
+	    image.getSurface()->w != 600 || image.getSurface()->h != 600 || !mouse.showDefault())
+		return false;
+	const int origin = (kWidth - image.getSurface()->w) / 2;
+	const int maxCrop = image.getSurface()->h - kHeight;
+	int crop = CLIP(current.verticalOffset, 0, maxCrop);
+	const auto draw = [&](const Graphics::Surface &surface) {
+		_system->copyRectToScreen(surface.getBasePtr(0, crop), surface.pitch, origin, 0, surface.w, kHeight);
+		_system->updateScreen();
+	};
+	_system->fillScreen(0);
+	_system->getPaletteManager()->setPalette(image.getPalette());
+	draw(*image.getSurface());
+	const auto scroll = [&](int row) {
+		const int target = CLIP(row, 0, maxCrop);
+		if (target != crop) {
+			crop = target;
+			draw(*image.getSurface());
+		}
+	};
+	const auto select = [&](const Common::Point &pos) -> int {
+		for (uint i = 0; i < view.events.size(); ++i) {
+			if (script.getHotspotBounds(view.events[i], true).contains(pos.x - origin, pos.y + crop))
+				return i;
+		}
+		return -1;
+	};
+	const auto interact = [&](uint index) {
+		AgesFlags flags = _flags;
+		AgesSceneFlags scenes = _sceneFlags;
+		AgesEntryResult result;
+		if (!script.executeViewEvent(view, index, flags, scenes, result))
+			return false;
+		int column = current.horizontalOffset;
+		int row = crop;
+		for (const auto &action : result.actions) {
+			switch (action.kind) {
+			case AgesEntryAction::kPlaySample: {
+				auto *file = data.createReadStreamForMember(section.appendComponent(action.media));
+				auto *wave = file ? Audio::makeWAVStream(file, DisposeAfterUse::YES) : nullptr;
+				if (!wave)
+					return false;
+				_mixer->playStream(Audio::Mixer::kSFXSoundType, nullptr, wave);
+				break;
+			}
+			case AgesEntryAction::kPlayMovie: {
+				Video::SmackerDecoder clip;
+				if (!openSmacker(data, section.appendComponent(action.media), clip) ||
+				    clip.getWidth() != image.getSurface()->w || clip.getHeight() != image.getSurface()->h)
+					return false;
+				clip.start();
+				while (!clip.endOfVideo() && !interrupted()) {
+					updateSceneMusic();
+					if (clip.needsUpdate()) {
+						const auto *frame = clip.decodeNextFrame();
+						if (!frame)
+							return false;
+						if (clip.hasDirtyPalette())
+							_system->getPaletteManager()->setPalette(clip.getPalette(), 0, 256);
+						draw(*frame);
+					}
+					_system->delayMillis(5);
+				}
+				break;
+			}
+			case AgesEntryAction::kSetNextNode:
+				column = int(action.second) - kWidth / 2;
+				row = action.first;
+				break;
+			case AgesEntryAction::kSetPage:
+			case AgesEntryAction::kSetActivePlay:
+				break;
+			default:
+				return false;
+			}
+		}
+		if (result.view) {
+			if (result.view->kind != 3 && result.view->kind != 4)
+				return false;
+			next = {current.script, section.appendComponent(result.view->media), result.view->offset, column, current.brightness};
+			next.verticalOffset = row;
+			_flags = Common::move(flags);
+			_sceneFlags = Common::move(scenes);
+			return !shouldQuit();
+		}
+		Common::Array<Audio::SoundHandle> samples;
+		return !result.script.empty() && runScriptChain(data, result.script, result.entry, "l11", section, flags, scenes, next, samples);
+	};
+	if (testEvent) {
+		for (uint i = 0; i < view.events.size(); ++i) {
+			if (view.events[i].offset != testEvent)
+				continue;
+			auto bounds = script.getHotspotBounds(view.events[i], true);
+			scroll(bounds.top + bounds.height() / 2 - kHeight / 2);
+			bounds.clip(Common::Rect(0, crop, image.getSurface()->w, crop + kHeight));
+			if (bounds.isEmpty())
+				return false;
+			const Common::Point point(origin + bounds.left + bounds.width() / 2, bounds.top - crop + bounds.height() / 2);
+			return select(point) == int(i) && mouse.select(script.getHotspotCursor(view.events[i])) && interact(i);
+		}
+		return false;
+	}
+	int dragY = -1;
+	int dragTop = crop;
+	bool dragged = false;
+	while (!shouldQuit()) {
+		updateSceneMusic();
+		Common::Event event;
+		while (_eventMan->pollEvent(event)) {
+			if (event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE)
+				return interact(0);
+			if (event.type == Common::EVENT_WHEELUP || event.type == Common::EVENT_WHEELDOWN)
+				scroll(crop + (event.type == Common::EVENT_WHEELUP ? -24 : 24));
+			if (event.type == Common::EVENT_LBUTTONDOWN) {
+				dragY = event.mouse.y;
+				dragTop = crop;
+				dragged = false;
+			} else if (dragY >= 0 && event.type == Common::EVENT_MOUSEMOVE && (dragged || ABS(event.mouse.y - dragY) > 4)) {
+				dragged = true;
+				scroll(dragTop + dragY - event.mouse.y);
+			} else if (event.type == Common::EVENT_LBUTTONUP) {
+				dragY = -1;
+				if (dragged)
+					continue;
+				const int target = select(event.mouse);
+				if (target >= 0)
+					return interact(target);
+			}
+		}
+		const int target = select(_eventMan->getMousePos());
+		if (target >= 0)
+			mouse.select(script.getHotspotCursor(view.events[target]));
+		else
+			mouse.showDefault();
+		mouse.advance(_system->getMillis());
+		_system->updateScreen();
+		_system->delayMillis(10);
+	}
+	return false;
+}
+
+bool BlackDahliaEngine::verifyLosAngelesRoom(Common::FSDirectory &data) {
+	const auto section = readDiscSection(data, 12);
+	_sceneFlags["ib6a1b1"] = true; // Mode 101 obtains Ike's clue about the window.
+	AgesPanorama current, next;
+	Common::Array<Audio::SoundHandle> samples;
+	AgesScript script;
+	if (!runScriptChain(data, "l10", {}, "l09", section, _flags, _sceneFlags, current, samples) ||
+	    current.blockOffset != 0x0883 || !loadAgesScript(data, current.script, script))
+		return false;
+	const auto resolveEvent = [](const AgesBlock &view, uint16 address) {
+		return Common::find_if(view.events.begin(), view.events.end(),
+		                       [address](const AgesEvent &event) { return event.offset == address; });
+	};
+	const auto click = [&](const AgesBlock &view, ViewInteractionState &state, uint16 address, bool document = false) {
+		const auto event = resolveEvent(view, address);
+		if (event == view.events.end())
+			return false;
+		const uint index = event - view.events.begin();
+		if (!state.enabled.contains(index))
+			state.enabled[index] = true;
+		next = {};
+		return supportsViewHotspot(script, view, index) &&
+		       runViewCalls(data, section, script, view, index, state, {}, document, current.script, &next);
+	};
+	bool display = true;
+	for (const uint16 target : {0x098b, 0x0aba}) {
+		const auto *room = findView(script, &current, current.media);
+		Image::PCXDecoder backdrop;
+		ViewInteractionState state;
+		if (!room || !loadSceneImage(data, current.media, backdrop, true) ||
+		    !enterOfficeView(data, section, script, *room, state, display))
+			return false;
+		Common::Array<Common::String> labels;
+		Common::Array<PanoramaHotspot> regions;
+		const auto links = linkedPanoramas(data, script, &current, current.script, current.media, labels, regions, &_flags, &_sceneFlags);
+		const auto link = Common::find_if(links.begin(), links.end(), [target](const PanoramaLink &candidate) {
+			return candidate.view.blockOffset == target;
+		});
+		if (link == links.end() || !walkScriptView(data, section, script, *room, *link, state, next, backdrop.getSurface()))
+			return false;
+		current = Common::move(next);
+	}
+	const auto *hallway = findView(script, &current, current.media);
+	ViewInteractionState hall;
+	Image::PCXDecoder backdrop;
+	if (!hallway || !loadSceneImage(data, current.media, backdrop, true))
+		return false;
+	hall.panorama.copyFrom(*backdrop.getSurface());
+	if (!enterOfficeView(data, section, script, *hallway, hall, display))
+		return false;
+	const auto openWindow = resolveEvent(*hallway, 0x0bcb);
+	const auto door = resolveEvent(*hallway, 0x0c75);
+	if (door == hallway->events.end() || openWindow == hallway->events.end() ||
+	    !applyViewEvent(data, section, script, *hallway, door - hallway->events.begin(), hall) ||
+	    !_sceneFlags.getValOrDefault("jp610a") ||
+	    !applyViewEvent(data, section, script, *hallway, openWindow - hallway->events.begin(), hall) ||
+	    !_sceneFlags.getValOrDefault("l10z1") ||
+	    !click(*hallway, hall, 0x0b78) || !next.script.baseName().equalsIgnoreCase("l11.aex") ||
+	    next.blockOffset != 0x07fa || !loadAgesScript(data, next.script, script))
+		return false;
+	current = Common::move(next);
+	const auto *escape = findView(script, &current, current.media);
+	ViewInteractionState outside;
+	if (!escape || !enterOfficeView(data, section, script, *escape, outside, display) ||
+	    !click(*escape, outside, 0x0855) || next.blockOffset != 0x0954)
+		return false;
+	current = Common::move(next);
+	const uint16 events[] = {0x09bc, 0x0ab7, 0x0ba4, 0x0c91};
+	const uint16 targets[] = {0x0a4f, 0x0b3c, 0x0c29, 0x0840};
+	for (uint i = 0; i < ARRAYSIZE(events); ++i) {
+		const auto *window = findView(script, &current, current.media);
+		if (!window || !visitLosAngelesWindow(data, current, script, *window, next, events[i]) ||
+		    next.blockOffset != targets[i])
+			return false;
+		current = Common::move(next);
+	}
+	if (!current.script.baseName().equalsIgnoreCase("l12.aex") || !loadAgesScript(data, current.script, script))
+		return false;
+	const auto *room = findView(script, &current, current.media);
+	ViewInteractionState bedroom;
+	if (!room || !enterOfficeView(data, section, script, *room, bedroom, display) ||
+	    !click(*room, bedroom, 0x0874, true) || !_flags.getValOrDefault(145) ||
+	    !_sceneFlags.getValOrDefault("jp612b") || !click(*room, bedroom, 0x09b0) ||
+	    !next.script.baseName().equalsIgnoreCase("l11.aex") || next.blockOffset != 0x07fa)
+		return false;
+	debug(1, "Black Dahlia: verified the hallway, fire escape, four window views and L12 key");
+	return true;
+}
+
+bool BlackDahliaEngine::verifyLosAngelesLockers(Common::FSDirectory &data) {
+	const auto section = readDiscSection(data, 12);
+	_flags[72] = true; // CD6A opens the station on the map.
+	Common::String selected;
+	const Common::Point station(444, 181);
+	if (!showWorldMap(data, "l08", selected, &station) || !selected.equalsIgnoreCase("l14.aex"))
+		return false;
+	AgesPanorama current, next;
+	Common::Array<Audio::SoundHandle> samples;
+	AgesScript script;
+	if (!runScriptChain(data, selected, {}, "l08", section, _flags, _sceneFlags, current, samples) ||
+	    current.blockOffset != 0x10ce || !loadAgesScript(data, current.script, script))
+		return false;
+	const auto *room = findView(script, &current, current.media);
+	Image::PCXDecoder backdrop;
+	if (!room || !loadSceneImage(data, current.media, backdrop, true))
+		return false;
+	Common::Array<Common::String> labels;
+	Common::Array<PanoramaHotspot> regions;
+	const auto links = linkedPanoramas(data, script, &current, current.script, current.media, labels, regions, &_flags, &_sceneFlags);
+	const auto aisle = Common::find_if(links.begin(), links.end(), [](const PanoramaLink &link) {
+		return link.view.blockOffset == 0x126d;
+	});
+	ViewInteractionState foyer;
+	if (aisle == links.end() || !walkScriptView(data, section, script, *room, *aisle, foyer, next, backdrop.getSurface()))
+		return false;
+	current = Common::move(next);
+	room = findView(script, &current, current.media);
+	ViewInteractionState locked, unlocked;
+	bool display = true;
+	if (!room)
+		return false;
+	const auto event = Common::find_if(room->events.begin(), room->events.end(),
+	                                  [](const AgesEvent &candidate) { return candidate.offset == 0x143b; });
+	if (event == room->events.end())
+		return false;
+	const uint index = event - room->events.begin();
+	if (!enterOfficeView(data, section, script, *room, locked, display) ||
+	    locked.enabled.getValOrDefault(index, true))
+		return false;
+	_flags[145] = true; // Mode 102 retrieves the key inside L12.
+	if (!enterOfficeView(data, section, script, *room, unlocked, display) ||
+	    !unlocked.enabled.getValOrDefault(index, true) || !supportsViewHotspot(script, *room, index))
+		return false;
+	unlocked.enabled[index] = true;
+	if (!runViewCalls(data, section, script, *room, index, unlocked, {}, true, current.script) ||
+	    !_flags.getValOrDefault(144) || !_flags.getValOrDefault(73))
+		return false;
+	const Common::Point market(334, 231);
+	if (!showWorldMap(data, "l14", selected, &market) || !selected.equalsIgnoreCase("l15.aex"))
+		return false;
+	debug(1, "Black Dahlia: verified locked access, both locker outcomes and the receipt unlocking L15");
 	return true;
 }
 
@@ -13498,6 +13925,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	const bool school = scriptPath.baseName().equalsIgnoreCase("C12A.AEX") ||
 	                    scriptPath.baseName().equalsIgnoreCase("C12B.AEX");
 	const bool warehouse = scriptPath.baseName().equalsIgnoreCase("L02.AEX");
+	const bool hotelWindow = scriptPath.baseName().equalsIgnoreCase("L11.AEX");
 	if (panorama && !singlePass && (school || warehouse || scriptPath.baseName().equalsIgnoreCase("E14.AEX"))) {
 		const auto *view = findView(sceneScript, panorama, media);
 		if (view && view->kind == 1)
@@ -13519,7 +13947,8 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	if (panorama && !singlePass && scriptPath.baseName().equalsIgnoreCase("C06B.AEX")) {
 		const auto *view = findView(sceneScript, panorama, media);
 		if (view && view->kind == 4)
-			return visitDepotPhone(data, section, sceneScript, *view, *panorama, next);
+			return hotelWindow ? visitLosAngelesWindow(data, *panorama, sceneScript, *view, next) :
+			       visitDepotPhone(data, section, sceneScript, *view, *panorama, next);
 	}
 	const bool stillImage = media.baseName().hasSuffixIgnoreCase(".pcx");
 	Common::Array<Common::String> linkLabels;
@@ -13611,7 +14040,9 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	const bool losAngeles = scriptName.equalsIgnoreCase("L01.AEX") || warehouse ||
 	                        scriptName.equalsIgnoreCase("L03.AEX") || scriptName.equalsIgnoreCase("L05.AEX") ||
 	                        scriptName.equalsIgnoreCase("L06.AEX") || scriptName.equalsIgnoreCase("L07.AEX") ||
-	                        scriptName.equalsIgnoreCase("L08.AEX");
+	                        scriptName.equalsIgnoreCase("L08.AEX") || scriptName.equalsIgnoreCase("L09.AEX") ||
+	                        scriptName.equalsIgnoreCase("L10.AEX") || hotelWindow || scriptName.equalsIgnoreCase("L12.AEX") ||
+	                        scriptName.equalsIgnoreCase("L14.AEX");
 	const bool baggage = scriptName.equalsIgnoreCase("T03.AEX");
 	const bool train = scriptName.equalsIgnoreCase("T01.AEX") || scriptName.equalsIgnoreCase("T02.AEX") || scriptName.equalsIgnoreCase("T05.AEX") ||
 	                   baggage || scriptName.hasPrefixIgnoreCase("T04");
@@ -14439,6 +14870,15 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 100) {
 		if (!verifyLosAngelesHotelDialogue(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare i colloqui di L08.");
+	} else if (bootMode == 101) {
+		if (!verifyLosAngelesAlley(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare i colloqui e il vicolo di L09.");
+	} else if (bootMode == 102) {
+		if (!verifyLosAngelesRoom(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare la finestra e la camera di L12.");
+	} else if (bootMode == 103) {
+		if (!verifyLosAngelesLockers(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare gli armadietti di L14.");
 	} else if (bootMode == 78 || bootMode == 80) {
 		if (!verifyFirstTrain(data, bootMode == 80))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il vagone ristorante.");

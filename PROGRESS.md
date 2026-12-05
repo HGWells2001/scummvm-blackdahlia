@@ -638,3 +638,10 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 
 - Verifica di fine sessione: il modo 95 ha concluso la visita di L04 e i due colloqui di Maxwell con il ritorno a L01. Il modo 97 ha completato Ike, Lizzie, CD6A e L08/N1. Il modo 46 ha nuovamente selezionato con il mouse la querela di Finster. I tre log citati sopra terminano con chiusura regolare.
 - Il modo 100 ha completato entrambi i filmati di Maxwell in N2, SM608IA e SM608IB. La prova continua con CIN608C e Alice. Alla ripresa, verificare la chiusura del log del modo 100 e ripartire da L09/N1 a 0x1c59. Il gestore di Ike a 0x21fb apre i menu annidati. I rami che usano il comando 0x3b per l'evento 10 e i trasferimenti verso le camere L10, L11 e L12 richiedono collaudo.
+
+## Ripresa dalla stazione del CD6
+
+- Nel modo 100, i due argomenti di Maxwell e CIN608C portano al panorama di Alice con colonna 715 e riga 106. Il primo collaudo ha riprodotto anche AC608IA. Il test conservava un riferimento alla destinazione precedente e ora lo azzera prima di verificare il ritorno. Il nuovo modo 100 è in collaudo.
+- Il modo 101 ha verificato il rifiuto di Ike, i menu annidati, la camminata nel vicolo e l'arrivo a L10/N1. Il modo 102 ha verificato il filmato di L10 che abilita l'apertura della finestra, gli inserti BBM, la scala antincendio, le quattro viste fisse e la chiave 145. Log in %TEMP%/blackdahlia-tests-2cfae54157c142688ee7a3720c1457c8 e %TEMP%/blackdahlia-tests-722596e7910b431c91f3a98d765fa61b.
+- Il modo 103 ha verificato l'ingresso nella stazione, il blocco quando manca la chiave, un armadietto sbagliato, il numero 37, la lettera e la ricevuta 144 che abilita L15. Build Windows Release x64, rilevamento e modo 7 riusciti. Log in %TEMP%/blackdahlia-tests-086a3b0fada94ebcb6acd9c7a2da4fff.
+- Riprendere da L15/N1 a 0x11cd. La terza scelta di Wellington consegna il bastone 135. In L16 la requisizione a 0x1840 sblocca il secondo argomento di Alice e la destinazione L17. Restano da verificare la resa della finestra rispetto all'originale e il percorso continuo da L08 a L15.

@@ -113,3 +113,6 @@
 - I modi 98 e 99 verificano la mappa del CD6, i viaggi di WMAP12 e il ritiro del lasciapassare a L08/N1. Dopo cambiamenti alla mappa esegui anche i modi 13, 19, 30 e 50.
 
 - Il modo 100 predispone JP612B, verifica il menu ACTIVE di Maxwell in L08/N2, entrambi gli argomenti, il passaggio a N3 e il ritorno a N1 dopo Alice. Usa almeno 760 secondi.
+
+- Il modo 101 verifica i menu annidati di Ike, il vicolo e l'arrivo nel corridoio L10. Il modo 102 verifica la sequenza di L10, le quattro viste della finestra di L11 e la chiave di L12. Usa almeno 760 secondi per ciascuna prova.
+- Il modo 103 verifica il blocco degli armadietti prima della chiave, un armadietto sbagliato, il numero 37, la lettera e la ricevuta per L15. Usa almeno 200 secondi.

@@ -415,3 +415,13 @@ La visita L04 riproduce CIN5L4A e SG5L4IA, cancella il flag 63 e torna a L01. L0
 L07/N1 usa l'oggetto 140, destinato a `L07N1` dalla voce 300 di GAMETEXT.TF. L'ingresso seleziona N2 quando la lettera 143 e le scene SG5L4IA e CIN5L5B sono registrate. Il secondo argomento di Lizzie a `0x1c60` avvia CD6A e trasferisce a L08.
 
 Il nono record mappa del PE italiano a `0x4972b8` usa WMAP6A.PCX a 600×452 e WMAP6A.SMK a (0, 152). Le sette destinazioni usano i flag 67, 68 e 72–76. WMAP12 rende disponibili 367 e 369 con due viaggi distinti dopo CIN608B. L08/N1 aggiunge la maschera del lasciapassare a (2152, 368) quando 369 è vero e 147 è falso. Il ritiro usa VO608E, imposta 147 e 74 e rimuove la maschera. Lo script apre in ACTIVE il primo menu di Maxwell in L08/N2.
+
+### Vicolo, camera e armadietti del CD6
+
+L08 trasferisce da N2 a N3 dopo CIN608C. L'INIT di N3 a 0x28b0 imposta NEXTNODE con riga 106 e colonna 715. Il passaggio applica questi valori alla prima inquadratura. Il caricamento conserva l'inquadratura salvata.
+
+L09 chiama i sottomenu di Ike dal gestore a 0x21fb. L'opcode 0x3b chiude a 0x41ab34 l'istanza concorrente dell'evento indicato. Nel motore annulla la relativa attesa se presente. IB6A1B1 o IB6A2B1 abilita JP610A da L10/N3. Il filmato abilita il comando che apre la finestra, con inserti a (0, 274) e (2493, 274). Il rientro e il caricamento ricompongono gli inserti usando la scena L10Z1.
+
+L11 entra in quattro viste di tipo 4 da 600×600. Gli eventi di L11Z1, L11Z1A1, L11Z1B1 e L11Z1C1 riproducono tre clip Smacker da 4, 21 e 13 fotogrammi. La vista fissa scorre sulle 120 righe eccedenti a 640×480. La stessa riga iniziale vale per presentazione, puntatore e clic. La geometria e il trascinamento vanno ancora confrontati con la versione Windows. Il passaggio finale a 0x0c91 trasferisce a L12. In L12 il dettaglio a 0x0aad consegna la chiave 145 e registra JP612B. Il ritorno richiama L11 con from_l12.
+
+Nella stazione L14 controlla 145 prima di abilitare i gruppi di armadietti. L'armadietto 37 a 0x1b6a riproduce JP614A e apre es_locker. L'evento della ricevuta a 0x1d6f registra 144 e abilita L15 con 73. Gli altri armadietti riproducono JP614B.
