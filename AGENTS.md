@@ -111,3 +111,5 @@
 - Il modo 95 verifica L04, il ritorno all'albergo, entrambi gli argomenti di Maxwell in L05 e il rientro. Il modo 96 verifica Underhill, guardaroba, cassettiera, lettera e tovagliolo. Usa almeno 590 secondi.
 - Il modo 97 verifica l'uso delle lettere con Ike in L07, il rientro dopo i due colloqui di polizia e il trasferimento a L08 attraverso CD6A. Usa almeno 760 secondi.
 - I modi 98 e 99 verificano la mappa del CD6, i viaggi di WMAP12 e il ritiro del lasciapassare a L08/N1. Dopo cambiamenti alla mappa esegui anche i modi 13, 19, 30 e 50.
+
+- Il modo 100 predispone JP612B, verifica il menu ACTIVE di Maxwell in L08/N2, entrambi gli argomenti, il passaggio a N3 e il ritorno a N1 dopo Alice. Usa almeno 760 secondi.

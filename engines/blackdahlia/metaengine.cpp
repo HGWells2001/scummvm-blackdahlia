@@ -307,6 +307,7 @@ private:
 	bool verifyLosAngelesDeparture(Common::FSDirectory &data);
 	bool verifySecondLosAngelesMap(Common::FSDirectory &data);
 	bool verifyLosAngelesPass(Common::FSDirectory &data);
+	bool verifyLosAngelesHotelDialogue(Common::FSDirectory &data);
 	bool verifyWinslowCrate(Common::FSDirectory &data);
 	bool showWinslowCrate(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
 	                      uint16 resultFlag, bool verifyOnly);
@@ -12329,6 +12330,39 @@ bool BlackDahliaEngine::verifyLosAngelesPass(Common::FSDirectory &data) {
 	return true;
 }
 
+bool BlackDahliaEngine::verifyLosAngelesHotelDialogue(Common::FSDirectory &data) {
+	const auto section = readDiscSection(data, 12);
+	_sceneFlags["jp612b"] = true; // Return from the event in L12.
+	AgesPanorama current, next;
+	Common::Array<Audio::SoundHandle> samples;
+	AgesScript script;
+	if (!runScriptChain(data, "l08", {}, "l12", section, _flags, _sceneFlags, current, samples) ||
+	    current.blockOffset != 0x273a || !loadAgesScript(data, current.script, script))
+		return false;
+	const auto *room = findView(script, &current, current.media);
+	ViewInteractionState maxwell;
+	bool display = true;
+	if (!room || !enterOfficeView(data, section, script, *room, maxwell, display) ||
+	    maxwell.pendingMenu < 0 ||
+	    !runViewCalls(data, section, script, *room, maxwell.pendingMenu, maxwell, {0x2778}, false, current.script, &next) ||
+	    !next.script.empty() || !maxwell.enabled.getValOrDefault(2) ||
+	    !runViewCalls(data, section, script, *room, 2, maxwell, {0x27d4}, false, current.script, &next) ||
+	    next.blockOffset != 0x28a2 || !_sceneFlags.getValOrDefault("cin608c"))
+		return false;
+	current = Common::move(next);
+	const auto *alice = findView(script, &current, current.media);
+	ViewInteractionState conversation;
+	conversation.enabled[2] = true;
+	if (!alice || !enterOfficeView(data, section, script, *alice, conversation, display) ||
+	    !runViewCalls(data, section, script, *alice, 2, conversation, {0x28db}, false, current.script, &next) ||
+	    !next.script.empty() ||
+	    !runViewCalls(data, section, script, *alice, 2, conversation, {}, false, current.script, &next) ||
+	    next.blockOffset != 0x25fb || !_sceneFlags.getValOrDefault("ac608pa"))
+		return false;
+	debug(1, "Black Dahlia: verified Maxwell's active menu, both hotel dialogues and the return to reception");
+	return true;
+}
+
 bool BlackDahliaEngine::verifyC22C(Common::FSDirectory &data) {
 	const auto section = readDiscSection(data, 4);
 	const Common::Path scriptPath("BDAHLIA/SCRIPT/C22C.AEX");
@@ -14402,6 +14436,9 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 99) {
 		if (!verifyLosAngelesPass(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il lasciapassare di Los Angeles.");
+	} else if (bootMode == 100) {
+		if (!verifyLosAngelesHotelDialogue(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare i colloqui di L08.");
 	} else if (bootMode == 78 || bootMode == 80) {
 		if (!verifyFirstTrain(data, bootMode == 80))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il vagone ristorante.");
