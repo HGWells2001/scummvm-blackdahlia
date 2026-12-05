@@ -103,3 +103,6 @@
 - Il modo 85 verifica la porta della cabina di Winslow, entrambi i fogli di T05 e il ritorno a T04D/N2. Usa almeno 320 secondi per includere CIN5T5A. Il modo 86 verifica i tre avvisi e la sconfitta al quarto tentativo di aprire la porta sbagliata. Usa almeno 170 secondi.
 - Il modo 87 verifica il secondo colloquio col conduttore e la lista dei bagagli. Il modo 88 predispone il risultato di P59 e verifica Alice, CD5B e l'arrivo a L01. Usa almeno 590 secondi per il modo 88.
 - Il modo 89 verifica il telefono di L01, il colloquio con la polizia e il ramo ABC Trasporti con l'indizio di L02 predisposto. Usa almeno 230 secondi. Il modo 90 verifica le mappe del treno e di Los Angeles. Dopo modifiche alla mappa abbinalo ai modi 13, 19, 30 e 50.
+
+- Il modo 91 verifica la raccolta del pacco di L02, la spedizione espresso, il rifiuto anticipato della ricevuta, l’avanzamento della consegna sulla mappa e il registro in ricezione. Usa almeno 760 secondi.
+- Il modo 92 verifica le tre viste di P59, i 19 clic della soluzione, JP5T3E e la disattivazione della cassa. Usa almeno 160 secondi. Il modo 93 riparte dalla cassa e continua con Alice, CD5B e L01. Usa almeno 630 secondi.

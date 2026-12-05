@@ -390,8 +390,18 @@ Il secondo colloquio di T02 abilita il dettaglio `baggage_chart2` attraverso CO5
 
 La cassa P59 carica gli elementi di `p59/puzzle.pl` a `0x42db04`. Il percorso di interazione usa venti hotspot, i venti valori della cassa a `0x499118`, la tabella delle aree disponibili a `0x499168` e le destinazioni dei pezzi a `0x4991c0`. L'ispezione del fondo tramite l'hotspot 19 abilita il terzo pezzo a `0x42f343`. Il risultato si verifica a `0x430c32`, con i due blocchi laterali ritirati, il quarto pezzo in posizione 18 e il terzo collocato come richiesto. A `0x430c77` il comando imposta il flag indicato dal chiamante, 247 in T03.
 
-`tools/trace-p59.py` accetta il PE italiano in sola lettura e riproduce la sequenza di hotspot fino a `0x430c6a`. La prova sostituisce grafica, audio e lettura dei clic e verifica la disponibilità degli hotspot prima di applicare ogni gesto. L'opzione `--draws` elenca gli sprite diretti e i due operandi di posizione passati alla routine `0x4527d0`. Restano da riprodurre le geometrie, i dettagli di manipolazione e la resa visiva nel motore.
+`tools/trace-p59.py` accetta il PE italiano in sola lettura e riproduce 19 clic logici fino a `0x430c6a`. La prova sostituisce grafica, audio e lettura dei clic e verifica la disponibilità degli hotspot prima di applicare ogni gesto. `--draws` elenca gli sprite e le coordinate Y in ECX, X in EDX passate a `0x4527d0`. `--hitboxes` registra le maschere assegnate ai pezzi dopo il calcolo delle coordinate a `0x42e31a`. Le tabelle iniziano a `0x4990e0` e `0x4993a0`, mentre la tabella degli sprite inizia a `0x499408`. I tre sfondi PCX sono centrati a (20, 15). Le maschere PBM usano l'indice 255 per la trasparenza e arrotondano la larghezza di riga al byte pari.
+
+Il modo 92 verifica i 19 clic attraverso le maschere dei dati originali, apre le due viste interne e controlla flag 247, JP5T3E e disattivazione della cassa. Restano il confronto per pixel con l'originale e la verifica delle sequenze alternative, delle anteprime dei pezzi e dei relativi puntatori.
 
 Con CIN5T5A e 247, T01 entra a `0x25dd`. Dopo i tre argomenti di Alice a `0x26d3`, `0x26ff` e `0x2727`, la visita successiva a `0x2756` riproduce AC5T1PA e CIN5T1B1 e passa a CD5B. L01 apre il telefono a `0x136b`. Il ramo Polizia imposta 64. ABC Trasporti richiede RC5L2IC2 e imposta 62.
 
 Le varianti 7 e 8 nella tabella delle mappe Windows si trovano a `0x496fd0` e `0x497144`. La prima usa WMAP5A.PCX a 500×450. La seconda usa WMAP5B.PCX e un'animazione 56×76 a (0, 235), con gli indicatori 60–66 e quattro foto. WMAP11 aggiorna i flag 361–365 prima di restituire il controllo al chiamante.
+
+### Spedizione L02
+
+Il bidone a `0x2138` consegna l'oggetto 141. Il segnale inventario di `l02_shipping1` a `0x226b` apre `shipping2`, che presenta il menu nell'evento ACTIVE a `0x2435`. Entrambe le scelte consegnano la ricevuta 139. Il ramo espresso riproduce SC5L2IB1, quello standard SC5L2IB2. WMAP11 imposta un flag a ogni trasferimento. Per l'espresso sono 361, 362, 365. Prima di 365 la ricevuta può provocare il rifiuto RC5L2PB e rimane utilizzabile. Per lo standard sono 361, 362, 363, 364, 365.
+
+La voce 299 di GAMETEXT.TF contiene `~!rc5l2ic2~l02_receiving`. Il prefisso esclude il segnale quando il relativo filmato è già stato riprodotto. In L02 a `0x2679` il segnale apre il ramo dell'indizio. La pagina a `0x27ed` viene mostrata sul fotogramma finale di RC5L2IC2 e usa VO5L2A. RC5L2C2B e JP5L2B precedono il ritorno all'esterno.
+
+Alcune conversioni SSK riportano la lunghezza integrale del primo fotogramma nei bit bassi del campo dimensione. Il motore aggiunge da uno a tre byte di allineamento in memoria quando la misura del file coincide con quella dei fotogrammi e comprende quei bit iniziali. Per SC5L2IB1 e SC5L2IB2, il resto di tre byte richiede un byte di riempimento.

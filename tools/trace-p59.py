@@ -19,16 +19,18 @@ HOTSPOT_COUNT = 20
 HOTSPOT_FLAGS = 0x32
 HOTSPOT_STRIDE = 0x4A
 POSITIONS = 0x16A4
+INITIALIZE_COORDINATES = 0x42E31A
 HANDLE_HOTSPOT = 0x42E54D
 POLL_INPUT = 0x42E4C6
 SET_RESULT = 0x430C6A
 LEAVE = 0x430C7C
-SOLUTION = (0, 7, 5, 5, 1, 19, 6, 2, 8, 1, 14, 4, 3, 18, 2, 11)
+SOLUTION = (0, 7, 1, 8, 5, 19, 5, 6, 1, 14, 4, 0, 13, 2, 7, 3, 18, 2, 11)
 SPRITE_TABLES = ((0x18E4, "I"), (0x18E8, "HS"), (0x18EC, "EX"))
+HOTSPOT_TABLES = ((0x4990E0, 7), (0x4993A0, 13))
 
 
 class PuzzleTrace:
-    def __init__(self, data, show_draws):
+    def __init__(self, data, show_draws, show_hitboxes=False):
         image = pefile.PE(data=data).get_memory_mapped_image()
         self.cpu = Uc(UC_ARCH_X86, UC_MODE_32)
         self.cpu.mem_map(IMAGE_BASE, 0x200000)
@@ -37,6 +39,7 @@ class PuzzleTrace:
         self.cpu.mem_map(0x900000, 0x100000)
         self.stop = None
         self.show_draws = show_draws
+        self.show_hitboxes = show_hitboxes
         self.cpu.hook_add(UC_HOOK_CODE, self._intercept)
 
         # Stack offsets and source tables from the initialization at 0x42db04.
@@ -51,13 +54,22 @@ class PuzzleTrace:
             self.cpu.mem_write(STACK + offset, image[start:start + count * 4])
         for i, offset in enumerate((0x18B0, 0x18B4, 0x18B8, 0x18BC, 0x18C0, 0x18E4, 0x18E8, 0x18EC)):
             self._write(offset, 0x910000 + i * 0x1000)
-        for index in range(HOTSPOT_COUNT):
+        origins = []
+        for address, count in HOTSPOT_TABLES:
+            entries = struct.unpack_from(f"<{count * 2}i", image, address - IMAGE_BASE)
+            origins.extend(zip(entries[::2], entries[1::2]))
+        for index, (y, x) in enumerate(origins):
             enabled = self._read(STACK + 0x164C + index * 4) & 1
-            address = STACK + HOTSPOT_FLAGS + index * HOTSPOT_STRIDE
+            address = STACK + index * HOTSPOT_STRIDE
+            self.cpu.mem_write(address + 4, struct.pack("<hh", y + 15, x + 20))
+            self._write(index * HOTSPOT_STRIDE + 0x1C, self._read(STACK + 0x18E8) + index * 32)
+            address += HOTSPOT_FLAGS
             self.cpu.mem_write(address, bytes([enabled]))
         self._write(0x18D8, 1)
         self._write(0x1920, 15)
         self._write(0x1924, 20)
+        self.cpu.reg_write(x86_const.UC_X86_REG_ESP, STACK)
+        self.cpu.emu_start(INITIALIZE_COORDINATES, POLL_INPUT)
 
     def _read(self, address):
         return struct.unpack("<I", self.cpu.mem_read(address, 4))[0]
@@ -70,7 +82,7 @@ class PuzzleTrace:
             self.stop = address
             cpu.emu_stop()
             return
-        if HANDLE_HOTSPOT <= address < 0x430D61:
+        if INITIALIZE_COORDINATES <= address < 0x430D61:
             return
         # Substitute screen, sound and input calls. Close the box inspection
         # immediately after its hotspot has enabled the third movable piece.
@@ -98,6 +110,18 @@ class PuzzleTrace:
             if self._read(STACK + HOTSPOT_FLAGS + index * HOTSPOT_STRIDE) & 1
         ]
 
+    def hitboxes(self):
+        """Return the mask and screen origin currently installed for each hotspot."""
+        for index in self.enabled():
+            base = STACK + index * HOTSPOT_STRIDE
+            y, x = struct.unpack("<hh", self.cpu.mem_read(base + 4, 4))
+            address = self._read(base + 0x1C)
+            for offset, prefix in SPRITE_TABLES:
+                delta = address - self._read(STACK + offset)
+                if 0 <= delta < 0x1000 and delta % 32 == 0:
+                    yield (index, f"{prefix}{delta // 32}", x, y)
+                    break
+
     def click(self, hotspot):
         enabled = self.enabled()
         if hotspot not in enabled:
@@ -115,6 +139,8 @@ class PuzzleTrace:
             raise ValueError(f"Hotspot {hotspot} did not return to a known address ({address:#x})")
         positions = struct.unpack("<20i", self.cpu.mem_read(STACK + POSITIONS, 80))
         print(f"{hotspot:2}  {positions[:7]}  active {self.enabled()}")
+        if self.show_hitboxes:
+            print("    masks", *self.hitboxes())
         return self.stop == SET_RESULT
 
 
@@ -123,11 +149,14 @@ def main():
     parser.add_argument("image", type=Path)
     parser.add_argument("hotspots", nargs="*", type=int, help="Override the verified hotspot sequence")
     parser.add_argument("--draws", action="store_true", help="Show the direct sprite blits during each hotspot")
+    parser.add_argument("--hitboxes", action="store_true", help="Show the current masks and their screen origins")
     args = parser.parse_args()
     data = args.image.read_bytes()
     if hashlib.sha256(data).hexdigest() != IMAGE_SHA256:
         parser.error("this trace uses addresses from the Italian BD_WIN executable")
-    trace = PuzzleTrace(data, args.draws)
+    trace = PuzzleTrace(data, args.draws, args.hitboxes)
+    if args.hitboxes:
+        print("Initial masks", *trace.hitboxes())
     for hotspot in args.hotspots or SOLUTION:
         if trace.click(hotspot):
             print(f"Reached the result handler at {SET_RESULT:#x}")

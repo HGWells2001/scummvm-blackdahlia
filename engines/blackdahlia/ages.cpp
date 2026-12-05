@@ -1030,8 +1030,9 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 				pending.actions.push_back({AgesEntryAction::kAimTimedMovie, {}, argument});
 			else if ((command == 11 || command == 15 || command == 21 || command == 22 ||
 			          command == 27 || command == 35 || command == 36 || command == 38 || command == 39 || command == 40 ||
-			          command == 41 || command == 42) && argument > 0 && argument <= (command == 42 ? 0x7ffd : 0x7fff)) {
-				const auto kind = command == 42 ? AgesEntryAction::kTreasureWinch :
+			          command == 41 || command == 42 || command == 59) && argument > 0 && argument <= (command == 42 ? 0x7ffd : 0x7fff)) {
+				const auto kind = command == 59 ? AgesEntryAction::kWinslowCrate :
+				                  command == 42 ? AgesEntryAction::kTreasureWinch :
 				                  command == 41 ? AgesEntryAction::kTreasureGear :
 				                  command == 40 ? AgesEntryAction::kTreasureKeys :
 				                  command == 39 ? AgesEntryAction::kVaultLock :
