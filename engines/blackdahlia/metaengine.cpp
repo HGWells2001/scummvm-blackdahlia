@@ -317,6 +317,8 @@ private:
 	bool verifyLosAngelesEvidence(Common::FSDirectory &data);
 	bool verifyLosAngelesCane(Common::FSDirectory &data);
 	bool showLosAngelesCane(Common::FSDirectory &data, bool verifyOnly);
+	bool overlayObservatoryMap(Common::FSDirectory &data, const Common::Path &section, const Graphics::Surface &map,
+	                           const Common::Point &origin, bool verifyOnly);
 	bool visitLosAngelesWindow(Common::FSDirectory &data, const AgesPanorama &current, const AgesScript &script,
 	                           const AgesBlock &view, AgesPanorama &next, uint16 testEvent = 0);
 	bool verifyWinslowCrate(Common::FSDirectory &data);
@@ -3451,6 +3453,7 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 	const bool lockboxInventory = document.name.equalsIgnoreCase("inv18");
 	const bool armoireHandle = document.name.equalsIgnoreCase("armoir_handle");
 	const bool runeBagDetail = document.name.equalsIgnoreCase("e13z7");
+	const bool observatoryMap = document.name.equalsIgnoreCase("L17_wall_map");
 	const bool airBaseTrunk = document.name.equalsIgnoreCase("trunk");
 	uint16 freightHintFlag = 0;
 	const Common::Point trayOrigin(96, 204);
@@ -3692,6 +3695,10 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 			case AgesEntryAction::kCloseDetail:
 				closed = true;
 				break;
+			case AgesEntryAction::kOverlayWallMap:
+				if (!observatoryMap || !overlayObservatoryMap(data, section, *page.surfacePtr(), origin, verifyOnly))
+					return false;
+				break;
 			default:
 				return false;
 			}
@@ -3754,9 +3761,11 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 			pending[freightHintFlag] = true;
 		if (item) {
 			const auto name = inventorySignal(data, item, document.name, pending, pendingScenes);
-			if (name.empty() || !pending.getValOrDefault(item) || pending.getValOrDefault(item + 60))
+			if (name.empty() || !pending.getValOrDefault(item) ||
+			    (!observatoryMap && pending.getValOrDefault(item + 60)))
 				return false;
-			pending[item + 60] = true;
+			if (!observatoryMap)
+				pending[item + 60] = true;
 			if (!script.executeSignal(document, name, 0, pending, pendingScenes, result, &call))
 				return false;
 		} else if (!enabled.getValOrDefault(index, true) ||
@@ -4166,6 +4175,9 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 	} else if (verifyOnly && document.name.equalsIgnoreCase("inv35")) {
 		if (!execute(right) || closed || !flags.getValOrDefault(149) || execute(right))
 			return false;
+	} else if (verifyOnly && observatoryMap) {
+		if (!execute(0, 149) || !closed || flags.getValOrDefault(209))
+			return false;
 	} else if (verifyOnly && isLosAngelesEvidenceDetail(document)) {
 		if (document.kind == 2 && document.name.equalsIgnoreCase("trash")) {
 			if (execute(3) || !execute(2) || !flags.getValOrDefault(148) || execute(2) ||
@@ -4285,7 +4297,7 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 						trayDragX = -1;
 					continue;
 				}
-				if ((armoireHandle || runeBagDetail) && event.type == Common::EVENT_KEYDOWN && !event.kbdRepeat &&
+				if ((armoireHandle || runeBagDetail || observatoryMap) && event.type == Common::EVENT_KEYDOWN && !event.kbdRepeat &&
 				    event.kbd.keycode == Common::KEYCODE_i) {
 					const uint16 item = chooseInventoryItem(data, flags);
 					const bool handled = !item || (runeBagDetail && item == 104 && !flags.getValOrDefault(220) ?
@@ -13009,6 +13021,103 @@ bool BlackDahliaEngine::verifyLosAngelesEvidence(Common::FSDirectory &data) {
 	return true;
 }
 
+bool BlackDahliaEngine::overlayObservatoryMap(Common::FSDirectory &data, const Common::Path &section,
+                                             const Graphics::Surface &map, const Common::Point &origin,
+                                             bool verifyOnly) {
+	const Common::Path folder = section.join("PUZZLE/P70");
+	Image::PCXDecoder lensImage;
+	Common::File tableFile;
+	byte table[0x1300];
+	if (map.w != 600 || map.h != 450 || map.format.bytesPerPixel != 1 ||
+	    !loadSceneImage(data, folder.appendComponent("P70OVL2.PCX"), lensImage) ||
+	    !tableFile.open(folder.appendComponent("P70OVL.RTP"), data) ||
+	    tableFile.size() != sizeof(table) || tableFile.read(table, sizeof(table)) != sizeof(table))
+		return false;
+	for (uint i = 0; i < 0x300; ++i) {
+		if (table[i] >= 64)
+			return false;
+	}
+
+	Common::Array<byte> blend;
+	blend.resize(256 * 256);
+	// VA 0x484f20 mixes two six-bit RGB triples, then uses their upper four bits
+	// as an RGB index into the RTP table. The lens supplies alpha 151 at 0x432643.
+	for (uint source = 0; source < 256; ++source) {
+		for (uint destination = 0; destination < 256; ++destination) {
+			uint rgb = 0;
+			for (uint channel = 0; channel < 3; ++channel) {
+				const uint mixed = 151 * table[source * 3 + channel] + 105 * table[destination * 3 + channel];
+				rgb = (rgb << 4) | (mixed >> 10);
+			}
+			blend[source * 256 + destination] = table[0x300 + rgb];
+		}
+	}
+
+	const auto *lens = lensImage.getSurface();
+	const Common::Rect area(map.w, map.h);
+	Graphics::ManagedSurface frame;
+	const auto draw = [&](const Common::Point &pointer) {
+		frame.copyFrom(map);
+		const Common::Point topLeft = pointer - origin - Common::Point(lens->w / 2, lens->h / 2);
+		Common::Rect visible(topLeft.x, topLeft.y, topLeft.x + lens->w, topLeft.y + lens->h);
+		visible.clip(area);
+		for (int y = visible.top; y < visible.bottom; ++y) {
+			const byte *source = static_cast<const byte *>(lens->getBasePtr(visible.left - topLeft.x, y - topLeft.y));
+			byte *destination = static_cast<byte *>(frame.getBasePtr(visible.left, y));
+			for (int x = 0; x < visible.width(); ++x) {
+				if (source[x] != 255)
+					destination[x] = blend[source[x] * 256 + destination[x]];
+			}
+		}
+		_system->copyRectToScreen(frame.getPixels(), frame.pitch, origin.x, origin.y, frame.w, frame.h);
+	};
+	if (verifyOnly) {
+		draw(origin + Common::Point(300, 225));
+		if (frame.getPixel(131, 5) != 222 || frame.getPixel(0, 0) != map.getPixel(0, 0))
+			return false;
+		draw(origin);
+		if (frame.getPixel(0, 0) != 124 || frame.getPixel(599, 449) != map.getPixel(599, 449))
+			return false;
+		draw(origin + Common::Point(599, 449));
+		if (frame.getPixel(430, 229) != 125 || frame.getPixel(0, 0) != map.getPixel(0, 0))
+			return false;
+		_system->updateScreen();
+		debug(1, "Black Dahlia: verified P70's native palette blend and clipping at both corners");
+		return true;
+	}
+
+	ScriptMouse mouse(data);
+	if (!mouse.showDefault())
+		return false;
+	const auto canLeave = [&](const Common::Point &pos) {
+		const auto local = pos - origin;
+		return area.contains(local) && (local.y < 27 || local.y >= 350);
+	};
+	Common::Point previous(-1, -1);
+	while (!shouldQuit()) {
+		updateSceneMusic();
+		Common::Event event;
+		while (_eventMan->pollEvent(event)) {
+			if ((event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE) ||
+			    (event.type == Common::EVENT_LBUTTONUP && canLeave(event.mouse)))
+				return true;
+		}
+		const auto pointer = _eventMan->getMousePos();
+		if (previous != pointer) {
+			draw(pointer);
+			previous = pointer;
+		}
+		if (canLeave(pointer))
+			mouse.select(11);
+		else
+			mouse.showDefault();
+		mouse.advance(_system->getMillis());
+		_system->updateScreen();
+		_system->delayMillis(10);
+	}
+	return false;
+}
+
 bool BlackDahliaEngine::showLosAngelesCane(Common::FSDirectory &data, bool verifyOnly) {
 	const Common::Path folder("BDAHLIA/INVENTOR/PUZZLE/P67");
 	Common::ScopedPtr<Common::FSDirectory> assets(data.getSubDirectory(folder));
@@ -15268,6 +15377,16 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 107) {
 		if (!verifyLosAngelesCane(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il bastone e la mappa del tesoro.");
+	} else if (bootMode == 108) {
+		AgesScript script;
+		const AgesBlock *map = nullptr;
+		if (loadAgesScript(data, Common::Path("BDAHLIA/SCRIPT/L17.AEX"), script))
+			map = script.findDetail(0x20ba);
+		_flags[149] = true;
+		const auto section = readDiscSection(data, 12);
+		if (section.empty() || !map || !showPagedDocument(data, section, script, *map, true) ||
+		    !showPagedDocument(data, section, script, *map, true))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare la lente sulla mappa di L17.");
 	} else if (bootMode == 78 || bootMode == 80) {
 		if (!verifyFirstTrain(data, bootMode == 80))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il vagone ristorante.");
