@@ -116,3 +116,6 @@
 
 - Il modo 101 verifica i menu annidati di Ike, il vicolo e l'arrivo nel corridoio L10. Il modo 102 verifica la sequenza di L10, le quattro viste della finestra di L11 e la chiave di L12. Usa almeno 760 secondi per ciascuna prova.
 - Il modo 103 verifica il blocco degli armadietti prima della chiave, un armadietto sbagliato, il numero 37, la lettera e la ricevuta per L15. Usa almeno 200 secondi.
+- I modi 104–106 verificano Wellington e il bastone in L15, la requisizione e Alice in L16, gli indizi di L17 e l'urna in L18. Usa almeno 760 secondi.
+- Il modo 107 verifica l'allineamento del bastone P67, la mappa dentro il bastone e il ripristino delle rotazioni da salvataggio. Abbinalo al modo 20.
+- Per verificare anche la posizione del cursore disegnato nel fascicolo, usa `python tools/test-document-cursor.py SCUMMVM_EXE GAME_DATA` su un desktop Windows con Pillow e la build separata disponibile. La prova apre il modo 67, muove il puntatore in due punti per schermata ed entra ed esce dai due dettagli.
