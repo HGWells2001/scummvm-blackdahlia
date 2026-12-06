@@ -321,6 +321,7 @@ private:
 	bool verifyTelescopeDials(Common::FSDirectory &data, bool transfer);
 	bool verifyHouseFire(Common::FSDirectory &data, bool escape);
 	bool verifyCuckooClock(Common::FSDirectory &data);
+	bool verifyFinalEncounter(Common::FSDirectory &data, int outcome, bool playAll);
 	bool finishHouseFire(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
 	                     const Common::Path &scriptPath);
 	bool showLosAngelesCane(Common::FSDirectory &data, bool verifyOnly);
@@ -329,6 +330,9 @@ private:
 	bool showTelescopeDials(Common::FSDirectory &data, const Common::Path &section, bool verifyOnly);
 	bool showCuckooClock(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
 	                    uint16 resultFlag, bool verifyOnly);
+	bool runFinalEncounter(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
+	                       const AgesBlock &window, AgesFlags &flags, AgesSceneFlags &scenes,
+	                       int testOutcome = -1, bool playAll = false);
 	bool showTelescopeView(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
 	                       uint16 solvedFlag, bool verifyOnly);
 	bool visitLosAngelesWindow(Common::FSDirectory &data, const AgesPanorama &current, const AgesScript &script,
@@ -4453,6 +4457,13 @@ static bool supportsScriptTransfer(const AgesEntryResult &result) {
 static bool supportsMovieTransfer(const AgesEntryResult &result) {
 	if (!result.view || !result.script.empty())
 		return false;
+	if (result.view->kind == 2 && result.view->name.equalsIgnoreCase("window_of_opportunity")) {
+		using Action = AgesEntryAction;
+		return Common::find_if(result.actions.begin(), result.actions.end(), [](const AgesEntryAction &action) {
+			return action.kind != Action::kSetToolbar &&
+			       !(action.kind == Action::kSetMusic && action.media.equalsIgnoreCase("stop"));
+		}) == result.actions.end();
+	}
 	const bool losAngeles = isWarehouseMovie(*result.view) || result.view->media.equalsIgnoreCase("l02s1.smk") ||
 	                       result.view->media.hasPrefixIgnoreCase("l08s") ||
 	                       result.view->media.hasPrefixIgnoreCase("l16s2_") ||
@@ -5191,6 +5202,10 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 			default:
 				return false;
 			}
+		}
+		if (step.view && step.view->kind == 2 && step.view->name.equalsIgnoreCase("window_of_opportunity")) {
+			state.storyEnded = runFinalEncounter(data, section, script, *step.view, flags, scenes);
+			return state.storyEnded;
 		}
 		if (step.view && step.view->kind == 2) {
 			nextScript = scriptPath.baseName();
@@ -14011,6 +14026,163 @@ bool BlackDahliaEngine::verifyCuckooClock(Common::FSDirectory &data) {
 	return true;
 }
 
+bool BlackDahliaEngine::runFinalEncounter(Common::FSDirectory &data, const Common::Path &section,
+                                         const AgesScript &script, const AgesBlock &window,
+                                         AgesFlags &flags, AgesSceneFlags &scenes, int testOutcome, bool playAll) {
+	using Action = AgesEntryAction;
+	AgesEntryResult start;
+	if (window.events.empty() || !script.executeViewEvent(window, 0, flags, scenes, start) ||
+	    start.view || !start.script.empty() || start.actions.size() != 1 ||
+	    start.actions.front().kind != Action::kFinalEncounter)
+		return false;
+
+	// Native VA 0x434f8e creates the three regions in the 600x450 scene.
+	// The final two regions select a specific target instead of the empty area.
+	const Common::Rect targets[] = {{20, 15, 320, 315}, {345, 60, 425, 206}, {445, 55, 483, 201}};
+	const char *const signals[] = {"shoot_nothing", "shoot_winslow", "shoot_dahlia", "times_up"};
+	constexpr uint aimFrame = 4905;
+	const auto hit = [&](const Common::Point &pos) -> int {
+		for (int i = ARRAYSIZE(targets) - 1; i >= 0; --i) {
+			if (targets[i].contains(pos))
+				return i;
+		}
+		return -1;
+	};
+	const auto folder = section.join("PUZZLE/P77");
+	Video::SmackerDecoder movie;
+	movie.setSoundType(Audio::Mixer::kSpeechSoundType);
+	if (!openSmacker(data, folder.appendComponent("CIN622B.SSK"), movie) ||
+	    movie.getWidth() != 600 || movie.getHeight() != 296 || movie.getFrameCount() <= aimFrame)
+		return false;
+
+	int outcome = -1;
+	uint displayed = 0;
+	const bool accelerated = testOutcome >= 0 && !playAll;
+	{
+		ScriptMouse mouse(data);
+		Common::File cursor;
+		if (!cursor.open(folder.appendComponent("CROSHAIR.BBM"), data) || !mouse.loadCustom(24, cursor))
+			return false;
+		CursorMan.showMouse(false);
+		_system->fillScreen(0);
+		if (!accelerated)
+			movie.start();
+		while (!movie.endOfVideo() && outcome < 0 && !shouldQuit()) {
+			updateSceneMusic();
+			if (accelerated || movie.needsUpdate()) {
+				const auto *picture = movie.decodeNextFrame();
+				if (!picture)
+					return false;
+				++displayed;
+				if (!accelerated || displayed >= aimFrame)
+					present(movie, *picture);
+				if (displayed == aimFrame + 1) {
+					if (testOutcome < 0)
+						_system->warpMouse(kWidth / 2, kHeight / 2);
+					if (!mouse.select(24))
+						return false;
+					debug(1, "Black Dahlia: P77 input enabled at frame %u", movie.getCurFrame());
+				}
+			}
+			Common::Event event;
+			while (outcome < 0 && _eventMan->pollEvent(event)) {
+				if (testOutcome < 0 && displayed > aimFrame && event.type == Common::EVENT_LBUTTONUP)
+					outcome = hit(event.mouse);
+			}
+			if (testOutcome >= 0 && testOutcome < int(ARRAYSIZE(targets)) && displayed > aimFrame) {
+				const auto &bounds = targets[testOutcome];
+				outcome = hit(Common::Point(bounds.left + bounds.width() / 2, bounds.top + bounds.height() / 2));
+				if (outcome != testOutcome)
+					return false;
+			}
+			if (displayed > aimFrame) {
+				mouse.advance(_system->getMillis());
+				if (!accelerated)
+					_system->updateScreen();
+			}
+			if (!accelerated)
+				_system->delayMillis(5);
+		}
+		movie.stop();
+	}
+	if (shouldQuit())
+		return true;
+	if (outcome < 0)
+		outcome = ARRAYSIZE(signals) - 1;
+	if (testOutcome >= 0 && outcome != testOutcome)
+		return false;
+
+	const auto discs = listDiscSections(data);
+	const auto play = [&](const AgesEntryResult &result) {
+		for (const auto &action : result.actions) {
+			switch (action.kind) {
+			case Action::kPlayMovie: {
+				const auto path = resolveDiscFile(data, section, discs, action.media, true);
+				if (path.empty() || !playSceneMovie(data, path))
+					return false;
+				break;
+			}
+			case Action::kWait: {
+				const uint32 startTime = _system->getMillis();
+				while (!shouldQuit() && _system->getMillis() - startTime < uint32(action.first) * 100) {
+					Common::Event event;
+					while (_eventMan->pollEvent(event)) {}
+					_system->delayMillis(10);
+				}
+				break;
+			}
+			case Action::kSetSubtitle:
+			case Action::kEndGame:
+			case Action::kReturnToCaller:
+				break;
+			default:
+				return false;
+			}
+		}
+		return true;
+	};
+	AgesEntryResult chosen, ending;
+	const bool win = outcome == 2;
+	const auto *endingName = win ? "win_the_game" : "lose_the_game";
+	if (!script.executeSignal(window, signals[outcome], 0, flags, scenes, chosen) || !chosen.view ||
+	    !chosen.script.empty() || !chosen.view->name.equalsIgnoreCase(endingName) || !play(chosen) ||
+	    !script.executeViewInit(*chosen.view, {}, flags, scenes, ending) || ending.view || !ending.script.empty() ||
+	    ending.actions.empty() || ending.actions.back().kind != Action::kReturnToCaller ||
+	    !play(ending))
+		return false;
+	debug(1, "Black Dahlia: L22 dispatched %s to %s after %u frames", signals[outcome], endingName, displayed);
+	return true;
+}
+
+bool BlackDahliaEngine::verifyFinalEncounter(Common::FSDirectory &data, int outcome, bool playAll) {
+	const auto section = readDiscSection(data, 13);
+	const Common::Path scriptPath("BDAHLIA/SCRIPT/L22.AEX");
+	AgesScript script;
+	if (section.empty() || !loadAgesScript(data, scriptPath, script))
+		return false;
+	const AgesPanorama hall{scriptPath, section.appendComponent("L22S1.SMK"), 0x0d5b};
+	const auto *entry = findView(script, &hall, hall.media);
+	if (!entry)
+		return false;
+	Common::Array<Common::String> names;
+	Common::Array<PanoramaHotspot> regions;
+	const auto links = linkedPanoramas(data, script, &hall, scriptPath, hall.media, names, regions, &_flags, &_sceneFlags);
+	const auto path = Common::find_if(links.begin(), links.end(),
+	                                 [](const PanoramaLink &link) { return link.view.blockOffset == 0x0e60; });
+	Video::SmackerDecoder movie;
+	const auto *frame = openSmacker(data, hall.media, movie) ? movie.decodeNextFrame() : nullptr;
+	ViewInteractionState state;
+	AgesPanorama second;
+	if (path == links.end() || !frame || !walkScriptView(data, section, script, *entry, *path, state, second, frame))
+		return false;
+	const auto *room = findView(script, &second, second.media);
+	AgesEntryResult action;
+	return room && !room->events.empty() && room->events.front().offset == 0x0e6e &&
+	       script.executeViewEvent(*room, 0, _flags, _sceneFlags, action) && action.view &&
+	       supportsMovieTransfer(action) && runFinalEncounter(data, section, script, *action.view, _flags, _sceneFlags,
+	                                                         outcome, playAll);
+}
+
 bool BlackDahliaEngine::verifyC22C(Common::FSDirectory &data) {
 	const auto section = readDiscSection(data, 4);
 	const Common::Path scriptPath("BDAHLIA/SCRIPT/C22C.AEX");
@@ -15270,7 +15442,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	                        scriptName.equalsIgnoreCase("L14.AEX") || scriptName.equalsIgnoreCase("L15.AEX") ||
 	                        scriptName.equalsIgnoreCase("L16.AEX") || scriptName.equalsIgnoreCase("L17.AEX") ||
 	                        scriptName.equalsIgnoreCase("L18.AEX") || scriptName.equalsIgnoreCase("L20.AEX") ||
-	                        scriptName.equalsIgnoreCase("L21.AEX");
+	                        scriptName.equalsIgnoreCase("L21.AEX") || scriptName.equalsIgnoreCase("L22.AEX");
 	const bool baggage = scriptName.equalsIgnoreCase("T03.AEX");
 	const bool train = scriptName.equalsIgnoreCase("T01.AEX") || scriptName.equalsIgnoreCase("T02.AEX") || scriptName.equalsIgnoreCase("T05.AEX") ||
 	                   baggage || scriptName.hasPrefixIgnoreCase("T04");
@@ -16134,6 +16306,9 @@ Common::Error BlackDahliaEngine::run() {
 		if (section.empty() || !map || !showPagedDocument(data, section, script, *map, true) ||
 		    !showPagedDocument(data, section, script, *map, true))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare la lente sulla mappa di L17.");
+	} else if (bootMode >= 114 && bootMode <= 118) {
+		if (!verifyFinalEncounter(data, bootMode == 118 ? 2 : bootMode - 114, bootMode == 118))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare il finale di L22.");
 	} else if (bootMode == 113) {
 		if (!verifyCuckooClock(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare l'orologio a cucù e il passaggio a L22.");

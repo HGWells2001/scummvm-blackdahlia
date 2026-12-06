@@ -688,3 +688,9 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 
 - Il comando AGES 76 apre P76 nel blocco `cuckoo_puzzle`. Il PE italiano imposta le lancette a 1 e 19 a `0x434463` e `0x43446a`. La transizione dei minuti da 24 a 1 con l'ora dispari fa partire lo sportello a `0x434d20`. La verifica richiede gli indici 23 e 11 durante l'animazione dello sportello e il rilascio del comando. Il motore usa le risorse originali per lancette, sportello, nota e tre suoni.
 - Il modo 113 ha verificato anche che gli indici corretti con sportello chiuso non bastano. Ha impostato 251, riprodotto CIN621A e CIN622A1 e raggiunto L22/N1. Build Windows Release x64 `scummvm-l20-e49c2ce3e66e48f1bc898d0d5bfc4cb4.exe`, con riconoscimento automatico e modi 7 e 113 superati in `%TEMP%/blackdahlia-tests-e0bef537568d4c0f9ef1d66260fe0525`.
+
+## Incontro finale di L22
+
+- Il blocco `window_of_opportunity` esegue il comando 77. Il motore avvia CIN622B e attiva CROSHAIR al fotogramma 4905. Le aree di Winslow e della Dalia seguono le coordinate del PE italiano a `0x434f8e`. I quattro esiti vengono inviati allo script AGES e riproducono i filmati originali di sconfitta o la sequenza di vittoria CIN623.
+- Build Windows Release x64 `scummvm-l20-b002ddf749b4457fabaf6c463007425a.exe`. Rilevamento e modi 7, 114, 115, 116 e 117 riusciti con esito simulato alla fine di CIN622B. Log in `%TEMP%/blackdahlia-tests-fe593e1047ea4154a24cfc1c4b319d65`, `%TEMP%/blackdahlia-tests-212f1e8d02174cc494440ab11bb9cf77`, `%TEMP%/blackdahlia-tests-3d8ca1868ecf453b953a31f819f161ca` e `%TEMP%/blackdahlia-tests-0b690840584f41aa98b8eabbb96b52f2`.
+- Restano la verifica con il mouse durante una partita normale e il collaudo continuo dall'apertura. Riprendere anche dalla ricomposizione del telegramma P68, oggetto 148, flag 249.

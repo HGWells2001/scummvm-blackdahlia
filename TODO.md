@@ -66,4 +66,4 @@
 - [ ] Verificare P70 e P73 durante una partita continua. Il modo 109 prova i quadranti e il salvataggio, il modo 110 verifica il percorso del bersaglio dell'oculare. Restano il confronto visivo delle scale, i tempi di ripetizione dei quadranti, il trascinamento sull'oculare e la riproduzione dei filmati degli altri tre bersagli.
 - [ ] Verificare a L20 tutte le combinazioni degli armadietti, l'apertura dei sei appunti con il mouse e il comportamento del timer durante i filmati. I modi 111 e 112 coprono il ritratto, il salvataggio, la sconfitta e la fuga a L21.
 - [ ] Verificare la resa e il trascinamento reale di P76, nonché il giro dei dettagli e del proiettore di L21. Il modo 113 completa P76 e raggiunge L22.
-- [ ] Completare L22, implementare P77 e collaudare ogni finale. Verificare l'intera partita dall'avvio originale fino ai titoli di coda.
+- [ ] Verificare il mirino e il clic di P77 durante una partita continua. I modi 114–117 coprono i tre rami di sconfitta e la vittoria. Verificare l'intera partita dall'avvio originale fino ai titoli di coda.
