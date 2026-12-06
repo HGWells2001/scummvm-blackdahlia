@@ -119,12 +119,14 @@ elif args.text_prompt:
     startup = "--boot-param=166" if style == 2 else "--boot-param=167"
     prompt = f"opened original AGES text input in style {style}"
     ready = "entered fixed view N6" if style == 2 else prompt
-p = subprocess.Popen(
-    [args.exe, f"--path={args.data}", f"--config={ini}", f"--savepath={work}",
-     f"--logfile={log}", "--debuglevel=1",
-     "--no-console", startup, "blackdahlia"],
-    env=env,
-)
+debug_level = 2 if args.text_prompt == "phone" else 1
+with (work / "engine-stdout.txt").open("wb") as console:
+    p = subprocess.Popen(
+        [args.exe, f"--path={args.data}", f"--config={ini}", f"--savepath={work}",
+         f"--logfile={log}", f"--debuglevel={debug_level}",
+         "--no-console", startup, "blackdahlia"],
+        env=env, stdout=console, stderr=subprocess.STDOUT,
+    )
 
 
 def wait_for(predicate, timeout=24):
@@ -225,6 +227,8 @@ try:
         print("Visible cursor moved", first, second, flush=True)
 
     def key(code):
+        if u.GetForegroundWindow() != hwnd:
+            raise RuntimeError("ScummVM lost focus during the keyboard test")
         scan = u.MapVirtualKeyW(code, 0)
         u.keybd_event(code, scan, 0, 0)
         time.sleep(0.1)
@@ -362,21 +366,41 @@ try:
         if style == 2:
             assert "entered fixed view N6 at (20,90), 600x300 from (216,244)" in content()
             move(10, 210)
-            booth = capture()
-            assert len(booth.crop((*position(21, 20), *position(619, 89))).getcolors()) == 1
-            assert len(booth.crop((*position(21, 391), *position(619, 460))).getcolors()) == 1
+
+            def booth_has_borders():
+                booth = capture()
+                top_band = booth.crop((*position(21, 20), *position(619, 89)))
+                bottom_band = booth.crop((*position(21, 391), *position(619, 460)))
+                return top_band.getcolors(1) and bottom_band.getcolors(1)
+
+            wait_for(booth_has_borders)
             verify((308, 192), (348, 205))
             click(315, 60)
             assert "loaded detail c06s7.pcx" not in content()
             click(315, 190)
-            wait_for(lambda: "loaded detail c06s7.pcx" in content())
-            for digit in "267259":
-                key(ord(digit))
+            wait_for(lambda: "opened telephone keypad c06s7.pcx" in content())
+            keys = {"2": (357, 140), "6": (237, 273), "7": (269, 318),
+                    "5": (232, 219), "9": (372, 333)}
+            click(357, 92)
+            wait_for(lambda: "telephone click at (357,92), digit -1" in content())
+
+            def dial_with_mouse():
+                count = content().count("telephone dialed")
+                for digit in "267259":
+                    move(*keys[digit])
+                    u.mouse_event(0x0002, 0, 0, 0, 0)
+                    time.sleep(0.08)
+                    u.mouse_event(0x0004, 0, 0, 0, 0)
+                    count += 1
+                    wait_for(lambda: content().count("telephone dialed") == count)
+                    assert re.findall(r"telephone dialed (\d)", content())[-1] == digit
+                    time.sleep(0.12)
+
+            dial_with_mouse()
             wait_for(lambda: content().count(prompt) == 1, timeout=90)
             key(0x1B)
-            wait_for(lambda: "movie jp106g.ssk" in content(), timeout=90)
-            for digit in "267259":
-                key(ord(digit))
+            wait_for(lambda: re.search(r"movie jp106g.ssk .* completed", content()), timeout=90)
+            dial_with_mouse()
             wait_for(lambda: content().count(prompt) == 2, timeout=90)
         layout = re.findall(r"text input in style \d at \((\d+),(\d+)\), (\d+)x(\d+)", content())
         x, y, width, height = (int(value) for value in layout[-1])
@@ -780,15 +804,17 @@ try:
     else:
         verify((290, 85), (350, 105))
         verify((305, 230), (400, 260))
-        click(335, 95)
+        # A visible strip at the bottom of the report was below the old hitbox.
+        click(348, 428)
         wait_for(lambda: "loaded detail c01z1c.pcx" in content())
         verify((305, 90), (400, 110))
         click(90, 60)
         wait_for(lambda: content().count("loaded detail c01z1a.pcx") >= 2)
-        click(345, 240)
+        # The lower half of the card was previously treated as the report.
+        click(360, 342)
         wait_for(lambda: "loaded detail c01z1b.pcx" in content())
         verify((275, 125), (425, 155))
-        click(90, 60)
+        click(90, 80)
         wait_for(lambda: content().count("loaded detail c01z1a.pcx") >= 3)
         verify((305, 230), (400, 260))
         click(90, 60)

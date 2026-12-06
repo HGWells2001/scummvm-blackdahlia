@@ -54,6 +54,9 @@ static const int kWidth = 640;
 static const int kHeight = 480;
 static constexpr int kPanoramaWidth = 600;
 static constexpr int kPanoramaHeight = 300;
+// AGES places scene detail hotspots relative to the standard viewport, even
+// when the detail artwork is centered in a larger rectangle.
+static const Common::Point kSceneHotspotOrigin((kWidth - kPanoramaWidth) / 2, (kHeight - kPanoramaHeight) / 2);
 static constexpr uint16 kDefaultHelpText = 400;
 static const uint kLightTablePieces = 61;
 static const byte kDoorInitial[] = {0, 1, 2, 3, 4, 5, 6, 7, 4, 7, 0, 8, 1, 9, 2, 6};
@@ -2944,8 +2947,10 @@ bool BlackDahliaEngine::showTelephone(Common::FSDirectory &data, const Common::P
 
 	const auto playKey = [&](const Action &action) {
 		Video::SmackerDecoder video;
+		const Common::Point position = kSceneHotspotOrigin + Common::Point(action.first, action.second);
 		if (!openSmacker(data, section.appendComponent(action.media), video) ||
-		    action.first + video.getWidth() > image->w || action.second + video.getHeight() > image->h)
+		    position.x < 0 || position.y < 0 ||
+		    position.x + video.getWidth() > kWidth || position.y + video.getHeight() > kHeight)
 			return false;
 		video.start();
 		uint frames = 0;
@@ -2959,8 +2964,7 @@ bool BlackDahliaEngine::showTelephone(Common::FSDirectory &data, const Common::P
 				return false;
 			if (video.hasDirtyPalette())
 				_system->getPaletteManager()->setPalette(video.getPalette(), 0, 256);
-			_system->copyRectToScreen(frame->getPixels(), frame->pitch, origin.x + action.first,
-			                          origin.y + action.second, frame->w, frame->h);
+			_system->copyRectToScreen(frame->getPixels(), frame->pitch, position.x, position.y, frame->w, frame->h);
 			_system->updateScreen();
 			++frames;
 		}
@@ -3026,6 +3030,7 @@ bool BlackDahliaEngine::showTelephone(Common::FSDirectory &data, const Common::P
 		return !shouldQuit();
 	};
 	draw();
+	debug(1, "Black Dahlia: opened telephone keypad %s", phone.media.c_str());
 	if (!play(init))
 		return false;
 	Common::RandomSource replyRandom("blackdahlia-phone");
@@ -3043,7 +3048,6 @@ bool BlackDahliaEngine::showTelephone(Common::FSDirectory &data, const Common::P
 			continue;
 		}
 		int digit = -1;
-		const Common::Point local(event.mouse.x - origin.x, event.mouse.y - origin.y);
 		if (event.type == Common::EVENT_KEYDOWN && !event.kbdRepeat) {
 			const auto key = event.kbd.keycode;
 			if (key == Common::KEYCODE_ESCAPE)
@@ -3053,6 +3057,7 @@ bool BlackDahliaEngine::showTelephone(Common::FSDirectory &data, const Common::P
 			else if (key >= Common::KEYCODE_KP0 && key <= Common::KEYCODE_KP9)
 				digit = key - Common::KEYCODE_KP0;
 		} else if (event.type == Common::EVENT_LBUTTONUP || event.type == Common::EVENT_MOUSEMOVE) {
+			const Common::Point local = event.mouse - kSceneHotspotOrigin;
 			for (uint i = 0; i < keys.size(); ++i) {
 				if (bounds(keys[i]).contains(local)) {
 					digit = i;
@@ -3069,6 +3074,7 @@ bool BlackDahliaEngine::showTelephone(Common::FSDirectory &data, const Common::P
 					mouse.showDefault();
 				continue;
 			}
+			debug(2, "Black Dahlia: telephone click at (%d,%d), digit %d", event.mouse.x, event.mouse.y, digit);
 			closed = digit < 0 && exit != exits.end();
 		} else if (event.type == Common::EVENT_RBUTTONUP) {
 			closed = true;
@@ -3078,6 +3084,7 @@ bool BlackDahliaEngine::showTelephone(Common::FSDirectory &data, const Common::P
 		AgesEntryResult key, response;
 		if (!script.executeViewEvent(phone, keys[digit], flags, scenes, key) || !play(key))
 			return false;
+		debug(1, "Black Dahlia: telephone dialed %d", digit);
 		digits += char('0' + digit);
 		if (digits.size() == 6) {
 			// The native handler selects one of the three six-digit tables at 0x497474.
@@ -3414,7 +3421,7 @@ bool BlackDahliaEngine::showScriptDetail(Common::FSDirectory &data, const Common
 		return false;
 	const auto updateCursor = [&](const Common::Point &position) {
 		for (const auto index : interactive) {
-			if (script.getHotspotBounds(detail.events[index], true).contains(position.x - origin.x, position.y - origin.y))
+			if (script.getHotspotBounds(detail.events[index], true).contains(position - kSceneHotspotOrigin))
 				return mouse.select(script.getHotspotCursor(detail.events[index]));
 		}
 		return mouse.showDefault();
@@ -3462,7 +3469,7 @@ bool BlackDahliaEngine::showScriptDetail(Common::FSDirectory &data, const Common
 	};
 	const auto exitsAt = [&](const Common::Point &point) {
 		for (const auto &bounds : exits) {
-			if (bounds.contains(point.x - origin.x, point.y - origin.y))
+			if (bounds.contains(point - kSceneHotspotOrigin))
 				return true;
 		}
 		return false;
@@ -3489,7 +3496,7 @@ bool BlackDahliaEngine::showScriptDetail(Common::FSDirectory &data, const Common
 			if (event.type == Common::EVENT_LBUTTONUP) {
 				bool inspected = false;
 				for (uint i = 0; i < detail.events.size(); ++i) {
-					if (script.getHotspotBounds(detail.events[i], true).contains(event.mouse.x - origin.x, event.mouse.y - origin.y) &&
+					if (script.getHotspotBounds(detail.events[i], true).contains(event.mouse - kSceneHotspotOrigin) &&
 					    inspect(i)) {
 						inspected = true;
 						break;
@@ -4166,6 +4173,7 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 	const bool baggageList = document.name.equalsIgnoreCase("baggage_chart2");
 	const bool requisition = document.name.equalsIgnoreCase("l16_requisition");
 	const bool phoneCode = isLosAngelesPhone(document);
+	const bool inventoryDetail = section == Common::Path("BDAHLIA/INVENTOR");
 	if (seatingChart || baggageList || requisition || document.media.equalsIgnoreCase("l17z1a.pcx"))
 		scenes[document.name] = true;
 	Common::Array<Common::String> notes;
@@ -4193,6 +4201,7 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 	if (!mouse.showDefault())
 		return false;
 	Common::Point origin;
+	const auto hotspotOrigin = [&]() { return inventoryDetail ? origin : kSceneHotspotOrigin; };
 	byte pagePalette[256 * 3];
 	const bool collectible = document.name.equalsIgnoreCase("holy_card");
 	const bool counter = document.name.equalsIgnoreCase("counter");
@@ -4257,7 +4266,7 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 		for (uint i = 0; i < document.events.size(); ++i) {
 			const uint index = orderedEvent(i);
 			const auto bounds = script.getHotspotBounds(document.events[index], true);
-			if (!enabled.getValOrDefault(index, true) || !bounds.contains(position.x - origin.x, position.y - origin.y))
+			if (!enabled.getValOrDefault(index, true) || !bounds.contains(position - hotspotOrigin()))
 				continue;
 			const int size = bounds.width() * bounds.height();
 			if (selected < 0 || size < area) {
@@ -4798,8 +4807,7 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 			return false;
 	} else if (verifyOnly && (document.name.equalsIgnoreCase("vase_mid") || document.name.equalsIgnoreCase("vase"))) {
 		const auto bounds = script.getHotspotBounds(document.events[right], true);
-		const Common::Point nested(origin.x + bounds.left + bounds.width() / 2,
-		                           origin.y + bounds.top + bounds.height() / 2);
+		const Common::Point nested = hotspotOrigin() + Common::Point(bounds.left + bounds.width() / 2, bounds.top + bounds.height() / 2);
 		if (hotspotAt(nested) != int(right) || !execute(right) || (!closed && !execute(left)) || !closed)
 			return false;
 	} else if (verifyOnly && document.name.equalsIgnoreCase("vase_stuff")) {
@@ -4807,8 +4815,7 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 			return false;
 	} else if (verifyOnly && document.name.equalsIgnoreCase("cart_closeup")) {
 		const auto bounds = script.getHotspotBounds(document.events[right], true);
-		const Common::Point statuette(origin.x + bounds.left + bounds.width() / 2,
-		                              origin.y + bounds.top + bounds.height() / 2);
+		const Common::Point statuette = hotspotOrigin() + Common::Point(bounds.left + bounds.width() / 2, bounds.top + bounds.height() / 2);
 		if (hotspotAt(statuette) != int(right) || !execute(right) || !flags.getValOrDefault(108) ||
 		    enabled.getValOrDefault(right, true) || !execute(left) || !closed)
 			return false;
@@ -4840,7 +4847,7 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 		if (letters == document.events.end() || trayFrames.size() != 10)
 			return false;
 		const auto bounds = script.getHotspotBounds(*letters, true);
-		const Common::Point point(origin.x + bounds.left + bounds.width() / 2, origin.y + bounds.top + bounds.height() / 2);
+		const Common::Point point = hotspotOrigin() + Common::Point(bounds.left + bounds.width() / 2, bounds.top + bounds.height() / 2);
 		if (!overTray(point))
 			return false;
 		trayDragX = point.x;
@@ -5055,8 +5062,8 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 			if (!execute(right) || !flags.getValOrDefault(pageFlag))
 				return false;
 			const auto bounds = script.getHotspotBounds(document.events[left], true);
-			if (!updateCursor(Common::Point(origin.x + bounds.left + bounds.width() / 2,
-			                               origin.y + bounds.top + bounds.height() / 2)) || mouse.resource() != 0)
+			if (!updateCursor(hotspotOrigin() + Common::Point(bounds.left + bounds.width() / 2, bounds.top + bounds.height() / 2)) ||
+			    mouse.resource() != 0)
 				return false;
 			mouse.advance(1000);
 			mouse.advance(1050);

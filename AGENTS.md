@@ -187,3 +187,5 @@
 - Dopo modifiche alla ripetizione Smacker, esegui il modo 28 per C06S2A con raccordo e il modo 177 per C09S2 e C22S1 senza raccordo. Il modo 28 presenta 31 fotogrammi in due cicli. Il 177 ne presenta 60 per ciascuna risorsa in due cicli.
 
 - Per la prova reale di P77, usa tools/test-document-cursor.py con --finale-save e blackdahlia.047 prodotto dal modo 171. Avvia il gioco normalmente dal salvataggio, riproduce il filmato fino al mirino, usa il mouse sul bersaglio e verifica CIN623 e il ritorno al menu originale. La riproduzione di entrambi i filmati richiede alcuni minuti.
+
+- Dopo modifiche alle coordinate degli hotspot dei dettagli, esegui tools/test-document-cursor.py per il fascicolo di Finster e con --text-prompt phone per i clic sul disco telefonico di C06B. Abbina i modi 12, 18, 23, 34, 36, 39 e 89 per verificare documenti, inventario e gli altri telefoni.
