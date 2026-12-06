@@ -33,6 +33,7 @@ struct AgesEvent {
 	uint16 body;
 	uint16 end;
 	Common::Array<AgesInstruction> instructions;
+	uint16 menuStyle = 0;
 };
 
 struct AgesBlock {

@@ -11,6 +11,7 @@ import ctypes as c
 from ctypes import wintypes as w
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import tempfile
@@ -30,6 +31,7 @@ parser.add_argument("--fullscreen", action="store_true")
 fixtures = parser.add_mutually_exclusive_group()
 fixtures.add_argument("--telegram-save", type=pathlib.Path, help="test P68 from the mode 119 save")
 fixtures.add_argument("--menu-save", type=pathlib.Path, help="test the original menu from the mode 20 save")
+fixtures.add_argument("--dialogue", action="store_true", help="test the original dialogue scroll arrows")
 args = parser.parse_args()
 if args.telegram_save and (args.fullscreen or args.backend != "opengl"):
     parser.error("The P68 inventory test uses a windowed OpenGL build")
@@ -59,6 +61,9 @@ elif args.menu_save:
     shutil.copyfile(args.menu_save, work / "blackdahlia.077")
     startup = "--boot-param=0"
     ready = "opened the original MAINMENU.SMK"
+elif args.dialogue:
+    startup = "--boot-param=122"
+    ready = "opened original AGES choices in style 1"
 p = subprocess.Popen(
     [args.exe, f"--path={args.data}", f"--config={ini}", f"--savepath={work}",
      f"--logfile={log}", "--debuglevel=1",
@@ -199,6 +204,31 @@ try:
         board = (*position(0, 0), *position(500, 450))
         assert not ImageChops.difference(after, reopened).crop(board).getbbox(), "P68 layout changed on reopen"
         print("P68 inventory selection, pointer movement, drag and reopen verified.")
+    elif args.dialogue:
+        layout = re.search(r"style 1 at \((\d+),(\d+)\), (\d+)x(\d+)", content())
+        assert layout, "Dialogue layout missing from the test log"
+        x, y, width, height = map(int, layout.groups())
+        before_arrow = (x + 5, y + height + 10)
+        next_arrow = (x + width - 5, y + height + 10)
+        text_bounds = (*position(x, y), *position(x + width, y + height))
+        move(320, 365)
+        first = capture().crop(text_bounds)
+        artwork = (pathlib.Path(args.data) / "BDAHLIA/INTERFAC/DBMENU0.BBM").read_bytes()
+        color = artwork.index(b"CMAP") + 8 + 254 * 3
+        assert tuple(artwork[color:color + 3]) in first.getdata(), "The original text color was not displayed"
+        click(*next_arrow)
+        move(320, 365)
+        second = capture().crop(text_bounds)
+        assert ImageChops.difference(first, second).getbbox(), "Right arrow did not scroll the topics"
+        click(*before_arrow)
+        move(320, 365)
+        assert not ImageChops.difference(first, capture().crop(text_bounds)).getbbox(), "Left arrow did not restore the topics"
+        click(*next_arrow)
+        row_height = (height - 2) // 3
+        click(x + width // 2, y + 1 + 2 * row_height + row_height // 2)
+        assert p.wait(timeout=8) == 0
+        assert "verified the original scroll arrows and fourth dialogue choice" in content()
+        print("Original dialogue arrows, return scroll and fourth choice verified.")
     elif args.menu_save:
         click(480, 345)
         wait_for(lambda: "opened the original OPTION1.BBM" in content())

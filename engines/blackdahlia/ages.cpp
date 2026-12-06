@@ -191,6 +191,8 @@ bool readEvents(const byte *bytes, const Common::Array<uint16> &sizes, AgesBlock
 			return false;
 
 		AgesEvent event = {kind, static_cast<uint16>(offset), body, end, {}};
+		if (kind == 7)
+			event.menuStyle = READ_LE_UINT16(bytes + offset + 7);
 		if (!readInstructions(bytes, sizes, event))
 			return false;
 		block.events.push_back(Common::move(event));

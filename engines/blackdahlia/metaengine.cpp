@@ -449,7 +449,8 @@ private:
 	bool walkScriptView(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
 	                const AgesBlock &view, const PanoramaLink &link, ViewInteractionState &state, AgesPanorama &next,
 	                    const Graphics::Surface *frame = nullptr);
-	uint16 chooseDialogue(Common::FSDirectory &data, const Common::Array<AgesMenuChoice> &choices, uint16 testChoice = 0);
+	uint16 chooseDialogue(Common::FSDirectory &data, const Common::Array<AgesMenuChoice> &choices,
+	                      uint16 style, uint16 testChoice = 0);
 	bool runViewCalls(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
 	                  const AgesBlock &view, uint index, ViewInteractionState &state, const Common::Array<uint16> &testChoices = {},
 	                  bool testDetail = false, const Common::Path &scriptPath = {}, AgesPanorama *nextView = nullptr,
@@ -1095,7 +1096,8 @@ static bool verifyAgesMenu(const AgesScript &scene, AgesFlags flags) {
 		return false;
 	Common::Array<AgesMenuChoice> choices;
 	if (!scene.getMenuChoices(*view, call.target, flags, scenes, choices) ||
-	    choices.size() != 2 || choices[0].offset != 0xa19 || choices[1].offset != 0xa45)
+	    view->events[call.target].menuStyle != 1 || choices.size() != 2 ||
+	    choices[0].offset != 0xa19 || choices[1].offset != 0xa45)
 		return false;
 	if (!scene.executeMenuChoice(*view, call.target, choices[0].offset, flags, scenes, result) ||
 	    result.actions.size() != 2 || result.actions[0].kind != AgesEntryAction::kSetSubtitle ||
@@ -3329,21 +3331,166 @@ static bool readGameText(Common::FSDirectory &data, uint16 id, Common::String &t
 }
 
 
+static bool loadPaddedPbm(Common::SeekableReadStream &stream, Graphics::ManagedSurface &sprite,
+                          byte *palette = nullptr, uint16 transparent = 255);
+static void remapInterfaceBitmap(Graphics::ManagedSurface &surface, const byte *rgb,
+                                 const Graphics::Palette &palette, int transparent);
+
+class InterfaceFont : public Graphics::Font {
+public:
+	bool load(Common::FSDirectory &data, const Common::Path &path) {
+		Common::File file;
+		byte header[12];
+		if (!file.open(path, data) || file.read(header, sizeof(header)) != sizeof(header) ||
+		    READ_BE_UINT32(header) != MKTAG('N', 'F', '2', 'T') || !header[5] ||
+		    uint(header[4]) + header[5] > 256)
+			return false;
+
+		_first = header[4];
+		_height = header[7];
+		_maxWidth = header[8];
+		_space = header[11];
+		_glyphs.resize(header[5]);
+		for (auto &glyph : _glyphs) {
+			glyph.offset = file.readUint32LE();
+			glyph.width = file.readByte();
+			glyph.height = file.readByte();
+			glyph.x = file.readSByte();
+			glyph.y = file.readSByte();
+		}
+
+		// The glyphs share a type-2 GM bitmap with a two-entry palette.
+		byte bitmap[28];
+		if (file.read(bitmap, sizeof(bitmap)) != sizeof(bitmap) ||
+		    bitmap[0] != 2 || bitmap[1] != 1 || bitmap[3] > 1 || bitmap[4] != 2 ||
+		    READ_LE_UINT16(bitmap + 20) != 0 || READ_LE_UINT16(bitmap + 22) != 1)
+			return false;
+		_transparent = bitmap[3];
+		const uint pixelCount = READ_LE_UINT16(bitmap + 24);
+		const uint packedSize = READ_LE_UINT16(bitmap + 26);
+		if (!pixelCount || !packedSize || packedSize > file.size() - file.pos())
+			return false;
+		Common::Array<byte> packed;
+		packed.resize(packedSize);
+		if (file.read(packed.data(), packedSize) != packedSize || packed[0] > 1)
+			return false;
+		uint nibble = 2;
+		const auto readNibbles = [&packed, &nibble](uint count) {
+			uint value = 0;
+			for (uint i = 0; i < count; ++i, ++nibble)
+				value |= ((packed[nibble / 2] >> ((nibble % 2) * 4)) & 15) << (i * 4);
+			return value;
+		};
+		_pixels.resize(pixelCount);
+		_pixels[0] = packed[0];
+		for (uint pos = 1; pos < pixelCount;) {
+			if (nibble >= packedSize * 2)
+				return false;
+			const uint token = readNibbles(1);
+			uint color = _pixels[pos - 1];
+			uint run = 1;
+			if (token >= 14) {
+				if (nibble + 2 > packedSize * 2)
+					return false;
+				const uint value = readNibbles(2);
+				if (token == 15) {
+					color = value;
+				} else {
+					run = value + 2;
+					if (value == 255) {
+						if (nibble + 4 > packedSize * 2)
+							return false;
+						const uint high = readNibbles(2);
+						run = (high << 8) + readNibbles(2) + 2;
+					}
+				}
+			} else {
+				color = (color + bitmap[5 + token]) & 1;
+			}
+			if (color > 1 || run > pixelCount - pos)
+				return false;
+			memset(_pixels.data() + pos, color, run);
+			pos += run;
+		}
+		for (const auto &glyph : _glyphs)
+			if (glyph.offset > pixelCount || uint(glyph.width) * glyph.height > pixelCount - glyph.offset)
+				return false;
+		return true;
+	}
+
+	int getFontHeight() const override { return _height; }
+	int getMaxCharWidth() const override { return _maxWidth; }
+
+	int getCharWidth(uint32 chr) const override {
+		const Glyph *glyph = findGlyph(chr);
+		return glyph ? glyph->width + glyph->x + 1 : _space;
+	}
+
+	void drawChar(Graphics::Surface *dst, uint32 chr, int x, int y, uint32 color) const override {
+		const Glyph *glyph = findGlyph(chr);
+		if (!glyph)
+			return;
+		x += glyph->x;
+		y += glyph->y;
+		Common::Rect bounds(x, y, x + glyph->width, y + glyph->height);
+		bounds.clip(dst->w, dst->h);
+		for (int row = bounds.top; row < bounds.bottom; ++row) {
+			const byte *pixels = _pixels.data() + glyph->offset + (row - y) * glyph->width;
+			for (int column = bounds.left; column < bounds.right; ++column)
+				if (pixels[column - x] != _transparent)
+					dst->setPixel(column, row, color);
+		}
+	}
+
+private:
+	struct Glyph {
+		uint32 offset;
+		byte width, height;
+		int8 x, y;
+	};
+
+	const Glyph *findGlyph(uint32 chr) const {
+		if (chr >= 128) {
+			const auto encoded = Common::U32String(chr).encode(Common::kWindows1252);
+			chr = encoded.empty() ? '?' : byte(encoded[0]);
+		}
+		if (chr >= _first && chr - _first < _glyphs.size())
+			return &_glyphs[chr - _first];
+		return nullptr;
+	}
+
+	Common::Array<Glyph> _glyphs;
+	Common::Array<byte> _pixels;
+	uint _first = 0;
+	int _height = 0, _maxWidth = 0, _space = 0;
+	byte _transparent = 0;
+};
+
 uint16 BlackDahliaEngine::chooseDialogue(Common::FSDirectory &data, const Common::Array<AgesMenuChoice> &choices,
-                                        uint16 testChoice) {
+                                        uint16 style, uint16 testChoice) {
 	if (choices.empty())
 		return 0;
-	const auto *font = FontMan.getFontByUsage(Graphics::FontManager::kBigGUIFont);
-	const int padding = 8;
-	const Common::Rect panel(26, 72, kWidth - 26, kHeight - 36);
-	const int textWidth = panel.width() - 6 * padding;
-	const int lineHeight = font->getFontHeight() + 2;
+	const Common::Path path("BDAHLIA/INTERFAC");
+	InterfaceFont font;
+	if (!font.load(data, path.appendComponent("SMALL.FNT")))
+		return 0;
+	const int padding = 2;
+	const int lineHeight = 14;
+	const int visible = MIN<int>(choices.size(), 3);
+	const int last = choices.size() - visible;
+	const bool scrollButtons = style == 1 && last > 0;
+	const int textLimit = kWidth - 2 * padding;
+	int textWidth = 0;
+	int rowHeight = lineHeight;
 	Common::Array<Common::Array<Common::U32String>> labels;
 	for (const auto &choice : choices) {
 		Common::Array<Common::U32String> lines;
-		font->wordWrapText(Common::U32String(choice.label.c_str(), Common::kWindows1252), textWidth, lines);
+		font.wordWrapText(Common::U32String(choice.label.c_str(), Common::kWindows1252), textLimit, lines);
 		if (lines.empty())
 			lines.push_back(Common::U32String());
+		for (const auto &line : lines)
+			textWidth = MAX(textWidth, font.getStringWidth(line));
+		rowHeight = MAX(rowHeight, int(lines.size()) * lineHeight);
 		labels.push_back(Common::move(lines));
 	}
 	auto *screen = _system->lockScreen();
@@ -3355,54 +3502,104 @@ uint16 BlackDahliaEngine::chooseDialogue(Common::FSDirectory &data, const Common
 	if (background.format.bytesPerPixel != 1)
 		return 0;
 	Graphics::ManagedSurface frame;
-	byte palette[256 * 3];
-	_system->getPaletteManager()->grabPalette(palette, 0, 256);
-	const byte dialoguePalette[] = {23, 23, 21, 86, 66, 39, 196, 163, 103, 255, 246, 223};
-	const byte border = 254, paper = 252, highlight = 253, ink = 255;
+	byte sceneColors[256 * 3], interfaceColors[256 * 3];
+	_system->getPaletteManager()->grabPalette(sceneColors, 0, 256);
+	Common::File paletteFile;
+	Graphics::ManagedSurface paletteTile;
+	if (!paletteFile.open(path.appendComponent("DBMENU0.BBM"), data) ||
+	    !loadPaddedPbm(paletteFile, paletteTile, interfaceColors))
+		return 0;
+	// DBMENU installs the reserved UI colors even for the unframed dialogue styles.
+	const int firstInterfaceColor = 248;
+	const Graphics::Palette sceneRange(sceneColors, firstInterfaceColor);
+	Graphics::ManagedSurface backdrop;
+	backdrop.copyFrom(background);
+	byte sceneIndices[256];
+	for (int i = 0; i < firstInterfaceColor; ++i)
+		sceneIndices[i] = i;
+	for (int i = firstInterfaceColor; i < 256; ++i) {
+		const byte *rgb = sceneColors + i * 3;
+		sceneIndices[i] = memcmp(rgb, interfaceColors + i * 3, 3) == 0 ? i :
+		                  sceneRange.findBestColor(rgb[0], rgb[1], rgb[2]);
+	}
+	for (int y = 0; y < backdrop.h; ++y) {
+		auto *row = static_cast<byte *>(backdrop.getBasePtr(0, y));
+		for (int x = 0; x < backdrop.w; ++x)
+			row[x] = sceneIndices[row[x]];
+	}
+	memcpy(interfaceColors, sceneColors, firstInterfaceColor * 3);
+	const Graphics::Palette palette(interfaceColors, 256);
+	Graphics::ManagedSurface arrows[4];
+	const byte arrowKey = 4;
+	if (scrollButtons) {
+		for (uint i = 0; i < ARRAYSIZE(arrows); ++i) {
+			Common::File file;
+			byte rgb[256 * 3];
+			if (!file.open(path.appendComponent(Common::String::format("MNARROW%u.BBM", i)), data) ||
+			    !loadPaddedPbm(file, arrows[i], rgb, arrowKey))
+				return 0;
+			remapInterfaceBitmap(arrows[i], rgb, palette, arrowKey);
+		}
+	}
+
+	// AGES places three rows beneath the picture, with a second layout anchored at the bottom.
+	const int width = MIN(kWidth, MAX(textWidth, 2 * arrows[0].w) + 2 * padding);
+	const int height = visible * rowHeight + 2;
+	const int left = (kWidth - width) / 2;
+	const int bottomMargin = scrollButtons ? arrows[0].h + 5 : 0;
+	const int top = MAX(0, MIN(style == 2 ? kHeight - 20 : 395, kHeight - height - bottomMargin));
+	const Common::Rect panel(left, top, left + width, top + height);
+	const Common::Rect previous(panel.left, panel.bottom + 5, panel.left + arrows[0].w, panel.bottom + 5 + arrows[0].h);
+	const Common::Rect following(panel.right - arrows[2].w, panel.bottom + 5, panel.right, panel.bottom + 5 + arrows[2].h);
+	const byte ink = 254, activeInk = 251, highlight = 248;
 	int first = 0, selected = 0;
-	Common::Array<Common::Rect> rows;
+	Common::Point pointer = _eventMan->getMousePos();
+	const auto getRow = [&](int row) {
+		const int y = panel.top + 1 + row * rowHeight;
+		return Common::Rect(panel.left, y, panel.right, y + rowHeight);
+	};
 	const auto draw = [&]() {
-		frame.copyFrom(background);
-		frame.fillRect(panel, paper);
-		frame.frameRect(panel, border);
-		rows.clear();
-		int y = panel.top + padding;
-		for (uint i = first; i < labels.size(); ++i) {
+		frame.copyFrom(backdrop);
+		for (int row = 0; row < visible; ++row) {
+			const int i = first + row;
 			const auto &lines = labels[i];
-			const int rowHeight = MIN<int>(panel.height() - 2 * padding, int(lines.size()) * lineHeight + 2 * padding);
-			if (y + rowHeight > panel.bottom - padding)
-				break;
-			const Common::Rect row(panel.left + padding, y, panel.right - padding, y + rowHeight);
-			rows.push_back(row);
-			if (int(i) == selected)
-				frame.fillRect(row, highlight);
-			int lineY = y + padding;
+			const Common::Rect bounds = getRow(row);
+			if (i == selected)
+				frame.fillRect(bounds, highlight);
+			int lineY = bounds.top + (rowHeight - int(lines.size()) * lineHeight) / 2;
 			for (const auto &line : lines) {
-				if (lineY + lineHeight > row.bottom)
-					break;
-				font->drawString(frame.surfacePtr(), line, row.left + padding, lineY, textWidth, ink);
+				font.drawString(frame.surfacePtr(), line, bounds.left + padding, lineY, width - 2 * padding,
+				                i == selected ? activeInk : ink);
 				lineY += lineHeight;
 			}
-			y = row.bottom;
 		}
+		if (scrollButtons && first)
+			frame.transBlitFrom(arrows[previous.contains(pointer) ? 1 : 0], Common::Point(previous.left, previous.top), arrowKey);
+		if (scrollButtons && first < last)
+			frame.transBlitFrom(arrows[following.contains(pointer) ? 3 : 2], Common::Point(following.left, following.top), arrowKey);
 		_system->copyRectToScreen(frame.getPixels(), frame.pitch, 0, 0, frame.w, frame.h);
 		_system->updateScreen();
 	};
 	const auto hit = [&](const Common::Point &pos) {
-		for (uint i = 0; i < rows.size(); ++i) {
-			if (rows[i].contains(pos))
-				return first + int(i);
+		for (int row = 0; row < visible; ++row) {
+			if (getRow(row).contains(pos))
+				return first + row;
 		}
 		return -1;
+	};
+	const auto scrollAt = [&](const Common::Point &pos) {
+		if (!scrollButtons)
+			return 0;
+		if (first && previous.contains(pos))
+			return -1;
+		return first < last && following.contains(pos) ? 1 : 0;
 	};
 	const auto moveSelection = [&](int direction) {
 		selected = CLIP(selected < 0 ? first : selected + direction, 0, int(choices.size()) - 1);
 		if (selected < first)
 			first = selected;
-		while (selected >= first + int(rows.size()) && first < selected) {
-			++first;
-			draw();
-		}
+		else if (selected >= first + visible)
+			first = selected - visible + 1;
 	};
 	ScriptMouse mouse(data);
 	if (!mouse.showDefault())
@@ -3414,14 +3611,17 @@ uint16 BlackDahliaEngine::chooseDialogue(Common::FSDirectory &data, const Common
 		if (choice == choices.end())
 			return 0;
 		selected = choice - choices.begin();
-		first = selected;
+		first = MIN(selected, last);
 	}
-	_system->getPaletteManager()->setPalette(dialoguePalette, 252, 4);
+	_system->getPaletteManager()->setPalette(palette);
 	draw();
+	debug(1, "Black Dahlia: opened original AGES choices in style %u at (%d,%d), %dx%d",
+	      style, panel.left, panel.top, panel.width(), panel.height());
 
-	if (testChoice && !rows.empty()) {
+	if (testChoice) {
+		const Common::Rect row = getRow(selected - first);
 		Common::Event event;
-		event.mouse = Common::Point(rows.front().left + 2, rows.front().top + 2);
+		event.mouse = Common::Point(row.left + 2, row.top + 2);
 		event.type = Common::EVENT_MOUSEMOVE;
 		_eventMan->pushEvent(event);
 		event.type = Common::EVENT_LBUTTONDOWN;
@@ -3430,6 +3630,7 @@ uint16 BlackDahliaEngine::chooseDialogue(Common::FSDirectory &data, const Common
 		_eventMan->pushEvent(event);
 	}
 	int pressed = -1;
+	int scrollPressed = 0;
 	uint16 result = 0;
 	bool done = false;
 	while (!done && !shouldQuit()) {
@@ -3438,26 +3639,35 @@ uint16 BlackDahliaEngine::chooseDialogue(Common::FSDirectory &data, const Common
 		while (!done && _eventMan->pollEvent(event)) {
 			switch (event.type) {
 			case Common::EVENT_MOUSEMOVE: {
-				const int hover = hit(event.mouse);
-				if (hover >= 0)
+				const int previousScroll = scrollAt(pointer);
+				pointer = event.mouse;
+				const int next = hit(pointer);
+				const int scroll = scrollAt(pointer);
+				if (next >= 0 || scroll)
 					mouse.select(9);
 				else
 					mouse.showDefault();
-				if (hover != selected) {
-					selected = hover;
+				if (next != selected || scroll != previousScroll) {
+					selected = next;
 					draw();
 				}
 				break;
 			}
 			case Common::EVENT_LBUTTONDOWN:
 				pressed = hit(event.mouse);
+				scrollPressed = scrollAt(event.mouse);
 				break;
 			case Common::EVENT_LBUTTONUP:
 				if (pressed >= 0 && hit(event.mouse) == pressed) {
 					result = choices[pressed].offset;
 					done = true;
+				} else if (scrollPressed && scrollAt(event.mouse) == scrollPressed) {
+					first += scrollPressed;
+					selected = -1;
+					draw();
 				}
 				pressed = -1;
+				scrollPressed = 0;
 				break;
 			case Common::EVENT_WHEELUP:
 			case Common::EVENT_WHEELDOWN:
@@ -3466,6 +3676,7 @@ uint16 BlackDahliaEngine::chooseDialogue(Common::FSDirectory &data, const Common
 				break;
 			case Common::EVENT_FOCUS_LOST:
 				pressed = -1;
+				scrollPressed = 0;
 				break;
 			case Common::EVENT_KEYDOWN:
 				if (event.kbd.keycode == Common::KEYCODE_ESCAPE) {
@@ -3492,7 +3703,7 @@ uint16 BlackDahliaEngine::chooseDialogue(Common::FSDirectory &data, const Common
 			_system->delayMillis(10);
 		}
 	}
-	_system->getPaletteManager()->setPalette(palette, 0, 256);
+	_system->getPaletteManager()->setPalette(sceneColors, 0, 256);
 	_system->copyRectToScreen(background.getPixels(), background.pitch, 0, 0, background.w, background.h);
 	_system->updateScreen();
 	return result;
@@ -3513,11 +3724,6 @@ static bool isSinglePageDocument(const AgesBlock &document) {
 
 static Common::String inventorySignal(Common::FSDirectory &data, uint16 flag, const Common::String &viewName,
                                       const AgesFlags &flags, const AgesSceneFlags &scenes);
-static bool loadPaddedPbm(Common::SeekableReadStream &stream, Graphics::ManagedSurface &sprite,
-                          byte *palette = nullptr, uint16 transparent = 255);
-static void remapInterfaceBitmap(Graphics::ManagedSurface &surface, const byte *rgb,
-                                 const Graphics::Palette &palette, int transparent);
-
 bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
                                          const AgesBlock &document, bool verifyOnly, uint depth,
                                          const Common::Point *retainedFrame, AgesEntryResult *transfer,
@@ -3939,7 +4145,7 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 			if (ok) {
 				const uint16 target = verifyOnly && !choices.empty() ?
 				                      (testMenuChoice ? testMenuChoice : choices.front().offset) : 0;
-				const uint16 selected = chooseDialogue(data, choices, target);
+				const uint16 selected = chooseDialogue(data, choices, document.events[call.target].menuStyle, target);
 				ok = !target || selected == target;
 				if (ok && selected)
 					ok = script.executeMenuChoice(document, call.target, selected, pending, pendingScenes, result) && apply(result, closed, pending);
@@ -5404,13 +5610,14 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 				Common::Array<AgesMenuChoice> choices;
 				ok = script.getMenuChoices(view, frame.call.target, flags, scenes, choices);
 				if (ok) {
+					const uint16 style = view.events[frame.call.target].menuStyle;
 					uint16 selected = 0;
 					if (testChoices.empty()) {
-						selected = chooseDialogue(data, choices);
+						selected = chooseDialogue(data, choices, style);
 					} else if (testIndex < testChoices.size()) {
 						const uint16 target = testChoices[testIndex++];
 						if (target) {
-							selected = chooseDialogue(data, choices, target);
+							selected = chooseDialogue(data, choices, style, target);
 							ok = selected == target;
 						}
 					} else {
@@ -6386,136 +6593,6 @@ bool BlackDahliaEngine::verifyNotebook(Common::FSDirectory &data) {
 	debug(1, "Black Dahlia: verified the panorama dialogue handler, nested report dialogue, map unlocks and notebook repeat guard");
 	return true;
 }
-
-class InterfaceFont : public Graphics::Font {
-public:
-	bool load(Common::FSDirectory &data, const Common::Path &path) {
-		Common::File file;
-		byte header[12];
-		if (!file.open(path, data) || file.read(header, sizeof(header)) != sizeof(header) ||
-		    READ_BE_UINT32(header) != MKTAG('N', 'F', '2', 'T') || !header[5] ||
-		    uint(header[4]) + header[5] > 256)
-			return false;
-
-		_first = header[4];
-		_height = header[7];
-		_maxWidth = header[8];
-		_space = header[11];
-		_glyphs.resize(header[5]);
-		for (auto &glyph : _glyphs) {
-			glyph.offset = file.readUint32LE();
-			glyph.width = file.readByte();
-			glyph.height = file.readByte();
-			glyph.x = file.readSByte();
-			glyph.y = file.readSByte();
-		}
-
-		// The glyphs share a type-2 GM bitmap with a two-entry palette.
-		byte bitmap[28];
-		if (file.read(bitmap, sizeof(bitmap)) != sizeof(bitmap) ||
-		    bitmap[0] != 2 || bitmap[1] != 1 || bitmap[3] > 1 || bitmap[4] != 2 ||
-		    READ_LE_UINT16(bitmap + 20) != 0 || READ_LE_UINT16(bitmap + 22) != 1)
-			return false;
-		_transparent = bitmap[3];
-		const uint pixelCount = READ_LE_UINT16(bitmap + 24);
-		const uint packedSize = READ_LE_UINT16(bitmap + 26);
-		if (!pixelCount || !packedSize || packedSize > file.size() - file.pos())
-			return false;
-		Common::Array<byte> packed;
-		packed.resize(packedSize);
-		if (file.read(packed.data(), packedSize) != packedSize || packed[0] > 1)
-			return false;
-		uint nibble = 2;
-		const auto readNibbles = [&packed, &nibble](uint count) {
-			uint value = 0;
-			for (uint i = 0; i < count; ++i, ++nibble)
-				value |= ((packed[nibble / 2] >> ((nibble % 2) * 4)) & 15) << (i * 4);
-			return value;
-		};
-		_pixels.resize(pixelCount);
-		_pixels[0] = packed[0];
-		for (uint pos = 1; pos < pixelCount;) {
-			if (nibble >= packedSize * 2)
-				return false;
-			const uint token = readNibbles(1);
-			uint color = _pixels[pos - 1];
-			uint run = 1;
-			if (token >= 14) {
-				if (nibble + 2 > packedSize * 2)
-					return false;
-				const uint value = readNibbles(2);
-				if (token == 15) {
-					color = value;
-				} else {
-					run = value + 2;
-					if (value == 255) {
-						if (nibble + 4 > packedSize * 2)
-							return false;
-						const uint high = readNibbles(2);
-						run = (high << 8) + readNibbles(2) + 2;
-					}
-				}
-			} else {
-				color = (color + bitmap[5 + token]) & 1;
-			}
-			if (color > 1 || run > pixelCount - pos)
-				return false;
-			memset(_pixels.data() + pos, color, run);
-			pos += run;
-		}
-		for (const auto &glyph : _glyphs)
-			if (glyph.offset > pixelCount || uint(glyph.width) * glyph.height > pixelCount - glyph.offset)
-				return false;
-		return true;
-	}
-
-	int getFontHeight() const override { return _height; }
-	int getMaxCharWidth() const override { return _maxWidth; }
-
-	int getCharWidth(uint32 chr) const override {
-		const Glyph *glyph = findGlyph(chr);
-		return glyph ? glyph->width + glyph->x + 1 : _space;
-	}
-
-	void drawChar(Graphics::Surface *dst, uint32 chr, int x, int y, uint32 color) const override {
-		const Glyph *glyph = findGlyph(chr);
-		if (!glyph)
-			return;
-		x += glyph->x;
-		y += glyph->y;
-		Common::Rect bounds(x, y, x + glyph->width, y + glyph->height);
-		bounds.clip(dst->w, dst->h);
-		for (int row = bounds.top; row < bounds.bottom; ++row) {
-			const byte *pixels = _pixels.data() + glyph->offset + (row - y) * glyph->width;
-			for (int column = bounds.left; column < bounds.right; ++column)
-				if (pixels[column - x] != _transparent)
-					dst->setPixel(column, row, color);
-		}
-	}
-
-private:
-	struct Glyph {
-		uint32 offset;
-		byte width, height;
-		int8 x, y;
-	};
-
-	const Glyph *findGlyph(uint32 chr) const {
-		if (chr >= 128) {
-			const auto encoded = Common::U32String(chr).encode(Common::kWindows1252);
-			chr = encoded.empty() ? '?' : byte(encoded[0]);
-		}
-		if (chr >= _first && chr - _first < _glyphs.size())
-			return &_glyphs[chr - _first];
-		return nullptr;
-	}
-
-	Common::Array<Glyph> _glyphs;
-	Common::Array<byte> _pixels;
-	uint _first = 0;
-	int _height = 0, _maxWidth = 0, _space = 0;
-	byte _transparent = 0;
-};
 
 void BlackDahliaEngine::showNotebook(Common::FSDirectory &data) {
 	const Common::Path path("BDAHLIA/INTERFAC/NOTEBOOK");
@@ -17571,6 +17648,38 @@ Common::Error BlackDahliaEngine::run() {
 		const Common::Point click(480, 345);
 		if (runMainMenu(data, &click) != MainMenuChoice::kOptions)
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il menu originale.");
+	} else if (bootMode == 122) {
+		AgesScript script;
+		Image::PCXDecoder background;
+		Common::Array<AgesMenuChoice> choices, alternate;
+		AgesSceneFlags scenes;
+		const AgesBlock *merylo = nullptr;
+		if (loadAgesScript(data, Common::Path("BDAHLIA/SCRIPT/C03A.AEX"), script))
+			merylo = script.getInitialView("start");
+		if (merylo && script.getMenuChoices(*merylo, 1, _flags, scenes, choices)) {
+			// Collect the original labels across the three successive states of this menu.
+			scenes["pm103ib"] = true;
+			if (script.getMenuChoices(*merylo, 1, _flags, scenes, alternate) &&
+			    !alternate.empty() && alternate.back().offset == 0x19f7)
+				choices.push_back(alternate.back());
+			scenes["pm103ib1"] = scenes["dw106ib"] = true;
+			if (script.getMenuChoices(*merylo, 1, _flags, scenes, alternate) &&
+			    !alternate.empty() && alternate.back().offset == 0x1a1f)
+				choices.push_back(alternate.back());
+		}
+		if (choices.size() != 4 || !loadSceneImage(data, Common::Path("P1A/C01Z1B.PCX"), background)) {
+			result = Common::Error(Common::kUnknownError, "Impossibile preparare la prova delle scelte originali.");
+		} else {
+			const auto *image = background.getSurface();
+			_system->getPaletteManager()->setPalette(background.getPalette());
+			_system->fillScreen(0);
+			_system->copyRectToScreen(image->getPixels(), image->pitch,
+			                          (kWidth - image->w) / 2, (kHeight - image->h) / 2, image->w, image->h);
+			if (chooseDialogue(data, choices, merylo->events[1].menuStyle) == 0x1a1f)
+				debug(1, "Black Dahlia: verified the original scroll arrows and fourth dialogue choice");
+			else if (!shouldQuit())
+				result = Common::Error(Common::kUnknownError, "Impossibile selezionare la quarta scelta originale.");
+		}
 	} else if (bootMode == 119) {
 		if (!verifyTelegram(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il telegramma P68.");
