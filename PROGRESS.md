@@ -886,3 +886,9 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - La build Windows Release x64 `scummvm-l20-4dd5a7ec34b64e3dab4e61069addd4e8.exe` ha superato rilevamento, modo 7 e modo 142 in `%TEMP%/blackdahlia-tests-f5b063106e3e49f5bfafa6469367832a`. La prova Windows con il mouse ha confrontato il fotogramma iniziale con l'apertura parziale, ha verificato la chiusura automatica e il rilascio risolutivo. Log in `%TEMP%/blackdahlia-live-cursor-u0dezq5t`. Resta da attraversare C33A durante la partita, incluse le luci e la busta.
 - Le modalità di collaudo più recenti sono state raggruppate in una funzione per rispettare il limite di annidamento di MSVC. L'avvio ordinario mantiene il proprio percorso.
 - La build Windows Release x64 del checkpoint `scummvm-l20-06d8e1abe69646cd8d40086929def10f.exe` ha superato il rilevamento, i modi 7, 20 e 142, l'avvio da salvataggio e la prova con il mouse. Log in `%TEMP%/blackdahlia-tests-3289c42bbe904ac38ddc0c350b8d73b7` e `%TEMP%/blackdahlia-live-cursor-0s5vg0kt`.
+
+## Primo sogno da C30A a D04A
+
+- Il modo 138 riparte da `blackdahlia.067` e sceglie in ordine `0x25a8`, `0x25c6` e la conferma del sottomenu a `0x27ec`. Dopo MC330IA, MC330IB e W330B, la trance attraversa CIN3D2A e raggiunge D02S1. P27 assegna 228 e apre D03A. Gli otto percorsi dei pianeti conducono al panorama D04A/N2.
+- Log e salvataggio `blackdahlia.066` in `%TEMP%/blackdahlia-tests-d443fa9c755a4668b6066e1bf4a57d2e`. Una copia verificata è in `D:/ScummVM-BlackDahlia-Build/checkpoints`. Riprendere da D04A e vedere anche il quarto sasso, che abilita il battiscopa di C33A. Il percorso della visione va poi collegato al colloquio con Sullivan e al fascicolo.
+- La build Release x64 del checkpoint `scummvm-l20-7df0410c252441089b5407ac0dd273bd.exe` ha superato rilevamento, modi 7, 20, 57 e 60 e avvio da salvataggio. Log in `%TEMP%/blackdahlia-tests-9461a246ef8a4c80956e15a0a41e2b45`.

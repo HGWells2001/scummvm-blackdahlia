@@ -322,8 +322,9 @@ private:
 	bool verifyTower(Common::FSDirectory &data);
 	bool visitDreamMovie(Common::FSDirectory &data, const AgesPanorama &current, const AgesScript &script,
 	                     const AgesBlock &view, AgesPanorama &next, uint16 testEvent = 0);
-	bool verifyCassandraTrance(Common::FSDirectory &data, bool solve = false);
-	bool verifyPlanetPath(Common::FSDirectory &data);
+	bool verifyCassandraTrance(Common::FSDirectory &data, bool solve = false, const AgesPanorama *arrival = nullptr,
+	                           AgesPanorama *departure = nullptr);
+	bool verifyPlanetPath(Common::FSDirectory &data, const AgesPanorama *arrival = nullptr, AgesPanorama *departure = nullptr);
 	bool verifyDreamPool(Common::FSDirectory &data);
 	bool followDreamExit(Common::FSDirectory &data, const Common::Path &scriptPath, const Common::Path &section,
 	                     const AgesScript &script, const AgesBlock &view, AgesPanorama &next);
@@ -12173,12 +12174,14 @@ bool BlackDahliaEngine::visitDreamMovie(Common::FSDirectory &data, const AgesPan
 	return false;
 }
 
-bool BlackDahliaEngine::verifyPlanetPath(Common::FSDirectory &data) {
+bool BlackDahliaEngine::verifyPlanetPath(Common::FSDirectory &data, const AgesPanorama *arrival, AgesPanorama *departure) {
 	const auto section = readDiscSection(data, 5);
 	AgesPanorama current;
 	Common::Array<Audio::SoundHandle> samples;
 	AgesScript script;
-	if (section.empty() || !runScriptChain(data, "d03a", {}, "d02a", section, _flags, _sceneFlags, current, samples) ||
+	if (arrival)
+		current = *arrival;
+	if (section.empty() || (!arrival && !runScriptChain(data, "d03a", {}, "d02a", section, _flags, _sceneFlags, current, samples)) ||
 	    current.blockOffset != 0x097f || !_flags.getValOrDefault(301) || !loadAgesScript(data, current.script, script))
 		return false;
 	struct PlanetLink {
@@ -12199,6 +12202,8 @@ bool BlackDahliaEngine::verifyPlanetPath(Common::FSDirectory &data) {
 	if (!earth || !visitDreamMovie(data, current, script, *earth, next, 0x1659) ||
 	    !next.script.baseName().equalsIgnoreCase("d04a.aex"))
 		return false;
+	if (departure)
+		*departure = next;
 	debug(1, "Black Dahlia: verified the D03A planet route and the transfer to D04A");
 	return true;
 }
@@ -12303,13 +12308,14 @@ bool BlackDahliaEngine::verifyDreamPool(Common::FSDirectory &data) {
 	return true;
 }
 
-bool BlackDahliaEngine::verifyCassandraTrance(Common::FSDirectory &data, bool solve) {
+bool BlackDahliaEngine::verifyCassandraTrance(Common::FSDirectory &data, bool solve, const AgesPanorama *arrival, AgesPanorama *departure) {
 	const auto section = readDiscSection(data, 5);
 	const Common::Path path("BDAHLIA/SCRIPT/C30A.AEX");
 	AgesScript script;
 	if (section.empty() || !loadAgesScript(data, path, script))
 		return false;
-	const auto *room = Common::find_if(script.blocks.begin(), script.blocks.end(), [](const AgesBlock &block) {
+	const auto *room = arrival ? findView(script, arrival, arrival->media) :
+	                            Common::find_if(script.blocks.begin(), script.blocks.end(), [](const AgesBlock &block) {
 		return block.kind == 3 && block.name.equalsIgnoreCase("N1");
 	});
 	if (room == script.blocks.end())
@@ -12320,14 +12326,26 @@ bool BlackDahliaEngine::verifyCassandraTrance(Common::FSDirectory &data, bool so
 	if (conversation == room->events.end())
 		return false;
 
-	_sceneFlags["mc330ib"] = true;
 	const uint index = conversation - room->events.begin();
 	ViewInteractionState state;
-	state.enabled[index] = true;
+	bool display = true;
 	AgesPanorama dream;
-	if (!supportsViewHotspot(script, *room, index) ||
-	    !runViewCalls(data, section, script, *room, index, state, {0x25e9}, true, path, &dream) ||
-	    !_flags.getValOrDefault(256) || !dream.script.baseName().equalsIgnoreCase("d02a.aex") ||
+	if (arrival) {
+		if (!enterOfficeView(data, section, script, *room, state, display))
+			return false;
+		registerViewHotspot(script, *room, index, state);
+		if (!runViewCalls(data, section, script, *room, index, state, {0x25a8}) || !_sceneFlags.getValOrDefault("mc330ia") ||
+		    !runViewCalls(data, section, script, *room, index, state, {0x25c6, 0x27ec}, true, path, &dream) ||
+		    !_sceneFlags.getValOrDefault("mc330ib"))
+			return false;
+	} else {
+		_sceneFlags["mc330ib"] = true;
+		state.enabled[index] = true;
+		if (!supportsViewHotspot(script, *room, index) ||
+		    !runViewCalls(data, section, script, *room, index, state, {0x25e9}, true, path, &dream))
+			return false;
+	}
+	if (!_flags.getValOrDefault(256) || !dream.script.baseName().equalsIgnoreCase("d02a.aex") ||
 	    !dream.media.baseName().equalsIgnoreCase("d02s1.smk") || _helpText != 424)
 		return false;
 	debug(1, "Black Dahlia: verified Cassandra's first trance and the D02A entrance");
@@ -12341,7 +12359,6 @@ bool BlackDahliaEngine::verifyCassandraTrance(Common::FSDirectory &data, bool so
 	if (!doorView)
 		return false;
 	ViewInteractionState door;
-	bool display = true;
 	if (!enterOfficeView(data, section, dreamScript, *doorView, door, display) ||
 	    door.soundProfile != 1 || !door.loopName.equalsIgnoreCase("sdoor_m2.wav") ||
 	    !previewScene(data, 1, &dream)) {
@@ -12361,13 +12378,20 @@ bool BlackDahliaEngine::verifyCassandraTrance(Common::FSDirectory &data, bool so
 		return false;
 	}
 	const uint doorIndex = hotspot - doorView->events.begin();
-	door.enabled[doorIndex] = true;
+	if (arrival)
+		registerViewHotspot(dreamScript, *doorView, doorIndex, door);
+	else
+		door.enabled[doorIndex] = true;
 	AgesPanorama next;
 	const bool opened = supportsViewHotspot(dreamScript, *doorView, doorIndex) &&
 	                    runViewCalls(data, section, dreamScript, *doorView, doorIndex, door, {}, true, dream.script, &next);
 	_mixer->stopHandle(door.sound);
 	if (!opened || !_flags.getValOrDefault(228) || !next.script.baseName().equalsIgnoreCase("d03a.aex") || _helpText != 438)
 		return false;
+	if (departure) {
+		*departure = next;
+		return true;
+	}
 	AgesScript planets;
 	if (!loadAgesScript(data, next.script, planets))
 		return false;
@@ -18912,6 +18936,18 @@ bool BlackDahliaEngine::runExtendedDiagnostics(Common::FSDirectory &data, int bo
 			_savePanorama = cassandra;
 			_saveAvailable = true;
 			result = saveGameState(67, "CD3A");
+			_saveAvailable = false;
+		}
+	} else if (bootMode == 138) {
+		AgesPanorama cassandra, planets, pool;
+		if (loadGameState(67).getCode() != Common::kNoError || !consumeLoadedGame(data, cassandra) ||
+		    !cassandra.script.baseName().equalsIgnoreCase("c30a.aex") || !_flags.getValOrDefault(5) ||
+		    !verifyCassandraTrance(data, true, &cassandra, &planets) || !verifyPlanetPath(data, &planets, &pool)) {
+			result = Common::Error(Common::kUnknownError, "Impossibile proseguire da CD3A alla vasca del sogno.");
+		} else {
+			_savePanorama = pool;
+			_saveAvailable = true;
+			result = saveGameState(66, "D04A");
 			_saveAvailable = false;
 		}
 	} else if (bootMode == 139) {
