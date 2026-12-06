@@ -359,8 +359,11 @@ private:
 	bool verifyBaggageTimer(Common::FSDirectory &data, bool escape, const AgesPanorama *arrival = nullptr,
 	                         AgesPanorama *departure = nullptr);
 	bool verifyConductorDesk(Common::FSDirectory &data, const AgesPanorama *arrival = nullptr, AgesPanorama *departure = nullptr);
-	bool verifyWinslowCabin(Common::FSDirectory &data, bool wrongDoors);
-	bool verifyLosAngelesArrival(Common::FSDirectory &data, bool solveCrate);
+	bool verifyWinslowCabin(Common::FSDirectory &data, bool wrongDoors, const AgesPanorama *arrival = nullptr,
+	                       AgesPanorama *departure = nullptr);
+	bool followTrainRoute(Common::FSDirectory &data, const uint16 *steps, uint count, AgesPanorama &current);
+	bool verifyLosAngelesArrival(Common::FSDirectory &data, bool solveCrate, const AgesPanorama *arrival = nullptr,
+	                            AgesPanorama *departure = nullptr);
 	bool verifyLosAngelesPhone(Common::FSDirectory &data);
 	bool verifyWarehouse(Common::FSDirectory &data);
 	bool verifyFreightOffice(Common::FSDirectory &data);
@@ -398,7 +401,7 @@ private:
 	                       uint16 solvedFlag, bool verifyOnly);
 	bool visitLosAngelesWindow(Common::FSDirectory &data, const AgesPanorama &current, const AgesScript &script,
 	                           const AgesBlock &view, AgesPanorama &next, uint16 testEvent = 0);
-	bool verifyWinslowCrate(Common::FSDirectory &data);
+	bool verifyWinslowCrate(Common::FSDirectory &data, const AgesPanorama *arrival = nullptr);
 	bool showWinslowCrate(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
 	                      uint16 resultFlag, bool verifyOnly);
 	bool verifyTrainAndLosAngelesMaps(Common::FSDirectory &data);
@@ -14920,10 +14923,14 @@ bool BlackDahliaEngine::verifyBaggageCar(Common::FSDirectory &data, bool afterCa
 			return true;
 		};
 		AgesPanorama next;
-		if (current.blockOffset == 0x1422 &&
-		    (!click(0x16de, next) || !_flags.getValOrDefault(137) || state.enabled.getValOrDefault(8, true) ||
-		     state.enabled.getValOrDefault(9, true)))
-			return false;
+		if (current.blockOffset == 0x1422) {
+			// A continuous return from Winslow already has the route map from the first conductor visit.
+			if ((!afterCabin || !arrival) && !click(0x16de, next))
+				return false;
+			if (!_flags.getValOrDefault(137) || state.enabled.getValOrDefault(8, true) ||
+			    state.enabled.getValOrDefault(9, true))
+				return false;
+		}
 		if (!target) {
 			if (!click(0x2278, next) || !next.script.baseName().equalsIgnoreCase("T02.AEX") ||
 			    next.blockOffset != 0x1a01)
@@ -15217,13 +15224,73 @@ bool BlackDahliaEngine::verifyConductorDesk(Common::FSDirectory &data, const Age
 	return true;
 }
 
-bool BlackDahliaEngine::verifyWinslowCabin(Common::FSDirectory &data, bool wrongDoors) {
+bool BlackDahliaEngine::followTrainRoute(Common::FSDirectory &data, const uint16 *steps, uint count, AgesPanorama &current) {
+	for (uint i = 0; i < count; ++i) {
+		const uint16 address = steps[i];
+		debug(1, "Black Dahlia: train route step %u at %s/%04x uses %04x", i + 1,
+		      current.script.baseName().c_str(), current.blockOffset, address);
+		const auto section = current.media.getParent();
+		AgesScript script;
+		if (!loadAgesScript(data, current.script, script))
+			return false;
+		const auto *room = findView(script, &current, current.media);
+		ViewInteractionState state;
+		bool display = true;
+		Image::PCXDecoder image;
+		Video::SmackerDecoder movie;
+		const Graphics::Surface *frame = nullptr;
+		if (current.media.baseName().hasSuffixIgnoreCase(".pcx")) {
+			if (!loadSceneImage(data, current.media, image, true))
+				return false;
+			frame = image.getSurface();
+			state.panorama.copyFrom(*frame);
+			_system->getPaletteManager()->setPalette(image.getPalette());
+		} else if (openSmacker(data, current.media, movie)) {
+			frame = movie.decodeNextFrame();
+			if (!frame)
+				return false;
+			state.videoOverlay.create(frame->w, frame->h, Graphics::PixelFormat::createFormatCLUT8());
+			state.videoOverlay.clear(255);
+			_system->getPaletteManager()->setPalette(movie.getPalette(), 0, 256);
+		}
+		if (!room || !frame || !enterOfficeView(data, section, script, *room, state, display))
+			return false;
+		const auto trigger = Common::find_if(room->events.begin(), room->events.end(), [address](const AgesEvent &event) {
+			return event.offset == address;
+		});
+		AgesPanorama next;
+		if (trigger != room->events.end()) {
+			const auto index = uint(trigger - room->events.begin());
+			registerViewHotspot(script, *room, index, state);
+			if (!runViewCalls(data, section, script, *room, index, state, {}, false, current.script, &next) ||
+			    next.script.empty())
+				return false;
+		} else {
+			Common::Array<Common::String> labels;
+			Common::Array<PanoramaHotspot> regions;
+			const auto links = linkedPanoramas(data, script, &current, current.script, current.media, labels, regions, &_flags, &_sceneFlags);
+			const auto link = Common::find_if(links.begin(), links.end(), [address](const PanoramaLink &candidate) {
+				return candidate.view.blockOffset == address;
+			});
+			if (link == links.end() || !walkScriptView(data, section, script, *room, *link, state, next, frame))
+				return false;
+		}
+		current = Common::move(next);
+	}
+	return true;
+}
+
+bool BlackDahliaEngine::verifyWinslowCabin(Common::FSDirectory &data, bool wrongDoors, const AgesPanorama *arrival,
+                                           AgesPanorama *departure) {
 	const auto section = readDiscSection(data, 10);
-	_sceneFlags["t02_room_assign"] = true; // Mode 84 verifies the desk that sets this flag.
 	AgesPanorama current, next;
+	if (arrival)
+		current = *arrival;
+	else
+		_sceneFlags["t02_room_assign"] = true; // Standalone fixture for the conductor's seating chart.
 	Common::Array<Audio::SoundHandle> samples;
 	AgesScript script;
-	if (!runScriptChain(data, "t04d", {}, "t04c", section, _flags, _sceneFlags, current, samples) ||
+	if ((!arrival && !runScriptChain(data, "t04d", {}, "t04c", section, _flags, _sceneFlags, current, samples)) ||
 	    current.blockOffset != 0x1361 || !loadAgesScript(data, current.script, script))
 		return false;
 	const auto click = [&](uint16 address, ViewInteractionState &state) {
@@ -15264,25 +15331,32 @@ bool BlackDahliaEngine::verifyWinslowCabin(Common::FSDirectory &data, bool wrong
 	    !next.script.baseName().equalsIgnoreCase("T04D.AEX") || next.blockOffset != 0x14cf)
 		return false;
 	debug(1, "Black Dahlia: verified Winslow's door, the two cabin papers and the return to T04D");
+	if (departure)
+		*departure = next;
 	return true;
 }
 
-bool BlackDahliaEngine::verifyLosAngelesArrival(Common::FSDirectory &data, bool solveCrate) {
+bool BlackDahliaEngine::verifyLosAngelesArrival(Common::FSDirectory &data, bool solveCrate, const AgesPanorama *arrival,
+                                                AgesPanorama *departure) {
 	const auto section = readDiscSection(data, 10);
-	if (solveCrate) {
-		if (!verifyWinslowCrate(data))
-			return false;
-	} else {
-		_flags[247] = true; // Isolate the train departure after the Winslow crate.
-	}
-	_sceneFlags["cin5t1a"] = true;
-	_sceneFlags["cin5t5a"] = true;
-	_sceneFlags["cin5t2b"] = true;
 	AgesPanorama current, seat, next;
+	if (arrival) {
+		current = *arrival;
+	} else {
+		if (solveCrate) {
+			if (!verifyWinslowCrate(data))
+				return false;
+		} else {
+			_flags[247] = true; // Standalone fixture for the solved crate.
+		}
+		_sceneFlags["cin5t1a"] = true;
+		_sceneFlags["cin5t5a"] = true;
+		_sceneFlags["cin5t2b"] = true;
+	}
 	Common::Array<Audio::SoundHandle> samples;
 	AgesScript script;
-	if (!runScriptChain(data, "t01", {}, "t04a", section, _flags, _sceneFlags, current, samples) ||
-	    current.blockOffset != 0x25dd || !loadAgesScript(data, current.script, script))
+	if ((!arrival && !runScriptChain(data, "t01", {}, "t04a", section, _flags, _sceneFlags, current, samples)) ||
+	    current.blockOffset != 0x25dd || !_flags.getValOrDefault(247) || !loadAgesScript(data, current.script, script))
 		return false;
 	const auto *room = findView(script, &current, current.media);
 	Image::PCXDecoder image;
@@ -15323,6 +15397,8 @@ bool BlackDahliaEngine::verifyLosAngelesArrival(Common::FSDirectory &data, bool 
 	    _flags.getValOrDefault(137) || _flags.getValOrDefault(138))
 		return false;
 	debug(1, "Black Dahlia: verified Alice's conversation, CD5B transfer and arrival in Los Angeles");
+	if (departure)
+		*departure = next;
 	return true;
 }
 
@@ -15439,13 +15515,16 @@ bool BlackDahliaEngine::verifyWarehouse(Common::FSDirectory &data) {
 	return true;
 }
 
-bool BlackDahliaEngine::verifyWinslowCrate(Common::FSDirectory &data) {
+bool BlackDahliaEngine::verifyWinslowCrate(Common::FSDirectory &data, const AgesPanorama *arrival) {
 	const auto section = readDiscSection(data, 10);
-	_sceneFlags["baggage_chart2"] = true; // Mode 87 opens the chart through its original hotspot.
 	AgesPanorama current, next;
+	if (arrival)
+		current = *arrival;
+	else
+		_sceneFlags["baggage_chart2"] = true; // Standalone fixture for the baggage chart.
 	Common::Array<Audio::SoundHandle> samples;
 	AgesScript script;
-	if (!runScriptChain(data, "t03", {}, "t02", section, _flags, _sceneFlags, current, samples) ||
+	if ((!arrival && !runScriptChain(data, "t03", {}, "t02", section, _flags, _sceneFlags, current, samples)) ||
 	    current.blockOffset != 0x2057 || !loadAgesScript(data, current.script, script))
 		return false;
 	const auto *room = findView(script, &current, current.media);
@@ -20651,6 +20730,44 @@ bool BlackDahliaEngine::runExtendedDiagnostics(Common::FSDirectory &data, int bo
 			_savePanorama = hallway;
 			_saveAvailable = true;
 			result = saveGameState(55, "T02");
+			_saveAvailable = false;
+		}
+	} else if (bootMode == 162) {
+		AgesPanorama hallway, cabinExit;
+		const uint16 route[] = {0x1b54, 0x19e0, 0x1422, 0x1698, 0x135b, 0x1212, 0x112b, 0x117d,
+		                        0x13cd, 0x11fc, 0x1115, 0x1167, 0x16bf, 0x14cf, 0x1361};
+		if (loadGameState(55).getCode() != Common::kNoError || !consumeLoadedGame(data, hallway) ||
+		    !hallway.script.baseName().equalsIgnoreCase("t02.aex") || !_sceneFlags.getValOrDefault("t02_room_assign") ||
+		    !followTrainRoute(data, route, ARRAYSIZE(route), hallway) ||
+		    !verifyWinslowCabin(data, false, &hallway, &cabinExit)) {
+			result = Common::Error(Common::kUnknownError, "Impossibile proseguire da T02 alla cabina di Winslow.");
+		} else {
+			_savePanorama = cabinExit;
+			_saveAvailable = true;
+			result = saveGameState(54, "T04D");
+			_saveAvailable = false;
+		}
+	} else if (bootMode == 163) {
+		AgesPanorama cabinExit, chart, losAngeles;
+		const uint16 towardBaggage[] = {0x16bf, 0x18a0, 0x198a, 0x11fc, 0x13cd, 0x1516, 0x15f0,
+		                                 0x1212, 0x135b, 0x152c, 0x1606};
+		const uint16 towardCrate[] = {0x19e0, 0x2057};
+		const uint16 towardDining[] = {0x19e0, 0x1422, 0x1698, 0x135b, 0x1212, 0x112b, 0x117d,
+		                                0x13cd, 0x11fc, 0x1115, 0x1167, 0x16bf, 0x14cf, 0x1361, 0x143b,
+		                                0x15b8, 0x13b3, 0x1244, 0x131e, 0x1412, 0x12c9, 0x115a, 0x1234,
+		                                0x1386, 0x123d, 0x1156, 0x11a8};
+		if (loadGameState(54).getCode() != Common::kNoError || !consumeLoadedGame(data, cabinExit) ||
+		    !cabinExit.script.baseName().equalsIgnoreCase("t04d.aex") || !_sceneFlags.getValOrDefault("cin5t5a") ||
+		    !followTrainRoute(data, towardBaggage, ARRAYSIZE(towardBaggage), cabinExit) ||
+		    !verifyBaggageCar(data, true, &cabinExit, &chart) ||
+		    !followTrainRoute(data, towardCrate, ARRAYSIZE(towardCrate), chart) || !verifyWinslowCrate(data, &chart) ||
+		    !followTrainRoute(data, towardDining, ARRAYSIZE(towardDining), chart) ||
+		    !verifyLosAngelesArrival(data, false, &chart, &losAngeles)) {
+			result = Common::Error(Common::kUnknownError, "Impossibile proseguire dalla cabina a Los Angeles.");
+		} else {
+			_savePanorama = losAngeles;
+			_saveAvailable = true;
+			result = saveGameState(53, "L01");
 			_saveAvailable = false;
 		}
 	} else {

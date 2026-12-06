@@ -986,3 +986,11 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 
 - Un clic sui comandi originali accanto a P2 torna all'inventario ed esegue il comando con lo stesso clic. La perdita del focus rilascia il tassello o la gemma. Il motore registra sul log un errore di transizione durante la partita e mantiene la finestra diagnostica nei modi di sviluppo.
 - Build Release x64 scummvm-l20-b6d031fbdd4b41a48aad54ae0bcc1cbf.exe. Rilevamento, modi 7, 8, 10, 20, 75 e avvio da salvataggio in %TEMP%/blackdahlia-tests-18a74938934f4aed8da706cc6c912587. La prova Windows --rune-mesh ha verificato lo scorrimento della lista al primo clic sulla freccia con P2 aperto. Log in %TEMP%/blackdahlia-live-cursor-jheg2dfy.
+
+## Cabina di Winslow, cassa P59 e arrivo a Los Angeles
+
+- Il modo 162 usa blackdahlia.055, risale i vagoni, apre la cabina di Winslow e legge entrambi i documenti. Riproduce CIN5T5A e torna a T04D/N2, dove scrive .054. Log in %TEMP%/blackdahlia-tests-f307660f4a564b259ce4c32eb8e7e569.
+- Il modo 163 riprende da .054 e usa gli indizi già ottenuti dal registro e dalla cabina. Torna dal conduttore per Collins, legge il registro dei bagagli, risolve P59 con i 19 clic e torna da Alice. Riproduce i tre argomenti, CIN5T1B1 e i tre segmenti di CIN5T1B2 prima di scrivere .053 in L01. Log in %TEMP%/blackdahlia-tests-4701d2c0c2654ff98d04a352a5314e73.
+- Le copie verificabili di .054 e .053 sono in D:/ScummVM-BlackDahlia-Build/checkpoints. Riprendere da .053 con il telefono dell'albergo e la spedizione del pacco dal deposito.
+
+- Build Release x64 del checkpoint scummvm-l20-2cbd5c194f874df59958be314ce7de89.exe. Rilevamento, modi 7, 20, 87 e 92 e avvio da salvataggio riusciti in %TEMP%/blackdahlia-tests-494e9728c2c442a998c9ef4f7cdeb27c.

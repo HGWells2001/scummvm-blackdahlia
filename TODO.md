@@ -79,3 +79,5 @@
 - [ ] Confrontare lo scorrimento e i limiti delle altre viste di tipo 4 con il codice nativo Windows. C06B/N6 usa le dimensioni originali e il modo 166 controlla la corrispondenza tra immagine e puntatore.
 
 - [ ] Completare il treno da blackdahlia.055. I modi 159–161 hanno collegato E14, il baule di Collins, i sei vagoni, lo spago e l'ufficio del conduttore nella stessa partita. Verificare cabina di Winslow, cassa P59 e arrivo a Los Angeles col salvataggio ottenuto in partita.
+
+- [ ] Verificare le varianti facoltative dei colloqui e dei bagagli. I modi 162 e 163 hanno collegato la cabina, il secondo colloquio, la cassa P59 e l'arrivo a Los Angeles a partire dal salvataggio ottenuto nella partita continua. Il primo percorso di Los Angeles riparte da blackdahlia.053.
