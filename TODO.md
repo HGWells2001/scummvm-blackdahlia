@@ -2,7 +2,7 @@
 
 - [ ] Completare il runtime AGES per gli altri contesti di chiamata, gli eventi e i comandi ancora privi di semantica. Sono verificati l'apertura, gli ingressi della prima mappa, il trasferimento C02A → CD1B → C09B in presenza dei prerequisiti, la biblioteca, il telefono di C06B, il santino di C07B, il recupero della foto dalla valigia P7 e il ritorno da Louie. Proseguire dall'identificazione in C03B e dall'uso della foto per entrare in C10B.
 - [ ] Completare il confronto visivo dell'incontro C10B con l'eseguibile originale. I modi 129 e 135 coprono i percorsi attraverso N2B e N3B fino a C12A. I modi 29 e 134 verificano la sconfitta a tempo e l'esaurimento dei sei colpi. Il modo 128 copre il colloquio con Merylo e il ramo vincente da Louie a C12A. Resta da provare il ramo diretto di sconfitta da N1.
-- [ ] Verificare anche la risposta alternativa del dialogo di C12A/N0 e i dettagli di N1. Il percorso PM212IA1 fino al primo panorama è verificato. Proseguire da C13A e C16A.
+- [ ] Verificare anche la risposta alternativa del dialogo di C12A/N0 e i dettagli di N1. Il percorso PM212IA1 fino al primo panorama e il proseguimento a C13A e C16A sono verificati.
 - [ ] Completare la presentazione dell'apertura. Applicare i sottotitoli e confrontare palette, audio e orientamento con l'originale. La proiezione ordinaria applica l'inquadratura verticale di `NEXTNODE` e permette di spostarla fino ai bordi superiore e inferiore. Completare l'ispezione dei dettagli e gli eventi al ritorno in `C01A/N1`.
 - [ ] Ricostruire le condizioni e la progressione di tutti i capitoli, inclusi i percorsi alternativi, i blocchi e il finale.
 - [ ] Confrontare visivamente orientamento, proiezione ordinaria, camera, input, puntatori, aree interattive e transizioni con l'originale. I panorami Smacker con fotogramma di raccordo ripetono il ciclo. Verificare anche la resa delle due risorse osservate senza fotogramma di raccordo e implementare le varianti di proiezione e movimento ancora mancanti. Includere il ritaglio della vista fissa C06S6 e la posizione del telefono.
@@ -28,7 +28,7 @@
 
 - [ ] Ottenere durante il gioco tutti i prerequisiti di CD2B. Il modo 35 verifica il rientro di C15A con i tre dialoghi e i flag necessari predisposti e l'arrivo in C15B. Il modo 40 verifica la cassaforte, il fascicolo e il passaggio a C12B. Restano gli altri dettagli dello studio, il confronto visivo e il percorso continuo.
 
-- [ ] Verificare insieme il percorso telefonico C17A, il carretto di C18A, il vaso e l'armadio di C19A. I modi 36–39 collaudano le singole sequenze, inclusi il numero errato e il trasferimento C17A → C18A.
+- [ ] Proseguire dal vaso all'armadio di C19A con la cassetta raccolta durante le indagini. Il modo 131 riparte dal salvataggio di C13A e verifica il colloquio di C15A, il fiammifero, la telefonata, il carretto e le tre visite al vaso. I modi 36–39 collaudano le singole sequenze, incluso il numero di telefono errato.
 
 - [ ] Completare il percorso di C26A e il ritorno a C13A. I modi 38 e 39 verificano le tre visite al vaso, le due chiavi, l'apertura dell'armadio e l'invito.
 
