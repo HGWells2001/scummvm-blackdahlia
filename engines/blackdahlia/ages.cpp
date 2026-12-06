@@ -1065,6 +1065,11 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 				pending.actions.push_back({AgesEntryAction::kTrunkTray, {}});
 			else if (command == 70 && !argument)
 				pending.actions.push_back({AgesEntryAction::kOverlayWallMap, {}});
+			else if (command == 76 && argument == 251) {
+				pending.actions.push_back({AgesEntryAction::kCuckooClock, {}, argument});
+				if (call)
+					suspend = {AgesCall::kCommand, pc->offset, init.offset, command, choiceEnd};
+			}
 			else if (command == 61 && argument > 0 && argument <= 0x7fff)
 				pending.actions.push_back({AgesEntryAction::kCountFreightFiles, {}, argument});
 			else if (command == 108 && !argument)

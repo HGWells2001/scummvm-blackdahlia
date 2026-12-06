@@ -320,12 +320,15 @@ private:
 	bool verifyLosAngelesCane(Common::FSDirectory &data);
 	bool verifyTelescopeDials(Common::FSDirectory &data, bool transfer);
 	bool verifyHouseFire(Common::FSDirectory &data, bool escape);
+	bool verifyCuckooClock(Common::FSDirectory &data);
 	bool finishHouseFire(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
 	                     const Common::Path &scriptPath);
 	bool showLosAngelesCane(Common::FSDirectory &data, bool verifyOnly);
 	bool overlayObservatoryMap(Common::FSDirectory &data, const Common::Path &section, const Graphics::Surface &map,
 	                           const Common::Point &origin, bool verifyOnly);
 	bool showTelescopeDials(Common::FSDirectory &data, const Common::Path &section, bool verifyOnly);
+	bool showCuckooClock(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
+	                    uint16 resultFlag, bool verifyOnly);
 	bool showTelescopeView(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
 	                       uint16 solvedFlag, bool verifyOnly);
 	bool visitLosAngelesWindow(Common::FSDirectory &data, const AgesPanorama &current, const AgesScript &script,
@@ -3015,6 +3018,7 @@ static bool isLosAngelesStudioDetail(const AgesBlock &detail) {
 
 static bool isLosAngelesEvidenceDetail(const AgesBlock &detail) {
 	return detail.media.hasPrefixIgnoreCase("l17z") || detail.media.hasPrefixIgnoreCase("l18z") ||
+	       detail.media.hasPrefixIgnoreCase("l21z") ||
 	       (detail.kind == 2 && detail.name.equalsIgnoreCase("trash") && detail.offset == 0x286f);
 }
 
@@ -4407,6 +4411,7 @@ static bool isPanoramaDocumentCall(const AgesScript &script, const AgesCall &cal
 	                  isLosAngelesPassDetail(*detail) || isLosAngelesHallDoor(*detail) || isLosAngelesRoomDetail(*detail) ||
 	                  isLosAngelesLockerDetail(*detail) || isLosAngelesStudioDetail(*detail) ||
 	                  isLosAngelesEvidenceDetail(*detail) || isBurningHouseDetail(*detail) ||
+	                  detail->name.equalsIgnoreCase("cuckoo_puzzle") ||
 	                  detail->media.equalsIgnoreCase("l02z1.pcx") ||
 	                  isSinglePageDocument(*detail));
 }
@@ -5094,6 +5099,14 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 				if (!showTelescopeView(data, section, flags, action.first, testDetail))
 					return false;
 				break;
+			case AgesEntryAction::kEmergencySave:
+				if (_playingStory && _saveAvailable)
+					saveAutosaveIfEnabled();
+				break;
+			case AgesEntryAction::kCuckooClock:
+				if (!showCuckooClock(data, section, flags, action.first, testDetail))
+					return false;
+				break;
 			case AgesEntryAction::kTreasureKeys:
 				if (!showTreasureKeys(data, section, flags, action.first, testDetail))
 					return false;
@@ -5237,6 +5250,17 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 				return false;
 			crate.actions.pop_back();
 			return apply(crate);
+		}
+		if (child->name.equalsIgnoreCase("cuckoo_puzzle")) {
+			AgesEntryResult clock;
+			AgesCall puzzle;
+			if (!script.executeViewInit(*child, {}, flags, scenes, clock, &puzzle) ||
+			    puzzle.kind != AgesCall::kCommand || puzzle.target != 76 || !apply(clock) ||
+			    !script.resumeCall(*child, puzzle, flags, scenes, clock))
+				return false;
+			if (!clock.actions.empty() && clock.actions.back().kind == AgesEntryAction::kCloseDetail)
+				clock.actions.pop_back();
+			return apply(clock);
 		}
 		AgesFlags originalFlags = Common::move(_flags);
 		AgesSceneFlags originalScenes = Common::move(_sceneFlags);
@@ -13512,6 +13536,187 @@ bool BlackDahliaEngine::showTelescopeView(Common::FSDirectory &data, const Commo
 	return false;
 }
 
+bool BlackDahliaEngine::showCuckooClock(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
+                                      uint16 resultFlag, bool verifyOnly) {
+	const auto package = section.join("PUZZLE/P76/PUZZLE.PL");
+	Image::PCXDecoder background, note;
+	Common::ScopedPtr<Common::SeekableReadStream> backgroundFile(openPuzzleMember(data, package, "P76_BG.PCX"));
+	Common::ScopedPtr<Common::SeekableReadStream> noteFile(openPuzzleMember(data, package, "P76_NOTE.PCX"));
+	if (!backgroundFile || !noteFile || !loadSceneImage(*backgroundFile, background) ||
+	    !loadSceneImage(*noteFile, note) || background.getSurface()->w != 600 || background.getSurface()->h != 450 ||
+	    note.getSurface()->w != 600 || note.getSurface()->h != 450)
+		return false;
+
+	const char *const names[] = {"P76_MIN.SMK", "P76_HOUR.SMK", "P76_DOOR.SMK"};
+	const uint counts[] = {24, 24, 89};
+	const Common::Point sizes[] = {{144, 144}, {144, 144}, {128, 220}};
+	Common::Array<Graphics::ManagedSurface> frames[ARRAYSIZE(names)];
+	for (uint i = 0; i < ARRAYSIZE(names); ++i) {
+		auto *file = openPuzzleMember(data, package, names[i]);
+		Video::SmackerDecoder clip;
+		if (!file || !clip.loadStream(file) || clip.getFrameCount() != counts[i] ||
+		    clip.getWidth() != sizes[i].x || clip.getHeight() != sizes[i].y)
+			return false;
+		frames[i].resize(counts[i]);
+		for (auto &frame : frames[i]) {
+			const auto *picture = clip.decodeNextFrame();
+			if (!picture)
+				return false;
+			frame.copyFrom(*picture);
+		}
+	}
+
+	const Common::Point origin(20, 15), hands(271, 84), door(275, 240), centre(338, 157);
+	const Common::Rect noteBounds(189, 270, 281, 395);
+	const Common::Rect leftExit(20, 15, 134, 465), rightExit(475, 15, 615, 465);
+	const auto canLeave = [&](const Common::Point &pos) { return leftExit.contains(pos) || rightExit.contains(pos); };
+	uint hand[2] = {1, 19};
+	int doorFrame = 0;
+	bool doorMoving = false;
+	bool reading = false;
+	uint32 nextDoorFrame = 0;
+	Graphics::ManagedSurface frame;
+	Audio::SoundHandle effects;
+	const auto sound = [&](const char *name) {
+		auto *file = openPuzzleMember(data, package, name);
+		auto *sample = file ? Audio::makeWAVStream(file, DisposeAfterUse::YES) : nullptr;
+		if (sample) {
+			_mixer->stopHandle(effects);
+			_mixer->playStream(Audio::Mixer::kSFXSoundType, &effects, sample);
+		}
+	};
+	const auto draw = [&]() {
+		if (reading) {
+			frame.copyFrom(*note.getSurface());
+		} else {
+			frame.copyFrom(*background.getSurface());
+			frame.blitFrom(frames[2][doorFrame], door - origin);
+			frame.transBlitFrom(frames[0][hand[0] - 1], hands - origin, 255);
+			frame.transBlitFrom(frames[1][hand[1] - 1], hands - origin, 255);
+		}
+		_system->getPaletteManager()->setPalette(reading ? note.getPalette() : background.getPalette());
+		_system->copyRectToScreen(frame.getPixels(), frame.pitch, origin.x, origin.y, frame.w, frame.h);
+	};
+	const auto turn = [&](uint index, int direction, bool audible) {
+		const uint previous = hand[index];
+		hand[index] = (int(previous) + 23 + direction) % 24 + 1;
+		if (audible)
+			sound("P76TICK.WAV");
+		// VA 0x434d20 opens the door when the minute hand crosses its start
+		// clockwise at an odd hour index. The solution expires when it closes.
+		if (!doorMoving && index == 0 && previous == 24 && hand[0] == 1 && (hand[1] & 1)) {
+			doorMoving = true;
+			nextDoorFrame = _system->getMillis() + 50;
+			if (audible)
+				sound("P76OPEN.WAV");
+		}
+		draw();
+	};
+	const auto solved = [&]() { return doorMoving && hand[0] == 23 && hand[1] == 11; };
+	_system->fillScreen(0);
+	draw();
+	if (verifyOnly) {
+		for (uint i = 0; i < 8; ++i)
+			turn(1, -1, false);
+		turn(0, -1, false);
+		turn(0, -1, false);
+		if (solved() || hand[0] != 23 || hand[1] != 11)
+			return false;
+		turn(0, 1, false);
+		turn(0, 1, false);
+		if (!doorMoving)
+			return false;
+		turn(0, -1, false);
+		turn(0, -1, false);
+		flags[resultFlag] = solved();
+		_system->updateScreen();
+		debug(1, "Black Dahlia: verified P76 hand wrap, the cuckoo door and timed solution");
+		return flags.getValOrDefault(resultFlag);
+	}
+
+	ScriptMouse mouse(data);
+	if (!mouse.showDefault())
+		return false;
+	const auto handAt = [&](const Common::Point &pointer) -> int {
+		const auto local = pointer - hands;
+		if (!Common::Rect(144, 144).contains(local))
+			return -1;
+		for (int i = 1; i >= 0; --i) {
+			if (frames[i][hand[i] - 1].getPixel(local.x, local.y) != 255)
+				return i;
+		}
+		return -1;
+	};
+	const auto angle = [&](const Common::Point &p) {
+		return int(lround(atan2(centre.y - p.y, p.x - centre.x) * (180.0 / M_PI)));
+	};
+	int held = -1;
+	int previousAngle = 0;
+	bool closed = false;
+	while (!closed && !shouldQuit()) {
+		updateSceneMusic();
+		const uint32 now = _system->getMillis();
+		if (doorMoving && int32(now - nextDoorFrame) >= 0) {
+			const uint ticks = (now - nextDoorFrame) / 50 + 1;
+			nextDoorFrame += ticks * 50;
+			const int previous = doorFrame;
+			doorFrame += ticks;
+			if (previous < 57 && doorFrame >= 57)
+				_mixer->stopHandle(effects);
+			if (doorFrame >= int(counts[2])) {
+				doorFrame = 0;
+				doorMoving = false;
+				sound("P76CLOSE.WAV");
+			}
+			draw();
+		}
+		Common::Event event;
+		while (!closed && _eventMan->pollEvent(event)) {
+			if (event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE) {
+				closed = true;
+			} else if (event.type == Common::EVENT_LBUTTONDOWN && !reading) {
+				held = handAt(event.mouse);
+				previousAngle = angle(event.mouse);
+			} else if (event.type == Common::EVENT_MOUSEMOVE && held >= 0) {
+				const int current = angle(event.mouse);
+				const int delta = (current - previousAngle + 540) % 360 - 180;
+				if (ABS(delta) > 8) {
+					turn(held, delta < 0 ? 1 : -1, true);
+					previousAngle = current;
+				}
+			} else if (event.type == Common::EVENT_LBUTTONUP) {
+				if (reading) {
+					reading = false;
+					draw();
+				} else if (held >= 0 && solved()) {
+					flags[resultFlag] = true;
+					closed = true;
+				} else if (held < 0 && canLeave(event.mouse)) {
+					closed = true;
+				} else if (held < 0 && !doorMoving && noteBounds.contains(event.mouse)) {
+					reading = true;
+					draw();
+				}
+				held = -1;
+			} else if (event.type == Common::EVENT_FOCUS_LOST) {
+				held = -1;
+			}
+		}
+		const auto pointer = _eventMan->getMousePos();
+		if (reading || canLeave(pointer))
+			mouse.select(11);
+		else if (held >= 0 || handAt(pointer) >= 0 || (!doorMoving && noteBounds.contains(pointer)))
+			mouse.select(9);
+		else
+			mouse.showDefault();
+		mouse.advance(now);
+		_system->updateScreen();
+		_system->delayMillis(10);
+	}
+	_mixer->stopHandle(effects);
+	return !shouldQuit();
+}
+
 bool BlackDahliaEngine::showLosAngelesCane(Common::FSDirectory &data, bool verifyOnly) {
 	const Common::Path folder("BDAHLIA/INVENTOR/PUZZLE/P67");
 	Common::ScopedPtr<Common::FSDirectory> assets(data.getSubDirectory(folder));
@@ -13777,6 +13982,33 @@ bool BlackDahliaEngine::verifyHouseFire(Common::FSDirectory &data, bool escape) 
 		return false;
 	}
 	return finishHouseFire(data, section, script, scriptPath);
+}
+
+bool BlackDahliaEngine::verifyCuckooClock(Common::FSDirectory &data) {
+	const auto section = readDiscSection(data, 12);
+	const Common::Path scriptPath("BDAHLIA/SCRIPT/L21.AEX");
+	AgesScript script;
+	if (section.empty() || !loadAgesScript(data, scriptPath, script))
+		return false;
+	const AgesPanorama hall{scriptPath, section.appendComponent("L21S1.SMK"), 0x0789};
+	const auto *room = findView(script, &hall, hall.media);
+	if (!room)
+		return false;
+	const auto clock = Common::find_if(room->events.begin(), room->events.end(),
+	                                 [](const AgesEvent &event) { return event.offset == 0x0865; });
+	if (clock == room->events.end())
+		return false;
+	const uint index = clock - room->events.begin();
+	ViewInteractionState state;
+	state.enabled[index] = true;
+	AgesPanorama next;
+	if (!supportsViewHotspot(script, *room, index) ||
+	    !runViewCalls(data, section, script, *room, index, state, {}, true, scriptPath, &next) ||
+	    !_flags.getValOrDefault(251) || !next.script.baseName().equalsIgnoreCase("L22.AEX") ||
+	    next.blockOffset != 0x0d5b)
+		return false;
+	debug(1, "Black Dahlia: verified the cuckoo clock solution and arrival in L22/N1");
+	return true;
 }
 
 bool BlackDahliaEngine::verifyC22C(Common::FSDirectory &data) {
@@ -15037,7 +15269,8 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	                        scriptName.equalsIgnoreCase("L10.AEX") || hotelWindow || scriptName.equalsIgnoreCase("L12.AEX") ||
 	                        scriptName.equalsIgnoreCase("L14.AEX") || scriptName.equalsIgnoreCase("L15.AEX") ||
 	                        scriptName.equalsIgnoreCase("L16.AEX") || scriptName.equalsIgnoreCase("L17.AEX") ||
-	                        scriptName.equalsIgnoreCase("L18.AEX") || scriptName.equalsIgnoreCase("L20.AEX");
+	                        scriptName.equalsIgnoreCase("L18.AEX") || scriptName.equalsIgnoreCase("L20.AEX") ||
+	                        scriptName.equalsIgnoreCase("L21.AEX");
 	const bool baggage = scriptName.equalsIgnoreCase("T03.AEX");
 	const bool train = scriptName.equalsIgnoreCase("T01.AEX") || scriptName.equalsIgnoreCase("T02.AEX") || scriptName.equalsIgnoreCase("T05.AEX") ||
 	                   baggage || scriptName.hasPrefixIgnoreCase("T04");
@@ -15901,6 +16134,9 @@ Common::Error BlackDahliaEngine::run() {
 		if (section.empty() || !map || !showPagedDocument(data, section, script, *map, true) ||
 		    !showPagedDocument(data, section, script, *map, true))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare la lente sulla mappa di L17.");
+	} else if (bootMode == 113) {
+		if (!verifyCuckooClock(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare l'orologio a cucù e il passaggio a L22.");
 	} else if (bootMode == 111 || bootMode == 112) {
 		if (!verifyHouseFire(data, bootMode == 112))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il ritratto e l'incendio in L20.");
