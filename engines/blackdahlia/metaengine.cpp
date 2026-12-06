@@ -406,6 +406,8 @@ private:
 	                      uint16 resultFlag, bool verifyOnly);
 	bool showDoorSymbols(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
 	                     uint16 resultFlag, bool verifyOnly);
+	bool showPipeValves(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
+	                    uint16 resultFlag, bool verifyOnly = false);
 	bool showWindowShutter(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
 	                       uint16 window, uint16 resultFlag, bool verifyOnly);
 	bool runExtendedDiagnostics(Common::FSDirectory &data, int bootMode, Common::Error &result);
@@ -4883,7 +4885,7 @@ static bool isPanoramaDocumentCall(const AgesScript &script, const AgesCall &cal
 }
 
 static bool isPanoramaPuzzleCall(const AgesCall &call) {
-	return call.kind == AgesCall::kCommand && (call.target == 21 || call.target == 27 || call.target == 29 || call.target == 35 ||
+	return call.kind == AgesCall::kCommand && (call.target == 21 || call.target == 27 || call.target == 29 || call.target == 32 || call.target == 35 ||
 	       call.target == 38 || call.target == 39 || call.target == 40 || call.target == 41 || call.target == 42 ||
 	       call.target == 44 || call.target == 73);
 }
@@ -5568,6 +5570,10 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 				break;
 			case AgesEntryAction::kTelescopeDials:
 				if (!showTelescopeDials(data, section, testDetail))
+					return false;
+				break;
+			case AgesEntryAction::kPipeValves:
+				if (!showPipeValves(data, section, flags, action.first, testDetail))
 					return false;
 				break;
 			case AgesEntryAction::kWindowShutters:
@@ -12596,6 +12602,243 @@ bool BlackDahliaEngine::showWindowShutter(Common::FSDirectory &data, const Commo
 	return !shouldQuit();
 }
 
+bool BlackDahliaEngine::showPipeValves(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
+                                       uint16 resultFlag, bool verifyOnly) {
+	const auto folder = section.join("PUZZLE/P32");
+	const auto pack = folder.appendComponent("PUZZLE.PL");
+	Common::File file;
+	Common::INIFile config;
+	if (!file.open(folder.appendComponent("P32.INI"), data) || !config.loadFromStream(file))
+		return false;
+	const auto number = [&](const Common::String &group, const Common::String &key, int low, int high, int &value) {
+		Common::String text;
+		if (!config.getKey(key, group, text))
+			return false;
+		text.trim();
+		char *end;
+		const long parsed = strtol(text.c_str(), &end, 10);
+		if (end == text.c_str() || *end || parsed < low || parsed > high)
+			return false;
+		value = parsed;
+		return true;
+	};
+
+	const uint valveCount = 4;
+	const uint gaugeFrames = 21;
+	int answer, pressure[valveCount], step[valveCount][valveCount];
+	if (!number("ANSWER", "num", 1, gaugeFrames, answer))
+		return false;
+	for (uint i = 0; i < valveCount; ++i) {
+		if (!number("GAUGE", Common::String::format("start %u", i), 1, 400, pressure[i]))
+			return false;
+		const auto wheel = Common::String::format("WHEEL %u", i);
+		for (uint j = 0; j < valveCount; ++j) {
+			if (!number(wheel, Common::String::format("gauge %u", j), -400, 400, step[i][j]))
+				return false;
+		}
+	}
+
+	Common::ScopedPtr<Common::SeekableReadStream> backgroundFile(openPuzzleMember(data, pack, "P32_BG.PCX"));
+	Image::PCXDecoder background;
+	if (!backgroundFile || !background.loadStream(*backgroundFile) ||
+	    background.getSurface()->w != 600 || background.getSurface()->h != 450)
+		return false;
+	const auto palette = background.getPalette();
+	Graphics::ManagedSurface valves[valveCount][4], gauges[valveCount][gaugeFrames], reference;
+	const auto loadSprite = [&](const Common::String &name, Graphics::ManagedSurface &surface) {
+		Common::ScopedPtr<Common::SeekableReadStream> member(openPuzzleMember(data, pack, name));
+		return member && loadPaddedPbm(*member, surface);
+	};
+	if (!loadSprite("P32_ANS.BBM", reference))
+		return false;
+	for (uint i = 0; i < valveCount; ++i) {
+		for (uint j = 0; j < 4; ++j) {
+			if (!loadSprite(Common::String::format("P32_W%u%u.BBM", i, j), valves[i][j]))
+				return false;
+		}
+		Video::SmackerDecoder clip;
+		auto *member = openPuzzleMember(data, pack, Common::String::format("P32_%u.SMK", i));
+		if (!member || !clip.loadStream(member) || clip.getFrameCount() != gaugeFrames)
+			return false;
+		for (auto &frame : gauges[i]) {
+			const auto *picture = clip.decodeNextFrame();
+			if (!picture || picture->format.bytesPerPixel != 1 || !clip.getPalette())
+				return false;
+			frame.copyFrom(*picture);
+			remapInterfaceBitmap(frame, clip.getPalette(), palette, -1);
+		}
+	}
+
+	// The PE tables at 0x498170, 0x498198 and 0x4981c8 store y before x.
+	const Common::Point origin(20, 15), referencePosition(246, 355);
+	const Common::Point gaugePositions[valveCount] = {{46, 170}, {280, 112}, {480, 38}, {520, 112}};
+	const Common::Point valvePositions[valveCount] = {{10, 306}, {198, 253}, {336, 360}, {503, 298}};
+	const Common::Point centers[valveCount] = {{71, 373}, {262, 323}, {390, 420}, {565, 363}};
+	const Common::Rect exitRegion(20, 15, 620, 42);
+	int rotations[valveCount] = {};
+	const auto turn = [&](uint valve, int direction) {
+		const int next = rotations[valve] + direction;
+		if (next < 0 || next > 401)
+			return false;
+		rotations[valve] = next;
+		for (uint i = 0; i < valveCount; ++i)
+			pressure[i] = CLIP(pressure[i] + direction * step[valve][i], 1, 400);
+		return true;
+	};
+	const auto solved = [&]() {
+		for (int value : pressure) {
+			if (value / 20 + 1 != answer)
+				return false;
+		}
+		return true;
+	};
+	const auto angle = [&](uint valve, const Common::Point &pos) {
+		const auto delta = pos - centers[valve];
+		return atan2(-double(delta.x), double(delta.y)) * (180.0 / 3.14159265358979323846);
+	};
+	const auto dragTo = [&](uint valve, const Common::Point &pos, double &previous) {
+		const double current = angle(valve, pos);
+		double movement = current - previous;
+		if (movement > 180)
+			movement -= 360;
+		else if (movement < -180)
+			movement += 360;
+		const int direction = movement > 8 ? -1 : movement < -8 ? 1 : 0;
+		if (!direction || !turn(valve, direction))
+			return 0;
+		previous = current;
+		return direction;
+	};
+
+	if (verifyOnly) {
+		if (solved() || turn(0, -1))
+			return false;
+		double previous = angle(0, centers[0] + Common::Point(1, -30));
+		if (dragTo(0, centers[0] + Common::Point(-1, -30), previous) ||
+		    dragTo(0, centers[0] + Common::Point(-10, -30), previous) != 1)
+			return false;
+		for (uint i = 0; i < 4; ++i)
+			turn(0, 1);
+		for (uint i = 0; i < 26; ++i)
+			turn(3, 1);
+		if (pressure[2] != 400)
+			return false;
+		for (uint i = 0; i < 22; ++i)
+			turn(2, 1);
+		for (uint i = 0; i < 25; ++i)
+			turn(1, 1);
+		if (pressure[3] != 1 || solved())
+			return false;
+		for (uint i = 0; i < 15; ++i)
+			turn(1, -1);
+		for (uint i = 0; i < 5; ++i)
+			turn(0, -1);
+		if (!solved())
+			return false;
+		flags[resultFlag] = true;
+		debug(1, "Black Dahlia: verified original P32 valve travel, pressure bounds and gauge solution");
+		return true;
+	}
+
+	ScriptMouse mouse(data);
+	if (!mouse.showDefault())
+		return false;
+	Graphics::ManagedSurface screen(kWidth, kHeight, Graphics::PixelFormat::createFormatCLUT8());
+	const auto draw = [&]() {
+		screen.clear(0);
+		screen.blitFrom(*background.getSurface(), origin);
+		screen.transBlitFrom(reference, origin + referencePosition, 255);
+		for (uint i = 0; i < valveCount; ++i) {
+			screen.blitFrom(gauges[i][pressure[i] / 20], origin + gaugePositions[i]);
+			screen.transBlitFrom(valves[i][rotations[i] % 4], origin + valvePositions[i], 255);
+		}
+		_system->copyRectToScreen(screen.getPixels(), screen.pitch, 0, 0, kWidth, kHeight);
+		_system->updateScreen();
+	};
+	const auto valveAt = [&](const Common::Point &pos) {
+		for (uint i = 0; i < valveCount; ++i) {
+			const auto local = pos - origin - valvePositions[i];
+			const auto &picture = valves[i][rotations[i] % 4];
+			if (local.x >= 0 && local.y >= 0 && local.x < picture.w && local.y < picture.h)
+				return int(i);
+		}
+		return -1;
+	};
+	Audio::SoundHandle effects;
+	const auto play = [&](const char *name) {
+		auto *member = openPuzzleMember(data, pack, name);
+		if (auto *wave = member ? Audio::makeWAVStream(member, DisposeAfterUse::YES) : nullptr) {
+			_mixer->stopHandle(effects);
+			_mixer->playStream(Audio::Mixer::kSFXSoundType, &effects, wave);
+		}
+	};
+	_system->getPaletteManager()->setPalette(palette);
+	draw();
+	debug(1, "Black Dahlia: opened original P32 pipe valves");
+	int active = -1;
+	int lastDirection = 0;
+	double previous = 0;
+	bool closed = false;
+	while (!closed && !shouldQuit()) {
+		updateSceneMusic();
+		Common::Event event;
+		while (!closed && _eventMan->pollEvent(event)) {
+			switch (event.type) {
+			case Common::EVENT_MOUSEMOVE: {
+				const int direction = active < 0 ? 0 : dragTo(active, event.mouse, previous);
+				if (direction) {
+					draw();
+					if (direction != lastDirection)
+						play(direction > 0 ? "P32STEM2.WAV" : "P32STEAM.WAV");
+					lastDirection = direction;
+				}
+				if (active >= 0 || valveAt(event.mouse) >= 0)
+					mouse.select(9);
+				else if (exitRegion.contains(event.mouse))
+					mouse.select(11);
+				else
+					mouse.showDefault();
+				break;
+			}
+			case Common::EVENT_LBUTTONDOWN:
+				active = valveAt(event.mouse);
+				if (active >= 0) {
+					previous = angle(active, event.mouse);
+					lastDirection = 0;
+					play("P32WHEEL.WAV");
+				}
+				break;
+			case Common::EVENT_LBUTTONUP:
+				if (active >= 0 && solved()) {
+					flags[resultFlag] = true;
+					debug(1, "Black Dahlia: solved original P32 pipe valves");
+					closed = true;
+				} else if (active < 0 && exitRegion.contains(event.mouse)) {
+					closed = true;
+				}
+				active = -1;
+				break;
+			case Common::EVENT_FOCUS_LOST:
+				active = -1;
+				break;
+			case Common::EVENT_RBUTTONUP:
+				closed = true;
+				break;
+			case Common::EVENT_KEYDOWN:
+				closed = event.kbd.keycode == Common::KEYCODE_ESCAPE;
+				break;
+			default:
+				break;
+			}
+		}
+		mouse.advance(_system->getMillis());
+		_system->updateScreen();
+		_system->delayMillis(10);
+	}
+	_mixer->stopHandle(effects);
+	return !shouldQuit();
+}
+
 bool BlackDahliaEngine::verifyC29Sullivan(Common::FSDirectory &data, AgesPanorama *departure) {
 	const auto section = readDiscSection(data, 5);
 	const Common::Point police(74, 160);
@@ -19066,6 +19309,27 @@ bool BlackDahliaEngine::runExtendedDiagnostics(Common::FSDirectory &data, int bo
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare le imposte di C33A.");
 		else
 			debug(1, "Black Dahlia: verified the original P29 window clue");
+	} else if (bootMode == 146 || bootMode == 147) {
+		const auto section = readDiscSection(data, 6);
+		bool verified = !section.empty();
+		if (verified && bootMode == 146) {
+			AgesScript script;
+			AgesSceneFlags scenes;
+			AgesEntryResult plan;
+			AgesCall call;
+			scenes["jp336a"] = true;
+			verified = loadAgesScript(data, Common::Path("BDAHLIA/SCRIPT/C35B.AEX"), script);
+			const auto room = Common::find_if(script.blocks.begin(), script.blocks.end(), [](const AgesBlock &block) {
+				return block.kind == 3 && block.offset == 0x4050;
+			});
+			verified = verified && room != script.blocks.end() && script.executeViewEvent(*room, 0, _flags, scenes, plan, &call) &&
+			           call.kind == AgesCall::kCommand && call.target == 32 && call.instruction == 0x40a1 &&
+			           plan.actions.size() == 1 && plan.actions[0].kind == AgesEntryAction::kPipeValves &&
+			           plan.actions[0].first == 230;
+		}
+		if (!verified || !showPipeValves(data, section, _flags, 230, bootMode == 146) ||
+		    (bootMode == 146 && !_flags[230]))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare le valvole di C35B.");
 	} else {
 		return false;
 	}

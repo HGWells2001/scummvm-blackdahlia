@@ -1009,6 +1009,12 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 				pending.actions.push_back({AgesEntryAction::kLoadCursor, Common::move(media), argument});
 				break;
 			}
+			if (command == 32 && argument == 230 && record[8] == 1 && !READ_LE_UINT16(record + 9)) {
+				pending.actions.push_back({AgesEntryAction::kPipeValves, {}, argument});
+				if (call)
+					suspend = {AgesCall::kCommand, pc->offset, init.offset, command, choiceEnd};
+				break;
+			}
 			if (command == 29 && record[8] == 1 && argument >= 1 && argument <= 9 && READ_LE_UINT16(record + 9) == 229) {
 				pending.actions.push_back({AgesEntryAction::kWindowShutters, {}, argument, 229});
 				if (call)

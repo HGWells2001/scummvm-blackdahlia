@@ -429,3 +429,9 @@ L09 chiama i sottomenu di Ike dal gestore a 0x21fb. L'opcode 0x3b chiude a 0x41a
 L11 entra in quattro viste di tipo 4 da 600×600. Gli eventi di L11Z1, L11Z1A1, L11Z1B1 e L11Z1C1 riproducono tre clip Smacker da 4, 21 e 13 fotogrammi. La vista fissa scorre sulle 120 righe eccedenti a 640×480. La stessa riga iniziale vale per presentazione, puntatore e clic. La geometria e il trascinamento vanno ancora confrontati con la versione Windows. Il passaggio finale a 0x0c91 trasferisce a L12. In L12 il dettaglio a 0x0aad consegna la chiave 145 e registra JP612B. Il ritorno richiama L11 con from_l12.
 
 Nella stazione L14 controlla 145 prima di abilitare i gruppi di armadietti. L'armadietto 37 a 0x1b6a riproduce JP614A e apre es_locker. L'evento della ricevuta a 0x1d6f registra 144 e abilita L15 con 73. Gli altri armadietti riproducono JP614B.
+
+### Valvole e manometri P32
+
+Il PE italiano (SHA-256 `df9a2634e3f6403d37a019a28b2a16ea53e66fbbdbd1fb647fb29cde810c9c43`) smista il comando 32 da `0x4078ad` a `0x42498c`. C35B/N27 lo avvia a `0x40a1` con il flag 230. Le tabelle `0x498170`, `0x498198` e `0x4981c8` danno rispettivamente le posizioni dei manometri, le origini delle valvole e i centri per l'angolo del mouse. Il riferimento usa P32_ANS.BBM alle coordinate locali (246, 355).
+
+Il trascinamento supera otto gradi per ogni avanzamento. I tratti `0x425260` e `0x42541e` impongono gli arresti delle valvole. P32.INI imposta le pressioni e i coefficienti per ciascuna valvola. Il motore limita le pressioni fra 1 e 400. La divisione intera per 20 seleziona uno di 21 fotogrammi e il confronto originale a `0x425656` usa il numero di fotogramma a partire da 1. Il rilascio con tutti e quattro i manometri sulla tacca di riferimento assegna il flag 230. La soluzione è stata verificata con clic e trascinamento sul desktop Windows nelle risorse originali.

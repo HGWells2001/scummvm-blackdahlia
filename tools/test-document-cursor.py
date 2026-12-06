@@ -10,6 +10,7 @@ import argparse
 import ctypes as c
 from ctypes import wintypes as w
 import gzip
+import math
 import os
 import pathlib
 import re
@@ -36,6 +37,7 @@ fixtures.add_argument("--dialogue", action="store_true", help="test the original
 fixtures.add_argument("--subtitles", action="store_true", help="test the subtitles of the original library interview")
 fixtures.add_argument("--inventory-scroll", action="store_true", help="test the original inventory list and scroll buttons")
 fixtures.add_argument("--window-shutter", action="store_true", help="test the original P29 shutter drag")
+fixtures.add_argument("--pipe-valves", action="store_true", help="test the original P32 valve drag and solution")
 args = parser.parse_args()
 if args.telegram_save and (args.fullscreen or args.backend != "opengl"):
     parser.error("The P68 inventory test uses a windowed OpenGL build")
@@ -81,6 +83,9 @@ elif args.inventory_scroll:
 elif args.window_shutter:
     startup = "--boot-param=143"
     ready = "opened original P29 shutter 9"
+elif args.pipe_valves:
+    startup = "--boot-param=147"
+    ready = "opened original P32 pipe valves"
 p = subprocess.Popen(
     [args.exe, f"--path={args.data}", f"--config={ini}", f"--savepath={work}",
      f"--logfile={log}", "--debuglevel=1",
@@ -294,6 +299,32 @@ try:
         assert p.wait(timeout=8) == 0
         assert "verified the original P29 window clue" in content()
         print("Original P29 shutter followed the drag, closed after a partial release, and revealed the clue.")
+    elif args.pipe_valves:
+        def rotate(center, steps):
+            cx, cy = center
+            move(cx, cy + 26)
+            u.mouse_event(0x0002, 0, 0, 0, 0)
+            for i in range(1, abs(steps) + 1):
+                angle = math.radians(-i * 20 if steps > 0 else i * 20)
+                move(round(cx - 26 * math.sin(angle)), round(cy + 26 * math.cos(angle)))
+            u.mouse_event(0x0004, 0, 0, 0, 0)
+
+        centers = [(71, 373), (262, 323), (390, 420), (565, 363)]
+        first_gauge = (*position(499, 53), *position(567, 125))
+        verify((190, 130), (425, 240))
+        before = capture().crop(first_gauge)
+        rotate(centers[0], -2)
+        assert not ImageChops.difference(before, capture().crop(first_gauge)).getbbox(), "The valve passed its stop"
+        rotate(centers[0], 5)
+        assert ImageChops.difference(before, capture().crop(first_gauge)).getbbox(), "The gauge did not follow the drag"
+        rotate(centers[3], 26)
+        rotate(centers[2], 22)
+        rotate(centers[1], 25)
+        rotate(centers[1], -15)
+        rotate(centers[0], -5)
+        assert p.wait(timeout=8) == 0
+        assert "solved original P32 pipe valves" in content()
+        print("Original P32 tested with the mouse, including the stop, gauge changes and full solution.")
     elif args.inventory_scroll:
         click(571, 413)
         wait_for(lambda: "played the original inventory rejection sound" in content())
