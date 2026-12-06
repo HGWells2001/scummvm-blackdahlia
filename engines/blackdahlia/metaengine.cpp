@@ -17071,7 +17071,9 @@ int BlackDahliaEngine::runSaveMenu(Common::FSDirectory &data, bool saving) {
 		}
 	}
 	const auto &palette = background.getPalette();
-	const auto *font = FontMan.getFontByUsage(Graphics::FontManager::kBigGUIFont);
+	InterfaceFont font;
+	if (!font.load(data, Common::Path("BDAHLIA/INTERFAC/CASUAL.FNT")))
+		return -1;
 	const byte ink = palette.findBestColor(245, 238, 210);
 	const byte paperInk = palette.findBestColor(50, 37, 27);
 	const uint pageSize = 9;
@@ -17086,8 +17088,8 @@ int BlackDahliaEngine::runSaveMenu(Common::FSDirectory &data, bool saving) {
 	Graphics::ManagedSurface frame;
 	const auto draw = [&]() {
 		frame.copyFrom(*background.getSurface());
-		font->drawString(frame.surfacePtr(), Common::String::format("%u", page + 1),
-		                 pageMarker.left, pageMarker.top + 27, pageMarker.width(), paperInk, Graphics::kTextAlignCenter);
+		font.drawString(frame.surfacePtr(), Common::String::format("%u", page + 1),
+		                pageMarker.left, pageMarker.top + 27, pageMarker.width(), paperInk, Graphics::kTextAlignCenter);
 		for (uint i = 0; i < pageSize && page * pageSize + i < saves.size(); ++i) {
 			const auto box = card(i);
 			const auto &save = saves[page * pageSize + i];
@@ -17104,8 +17106,8 @@ int BlackDahliaEngine::runSaveMenu(Common::FSDirectory &data, bool saving) {
 					}
 				}
 			}
-			font->drawString(frame.surfacePtr(), save.getDescription(), box.left + 4, box.top + 107,
-			                 box.width() - 8, ink, Graphics::kTextAlignCenter);
+			font.drawString(frame.surfacePtr(), Common::U32String(save.getDescription(), Common::kUtf8),
+			                box.left + 4, box.top + 107, box.width() - 8, ink, Graphics::kTextAlignCenter);
 		}
 		_system->getPaletteManager()->setPalette(palette);
 		_system->copyRectToScreen(frame.getPixels(), frame.pitch, 0, 0, frame.w, frame.h);
