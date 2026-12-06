@@ -292,12 +292,12 @@ private:
 	bool verifyHolyCard(Common::FSDirectory &data, bool continuous = false);
 	bool inspectInventoryDocument(Common::FSDirectory &data, uint16 item, bool verifyOnly = false);
 	uint16 chooseInventoryItem(Common::FSDirectory &data, const AgesFlags &flags);
-	bool verifyErnieSatchel(Common::FSDirectory &data, bool continuous = false);
-	bool verifyPhotoIdentification(Common::FSDirectory &data);
+	bool verifyErnieSatchel(Common::FSDirectory &data, AgesPanorama *departure = nullptr);
+	bool verifyPhotoIdentification(Common::FSDirectory &data, AgesPanorama *departure = nullptr);
 	bool verifyMeryloComplaint(Common::FSDirectory &data);
-	bool verifyPhotoHandoff(Common::FSDirectory &data);
+	bool verifyPhotoHandoff(Common::FSDirectory &data, const AgesPanorama *arrival = nullptr, AgesPanorama *departure = nullptr);
 	bool verifyEncounter(Common::FSDirectory &data);
-	bool verifyEncounterApproach(Common::FSDirectory &data);
+	bool verifyEncounterApproach(Common::FSDirectory &data, const AgesPanorama *arrival = nullptr);
 	bool verifyDresserLock(Common::FSDirectory &data, bool takeKey = false);
 	bool showDresserLock(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
 	                    const AgesBlock &detail, bool verifyOnly, uint depth);
@@ -7996,7 +7996,14 @@ bool BlackDahliaEngine::verifyContinuousDepot(Common::FSDirectory &data, const A
 	    !_flags.getValOrDefault(27) || !_flags.getValOrDefault(123) ||
 	    !_sceneFlags.getValOrDefault("hs109ic1") || !_sceneFlags.getValOrDefault("hs109ie1"))
 		return false;
-	return verifyDepotPhone(data, true) && verifyHolyCard(data, true) && verifyErnieSatchel(data, true);
+	AgesPanorama louie;
+	if (!verifyDepotPhone(data, true) || !verifyHolyCard(data, true) || !verifyErnieSatchel(data, &louie))
+		return false;
+	_savePanorama = louie;
+	_saveAvailable = true;
+	const auto checkpoint = saveGameState(74, "C07N2");
+	_saveAvailable = false;
+	return checkpoint.getCode() == Common::kNoError;
 }
 
 bool BlackDahliaEngine::verifyDepotPhone(Common::FSDirectory &data, bool continuous) {
@@ -8090,11 +8097,11 @@ bool BlackDahliaEngine::verifyHolyCard(Common::FSDirectory &data, bool continuou
 	return true;
 }
 
-bool BlackDahliaEngine::verifyErnieSatchel(Common::FSDirectory &data, bool continuous) {
+bool BlackDahliaEngine::verifyErnieSatchel(Common::FSDirectory &data, AgesPanorama *departure) {
 	const auto section = readDiscSection(data, 2);
 	const Common::Point erniePhoto(70, 92), clubPhoto(490, 140);
 	Common::String selected;
-	if (!continuous)
+	if (!departure)
 		_flags[28] = _flags[29] = _flags[123] = true;
 	const auto arrive = [&](const char *previous, AgesPanorama &view) {
 		Common::Array<Audio::SoundHandle> samples;
@@ -8146,8 +8153,10 @@ bool BlackDahliaEngine::verifyErnieSatchel(Common::FSDirectory &data, bool conti
 		return false;
 	}
 	debug(1, "Black Dahlia: verified Ernie's dialogue, the original satchel handlers and the return to Louie");
-	if (continuous)
+	if (departure) {
+		*departure = Common::move(current);
 		debug(1, "Black Dahlia: verified continuous progress from Helen through the depot and Ernie to Louie");
+	}
 	return true;
 }
 
@@ -8173,16 +8182,18 @@ bool BlackDahliaEngine::verifyMeryloComplaint(Common::FSDirectory &data) {
 	return true;
 }
 
-bool BlackDahliaEngine::verifyPhotoIdentification(Common::FSDirectory &data) {
+bool BlackDahliaEngine::verifyPhotoIdentification(Common::FSDirectory &data, AgesPanorama *departure) {
 	const auto section = readDiscSection(data, 2);
 	const Common::Point meryloPhoto(85, 260);
-	_flags[26] = true;
+	const char *previous = departure ? "c07b" : "c08b";
+	if (!departure)
+		_flags[26] = true;
 	Common::String selected;
-	if (section.empty() || !showWorldMap(data, "c08b", selected, &meryloPhoto) || !selected.equalsIgnoreCase("c03b.aex"))
+	if (section.empty() || !showWorldMap(data, previous, selected, &meryloPhoto) || !selected.equalsIgnoreCase("c03b.aex"))
 		return false;
 	AgesPanorama current;
 	Common::Array<Audio::SoundHandle> samples;
-	const bool arrived = runScriptChain(data, selected, {}, "c08b", section, _flags, _sceneFlags, current, samples);
+	const bool arrived = runScriptChain(data, selected, {}, previous, section, _flags, _sceneFlags, current, samples);
 	for (auto &sample : samples)
 		_mixer->stopHandle(sample);
 	AgesScript script;
@@ -8190,21 +8201,28 @@ bool BlackDahliaEngine::verifyPhotoIdentification(Common::FSDirectory &data) {
 		return false;
 	const auto *view = findView(script, &current, current.media);
 	const uint merylo = 2;
-	ViewInteractionState initial;
 	bool display = true;
-	if (!view || view->events.size() <= merylo || view->events[merylo].offset != 0x0d10 ||
-	    !enterOfficeView(data, section, script, *view, initial, display) || initial.enabled.getValOrDefault(merylo, true))
+	if (!view || view->events.size() <= merylo || view->events[merylo].offset != 0x0d10)
 		return false;
-	_flags[106] = true;
+	if (!departure) {
+		ViewInteractionState initial;
+		if (!enterOfficeView(data, section, script, *view, initial, display) || initial.enabled.getValOrDefault(merylo, true))
+			return false;
+		_flags[106] = true;
+	}
 	ViewInteractionState withPhoto;
 	if (!enterOfficeView(data, section, script, *view, withPhoto, display) || withPhoto.enabled.contains(merylo) ||
 	    !supportsViewHotspot(script, *view, merylo))
 		return false;
-	withPhoto.enabled[merylo] = true;
+	registerViewHotspot(script, *view, merylo, withPhoto);
 	if (!runViewCalls(data, section, script, *view, merylo, withPhoto, {0x0cd6}) ||
 	    !_sceneFlags.getValOrDefault("pm103id") || withPhoto.enabled.getValOrDefault(merylo, true)) {
 		warning("Black Dahlia: could not complete the photograph identification with Merylo");
 		return false;
+	}
+	if (departure) {
+		*departure = Common::move(current);
+		return true;
 	}
 
 	AgesScript club;
@@ -8220,22 +8238,42 @@ bool BlackDahliaEngine::verifyPhotoIdentification(Common::FSDirectory &data) {
 	return true;
 }
 
-bool BlackDahliaEngine::verifyPhotoHandoff(Common::FSDirectory &data) {
+bool BlackDahliaEngine::verifyPhotoHandoff(Common::FSDirectory &data, const AgesPanorama *arrival, AgesPanorama *departure) {
 	const auto section = readDiscSection(data, 2);
-	const AgesPanorama clubView{Common::Path("BDAHLIA/SCRIPT/C07B.AEX"), section.appendComponent("C07S1B.SMK"), 0x1bd2};
+	const AgesPanorama clubView = arrival ? *arrival :
+	    AgesPanorama{Common::Path("BDAHLIA/SCRIPT/C07B.AEX"), section.appendComponent("C07S1B.SMK"), 0x1bd2};
+	if (arrival && (!clubView.script.baseName().equalsIgnoreCase("c07b.aex") || clubView.blockOffset != 0x1bd2 ||
+	                !_flags.getValOrDefault(106) || _sceneFlags.getValOrDefault("pm103id")))
+		return false;
 	AgesScript script;
 	if (section.empty() || !loadAgesScript(data, clubView.script, script))
 		return false;
 	const auto *louie = findView(script, &clubView, clubView.media);
 	ViewInteractionState state;
 	AgesPanorama next;
-	_flags[106] = true;
+	if (!arrival)
+		_flags[106] = true;
 	if (!louie || !runViewCalls(data, section, script, *louie, 0, state, {}, false, clubView.script, &next, 106) ||
 	    !_sceneFlags.getValOrDefault("lf107pa") || _flags.getValOrDefault(166) || !next.script.empty()) {
 		warning("Black Dahlia: Louie's refusal did not leave the photograph available for retry");
 		return false;
 	}
-	_sceneFlags["pm103id"] = true;
+	if (arrival) {
+		AgesPanorama identified, returned;
+		Common::String selected;
+		const Common::Point clubPhoto(490, 140);
+		Common::Array<Audio::SoundHandle> samples;
+		const bool returnedToLouie = verifyPhotoIdentification(data, &identified) &&
+		    identified.script.baseName().equalsIgnoreCase("c03b.aex") &&
+		    showWorldMap(data, "c03b", selected, &clubPhoto) && selected.equalsIgnoreCase("c07b.aex") &&
+		    runScriptChain(data, selected, {}, "c03b", section, _flags, _sceneFlags, returned, samples);
+		for (auto &sample : samples)
+			_mixer->stopHandle(sample);
+		if (!returnedToLouie || returned.blockOffset != clubView.blockOffset)
+			return false;
+	} else {
+		_sceneFlags["pm103id"] = true;
+	}
 	if (!runViewCalls(data, section, script, *louie, 0, state, {}, false, clubView.script, &next, 106) ||
 	    !_sceneFlags.getValOrDefault("lf107ib") || !_flags.getValOrDefault(166) ||
 	    !next.script.baseName().equalsIgnoreCase("c10b.aex") || next.blockOffset != 0x0a0e ||
@@ -8246,6 +8284,8 @@ bool BlackDahliaEngine::verifyPhotoHandoff(Common::FSDirectory &data) {
 		return false;
 	}
 	debug(1, "Black Dahlia: verified Louie's refusal and the transfer after showing the identified photograph");
+	if (departure)
+		*departure = Common::move(next);
 	return true;
 }
 
@@ -11220,9 +11260,10 @@ bool BlackDahliaEngine::verifyEncounter(Common::FSDirectory &data) {
 	return true;
 }
 
-bool BlackDahliaEngine::verifyEncounterApproach(Common::FSDirectory &data) {
+bool BlackDahliaEngine::verifyEncounterApproach(Common::FSDirectory &data, const AgesPanorama *arrival) {
 	const auto section = readDiscSection(data, 2);
-	const AgesPanorama entrance{Common::Path("BDAHLIA/SCRIPT/C10B.AEX"), section.appendComponent("C10S1.SMK"), 0x0a0e};
+	const AgesPanorama entrance = arrival ? *arrival :
+	    AgesPanorama{Common::Path("BDAHLIA/SCRIPT/C10B.AEX"), section.appendComponent("C10S1.SMK"), 0x0a0e};
 	AgesScript script;
 	if (section.empty() || !entrance.script.baseName().equalsIgnoreCase("c10b.aex") ||
 	    entrance.blockOffset != 0x0a0e || !loadAgesScript(data, entrance.script, script))
@@ -11269,6 +11310,13 @@ bool BlackDahliaEngine::verifyEncounterApproach(Common::FSDirectory &data) {
 	    !won.script.baseName().equalsIgnoreCase("c12a.aex") || !_flags.getValOrDefault(121))
 		return false;
 	debug(1, "Black Dahlia: verified C10B from N1 through both shots to C12A");
+	if (arrival) {
+		_savePanorama = won;
+		_saveAvailable = true;
+		const auto checkpoint = saveGameState(73, "CD2A");
+		_saveAvailable = false;
+		return checkpoint.getCode() == Common::kNoError;
+	}
 	return true;
 }
 
@@ -18266,6 +18314,11 @@ Common::Error BlackDahliaEngine::run() {
 			path = resolveDiscFile(data, section, listDiscSections(data), clip.media, true);
 		if (path.empty() || !playSceneMovie(data, path, nullptr, clip.subtitle))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare i sottotitoli della biblioteca.");
+	} else if (bootMode == 128) {
+		AgesPanorama louie, encounter;
+		if (loadGameState(74).getCode() != Common::kNoError || !consumeLoadedGame(data, louie) ||
+		    !verifyPhotoHandoff(data, &louie, &encounter) || !verifyEncounterApproach(data, &encounter))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare il percorso da Louie a CD2A.");
 	} else if (bootMode == 20) {
 		if (!verifySaves(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare i salvataggi.");

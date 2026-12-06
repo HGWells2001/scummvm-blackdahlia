@@ -1,7 +1,7 @@
 # Sviluppo rimanente
 
 - [ ] Completare il runtime AGES per gli altri contesti di chiamata, gli eventi e i comandi ancora privi di semantica. Sono verificati l'apertura, gli ingressi della prima mappa, il trasferimento C02A → CD1B → C09B in presenza dei prerequisiti, la biblioteca, il telefono di C06B, il santino di C07B, il recupero della foto dalla valigia P7 e il ritorno da Louie. Proseguire dall'identificazione in C03B e dall'uso della foto per entrare in C10B.
-- [ ] Collaudare da N1 il lato alternativo di C10B e l'esaurimento dei colpi. I modi 129 e 29 coprono il percorso N1–N2–N2B fino a C12A e la sconfitta a tempo in N3B. Restano il confronto con l'eseguibile originale e il percorso continuo da C03B con il colloquio di Merylo.
+- [ ] Collaudare da N1 il lato alternativo di C10B e l'esaurimento dei colpi. I modi 129 e 29 coprono il percorso N1–N2–N2B fino a C12A e la sconfitta a tempo in N3B. Il modo 128 verifica l'identificazione della fotografia con Merylo e il percorso fino a C12A partendo dal salvataggio ottenuto da Louie. Resta il confronto con l'eseguibile originale.
 - [ ] Verificare anche la risposta alternativa del dialogo di C12A/N0 e i dettagli di N1. Il percorso PM212IA1 fino al primo panorama è verificato. Proseguire da C13A e C16A.
 - [ ] Completare la presentazione dell'apertura. Applicare i sottotitoli e confrontare palette, audio e orientamento con l'originale. La proiezione ordinaria applica l'inquadratura verticale di `NEXTNODE` e permette di spostarla fino ai bordi superiore e inferiore. Completare l'ispezione dei dettagli e gli eventi al ritorno in `C01A/N1`.
 - [ ] Ricostruire le condizioni e la progressione di tutti i capitoli, inclusi i percorsi alternativi, i blocchi e il finale.
