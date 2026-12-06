@@ -671,7 +671,8 @@ uint16 AgesScript::getHotspotCursor(const AgesEvent &event) const {
 
 Common::String AgesScript::getHotspotLabel(const AgesEvent &event) const {
 	Common::String label;
-	if (event.kind == 9 && uint(event.offset) + 25 <= _bytes.size())
+	const uint16 cursor = getHotspotCursor(event);
+	if (cursor && cursor != 0xffff)
 		readLiteral(READ_LE_UINT16(_bytes.data() + event.offset + 19), label);
 	return label;
 }

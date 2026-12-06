@@ -485,4 +485,4 @@ In C01A, il rapporto di Finster usa i record 0x0c9a e 0x0cee del blocco police_r
 | L05 | 0 | 2 | Esci |
 | L14 | 100 | 16 | Numeri dei singoli armadietti e intervalli nel corridoio |
 
-Il percorso di ScummVM arriva a showPagedDocument per C01A, per il blocco nominato di C31A e per i dettagli l03z e l14z. La resa a schermo è stata verificata sul rapporto di C01A. Il codice delle scene interattive assegna il tipo di puntatore senza leggere ancora il letterale.
+Il percorso di ScummVM arriva a showPagedDocument per C01A, per il blocco nominato di C31A e per i dettagli l03z e l14z. Il percorso dei panorami usa lo stesso font e la stessa composizione del puntatore. Il testo appartiene alla regione dell'evento AGES, anche quando due regioni portano alla stessa destinazione. La proiezione e le maschere di abilitazione sono quelle della selezione ordinaria. Un'etichetta rimane disponibile per un evento abilitato la cui azione non è ancora eseguita dal porting. Un esempio sono le porte già visitate in E11, per le quali INIT disattiva uno dei due record sovrapposti secondo il flag della porta. Durante il trascinamento la composizione torna al puntatore di navigazione.

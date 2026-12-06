@@ -161,6 +161,7 @@ struct PanoramaHotspot {
 	int destination;
 	bool previewOnly = false;
 	uint16 cursor = 9;
+	Common::String label;
 };
 
 struct PanoramaLink {
@@ -656,29 +657,39 @@ static bool usableHotspot(const Common::Rect &region, int width) {
 	return region.left < width && region.width() <= width;
 }
 
-static int hotspotDestination(const Common::Array<PanoramaHotspot> &regions, const Common::Point &position,
-                              const PanoramaProjection &projection, int offset, bool includePreview = false,
-                              const Common::HashMap<uint, bool> *enabled = nullptr, uint16 *cursor = nullptr) {
+static const PanoramaHotspot *hotspotAt(const Common::Array<PanoramaHotspot> &regions, const Common::Point &position,
+                                       const PanoramaProjection &projection, int offset, bool includePreview,
+                                       const Common::HashMap<uint, bool> *enabled, bool labelsOnly = false) {
 	if (!projection.viewport().contains(position))
-		return -1;
+		return nullptr;
 	const int width = projection.width();
 	const int x = projection.sourceX(position.x, offset);
 	const int y = projection.sourceY(position.x, position.y);
-	int destination = -1;
+	const PanoramaHotspot *hit = nullptr;
 	for (const auto &region : regions) {
 		if ((region.previewOnly && !includePreview) || !usableHotspot(region.bounds, width) ||
-		    (enabled && !enabled->getValOrDefault(region.destination, false)))
+		    (labelsOnly && region.label.empty()) ||
+		    (enabled && !enabled->getValOrDefault(region.destination, labelsOnly)))
 			continue;
 		if (!region.bounds.contains(x, y) &&
 		    (!projection.wrapsHorizontally() || !region.bounds.contains(x + width, y)))
 			continue;
-		if (destination >= 0 && destination != region.destination)
-			return -1;
-		destination = region.destination;
-		if (cursor)
-			*cursor = region.cursor;
+		if (hit && hit->destination != region.destination)
+			return nullptr;
+		hit = &region;
 	}
-	return destination;
+	return hit;
+}
+
+static int hotspotDestination(const Common::Array<PanoramaHotspot> &regions, const Common::Point &position,
+                              const PanoramaProjection &projection, int offset, bool includePreview = false,
+                              const Common::HashMap<uint, bool> *enabled = nullptr, uint16 *cursor = nullptr) {
+	const auto *hit = hotspotAt(regions, position, projection, offset, includePreview, enabled);
+	if (!hit)
+		return -1;
+	if (cursor)
+		*cursor = hit->cursor;
+	return hit->destination;
 }
 
 void BlackDahliaEngine::presentPanorama(const Graphics::Surface &frame, int offset, const Common::Array<PanoramaHotspot> *regions,
@@ -1901,7 +1912,8 @@ static Common::Array<PanoramaLink> linkedPanoramas(Common::FSDirectory &data, co
 			++index;
 		if (index < result.size()) {
 			if (!link.region.isEmpty())
-				regions.push_back({link.region, static_cast<int>(index), link.previewOnly, script.getHotspotCursor(view->events[link.eventIndex])});
+				regions.push_back({link.region, static_cast<int>(index), link.previewOnly,
+				                   script.getHotspotCursor(view->events[link.eventIndex]), script.getHotspotLabel(view->events[link.eventIndex])});
 			continue;
 		}
 		const bool still = isLocalName(target->media, ".pcx");
@@ -1922,7 +1934,8 @@ static Common::Array<PanoramaLink> linkedPanoramas(Common::FSDirectory &data, co
 		result.push_back({{targetScript, path, target->offset}, Common::move(movies), link.eventIndex});
 		labels.push_back(Common::move(label));
 		if (!link.region.isEmpty())
-			regions.push_back({link.region, static_cast<int>(index), link.previewOnly, script.getHotspotCursor(view->events[link.eventIndex])});
+			regions.push_back({link.region, static_cast<int>(index), link.previewOnly,
+			                   script.getHotspotCursor(view->events[link.eventIndex]), script.getHotspotLabel(view->events[link.eventIndex])});
 	}
 	return result;
 }
@@ -3695,6 +3708,42 @@ private:
 	byte _transparent = 0;
 };
 
+class HotspotCaption {
+public:
+	bool update(Common::FSDirectory &data, const Common::String &text) {
+		if (text == _text)
+			return false;
+		_text = text;
+		_surface.free();
+		if (text.empty())
+			return true;
+		if (!_triedFont) {
+			_triedFont = true;
+			_hasFont = _font.load(data, Common::Path("BDAHLIA/INTERFAC/SMALL.FNT"));
+		}
+		if (_hasFont) {
+			const Common::U32String caption(text, Common::kWindows1252);
+			const int textWidth = _font.getStringWidth(caption);
+			const auto format = Graphics::PixelFormat::createFormatRGBA32();
+			const uint32 black = format.RGBToColor(0, 0, 0);
+			_surface.create(textWidth + 4, _font.getFontHeight() + 4, format);
+			_surface.clear(black);
+			_surface.fillRect(Common::Rect(1, 1, _surface.w - 1, _surface.h - 1), format.RGBToColor(255, 255, 255));
+			_font.drawString(_surface.surfacePtr(), caption, 2, 2, textWidth, black);
+		}
+		return true;
+	}
+
+	const Graphics::Surface *surface() { return _surface.empty() ? nullptr : _surface.surfacePtr(); }
+
+private:
+	InterfaceFont _font;
+	Graphics::ManagedSurface _surface;
+	Common::String _text;
+	bool _triedFont = false;
+	bool _hasFont = false;
+};
+
 class MovieSubtitles {
 public:
 	MovieSubtitles(Common::FSDirectory &data, const Common::String &text, uint startFrame) : _startFrame(startFrame) {
@@ -4294,36 +4343,18 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 		}
 		return selected;
 	};
-	InterfaceFont labelFont;
-	bool triedLabelFont = false;
-	bool hasLabelFont = false;
+	HotspotCaption caption;
 	int labeledHotspot = -1;
 	const auto updateLabel = [&](int index) {
 		if (index == labeledHotspot)
 			return;
 		labeledHotspot = index;
-		Graphics::ManagedSurface label;
-		const uint16 cursor = cursors.getValOrDefault(index, 0xffff);
-		const Common::String text = index >= 0 && cursor != 0 && cursor != 0xffff ?
-		                            script.getHotspotLabel(document.events[index]) : Common::String();
-		if (!text.empty()) {
-			if (!triedLabelFont) {
-				triedLabelFont = true;
-				hasLabelFont = labelFont.load(data, Common::Path("BDAHLIA/INTERFAC/SMALL.FNT"));
-			}
-			if (hasLabelFont) {
-				const Common::U32String caption(text, Common::kWindows1252);
-				const int textWidth = labelFont.getStringWidth(caption);
-				const auto format = Graphics::PixelFormat::createFormatRGBA32();
-				const uint32 black = format.RGBToColor(0, 0, 0);
-				label.create(textWidth + 4, labelFont.getFontHeight() + 4, format);
-				label.clear(black);
-				label.fillRect(Common::Rect(1, 1, label.w - 1, label.h - 1), format.RGBToColor(255, 255, 255));
-				labelFont.drawString(label.surfacePtr(), caption, 2, 2, textWidth, black);
+		const Common::String text = index < 0 ? Common::String() : script.getHotspotLabel(document.events[index]);
+		if (caption.update(data, text)) {
+			mouse.setLabel(caption.surface());
+			if (caption.surface())
 				debug(2, "Black Dahlia: document %s mouse label: %s", document.name.c_str(), text.c_str());
-			}
 		}
-		mouse.setLabel(label.empty() ? nullptr : label.surfacePtr());
 	};
 	const auto updateCursor = [&](const Common::Point &position) {
 		if (trayDragX >= 0 || overTray(position)) {
@@ -19926,7 +19957,8 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 				const auto bounds = sceneScript.getHotspotBounds(view->events[index]);
 				if (bounds.isEmpty())
 					continue;
-				clickRegions.push_back({bounds, int(index), false, sceneScript.getHotspotCursor(view->events[index])});
+				clickRegions.push_back({bounds, int(index), false, sceneScript.getHotspotCursor(view->events[index]),
+				                        sceneScript.getHotspotLabel(view->events[index])});
 				registerViewHotspot(sceneScript, *view, index, interaction, encounter);
 			}
 		}
@@ -19950,6 +19982,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	uint32 priorTick = _system->getMillis();
 	uint32 lastPanoramaFrame = priorTick;
 	Graphics::ManagedSurface composited;
+	HotspotCaption caption;
 
 	while (!done && !shouldQuit()) {
 		updateSceneMusic();
@@ -20059,12 +20092,26 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 			_saveAvailable = false;
 			return ready && !_loadedGame;
 		};
+		const auto updateCaption = [&](const Common::String &text) {
+			if (caption.update(data, text)) {
+				cursorDirty |= mouse.setLabel(caption.surface());
+				if (caption.surface())
+					debug(2, "Black Dahlia: scene %s/%s mouse label: %s", scriptName.c_str(),
+					      projectionView->name.c_str(), text.c_str());
+			}
+		};
 		const auto updatePointer = [&](const Common::Point &position) {
-			uint16 cursor = 9;
-			const bool actionable = (interactiveView &&
-			                         hotspotDestination(clickRegions, position, _projection, offset + pan, false, &interaction.enabled, &cursor) >= 0) ||
-			                        hotspotDestination(linkRegions, position, _projection, offset + pan, showRegions, nullptr, &cursor) >= 0;
-			cursorDirty |= mouse.setHotspot(actionable ? (cursor <= 23 ? cursor : 9) : -1);
+			const auto *hit = hotspotAt(clickRegions, position, _projection, offset + pan, false, &interaction.enabled);
+			if (!hit)
+				hit = hotspotAt(linkRegions, position, _projection, offset + pan, showRegions, nullptr);
+			const auto *label = hit;
+			// Some authored hotspots, such as the visited doors in E11, have
+			// labels even when their action is unavailable in this runtime.
+			if (!hit)
+				label = hotspotAt(clickRegions, position, _projection, offset + pan, false, &interaction.enabled, true);
+			const auto *cursor = hit ? hit : label;
+			cursorDirty |= mouse.setHotspot(cursor ? (cursor->cursor <= 23 ? cursor->cursor : 9) : -1);
+			updateCaption(label ? label->label : Common::String());
 		};
 		const auto returnToMenu = [&]() {
 			if (_playingStory && panorama && panorama->blockOffset && frame) {
@@ -20117,6 +20164,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 				}
 			}
 			if (openToolbar || toolbar != ToolbarChoice::kCancel) {
+				updateCaption({});
 				if (!stillImage)
 					decoder.pauseVideo(true);
 				if (openToolbar)
@@ -20229,6 +20277,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 					panHorizontally(drag.x);
 				panVertically(drag.y);
 				if (clicked && clickedLink < 0 && frame) {
+					updateCaption({});
 					if (interactiveView) {
 						const int index = hotspotDestination(clickRegions, event.mouse, _projection, offset + pan, false,
 						                                     &interaction.enabled);
@@ -20337,6 +20386,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 		}
 		if (!singlePass && frame && (openInventory || openNotebook || openLinks ||
 		                             (openDetails && !details.empty()) || (openMovies && !movies.empty()))) {
+			updateCaption({});
 			if (!stillImage)
 				decoder.pauseVideo(true);
 			if (openInventory) {
@@ -21372,6 +21422,22 @@ bool BlackDahliaEngine::runExtendedDiagnostics(Common::FSDirectory &data, int bo
 			_flags.clear();
 			chooseInventoryItem(data, _flags);
 		}
+	} else if (bootMode == 180 || bootMode == 181 || bootMode == 182) {
+		// Live fixtures for a static panorama, an animated panorama, and a
+		// pair of temple doors whose labels depend on whether they were visited.
+		const bool lockers = bootMode == 180;
+		const bool temple = bootMode == 182;
+		const char *script = lockers ? "L14.AEX" : temple ? "E11.AEX" : "C30A.AEX";
+		const char *media = lockers ? "L14S1.PCX" : temple ? "E11S1.SMK" : "C30S1.SMK";
+		const auto section = readDiscSection(data, lockers ? 12 : temple ? 8 : 5);
+		const uint16 view = lockers ? 0x126d : temple ? 0x0c6f : 0x2557;
+		const int column = lockers ? 1100 : temple ? 195 : -200;
+		_flags[145] = lockers;
+		_flags[261] = temple;
+		AgesPanorama scene{Common::Path("BDAHLIA/SCRIPT").appendComponent(script),
+		                   section.appendComponent(media), view, column};
+		if (!previewScene(data, 0, &scene))
+			result = Common::Error(Common::kUnknownError, "Impossibile collaudare le etichette della scena.");
 	} else if (bootMode == 179) {
 		Common::Event release;
 		release.type = Common::EVENT_LBUTTONUP;

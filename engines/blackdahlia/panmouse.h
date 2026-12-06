@@ -17,6 +17,17 @@ class SeekableReadStream;
 
 namespace BlackDahlia {
 
+class CursorLabel {
+public:
+	void set(const Graphics::Surface *label);
+	bool empty() const { return _label.empty(); }
+	void present(const uint32 *pixels, const Common::Point &size, const Common::Point &hotspot, bool visible);
+
+private:
+	Graphics::ManagedSurface _label;
+	Graphics::ManagedSurface _cursor;
+};
+
 class PanoramaMouse {
 public:
 	explicit PanoramaMouse(const Common::Rect &viewport, bool holdToTurn = false);
@@ -26,6 +37,7 @@ public:
 	void show(const Common::Point &position);
 	void resetPress(const Common::Point &position);
 	bool setHotspot(int cursor);
+	bool setLabel(const Graphics::Surface *label);
 	bool animate(uint32 now);
 	Common::Point handleEvent(const Common::Event &event, bool &cursorDirty, bool &clicked);
 	int advance(uint32 elapsedMillis);
@@ -48,7 +60,7 @@ private:
 	};
 
 	int edgeDirection() const;
-	bool refreshCursor();
+	bool refreshCursor(bool labelChanged = false);
 	void presentCursor();
 
 	Common::Rect _viewport;
@@ -69,6 +81,8 @@ private:
 	uint _spinCrossings = 0;
 	uint32 _spinLastCrossing = 0;
 	bool _visible = false;
+	bool _labelVisible = false;
+	CursorLabel _label;
 };
 
 // A modal cursor layer restores the caller's cursor when the detail closes.
@@ -95,8 +109,7 @@ private:
 	bool _wasVisible;
 	uint _frame = 0;
 	uint32 _animationStart = 0;
-	Graphics::ManagedSurface _label;
-	Graphics::ManagedSurface _labeledCursor;
+	CursorLabel _label;
 };
 
 } // namespace BlackDahlia

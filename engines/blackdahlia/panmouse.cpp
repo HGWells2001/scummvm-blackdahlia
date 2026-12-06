@@ -233,36 +233,44 @@ bool ScriptMouse::showResource(uint resource) {
 void ScriptMouse::setLabel(const Graphics::Surface *label) {
 	if (_label.empty() && !label)
 		return;
+	_label.set(label);
+	if (_pushed)
+		present();
+}
+
+void CursorLabel::set(const Graphics::Surface *label) {
 	if (label)
 		_label.copyFrom(*label);
 	else
 		_label.free();
-	if (_pushed)
-		present();
+}
+
+void CursorLabel::present(const uint32 *pixels, const Common::Point &size, const Common::Point &hotspot, bool visible) {
+	if (!visible || empty()) {
+		CursorMan.replaceCursor(pixels, size.x, size.y, hotspot.x, hotspot.y, 0, &kCursorFormat);
+		return;
+	}
+	const int width = MAX<int>(size.x, _label.w);
+	const int height = size.y + _label.h;
+	_cursor.create(width, height, kCursorFormat);
+	_cursor.clear(0);
+	_cursor.copyRectToSurface(pixels, size.x * sizeof(*pixels), 0, 0, size.x, size.y);
+	_cursor.copyRectToSurface(_label.getPixels(), _label.pitch, 0, size.y, _label.w, _label.h);
+	// SDL's color key ignores alpha and would also erase the black lettering.
+	Common::Array<byte> mask;
+	mask.resize(width * height);
+	for (int y = 0; y < height; ++y) {
+		const auto *row = static_cast<const uint32 *>(_cursor.getBasePtr(0, y));
+		for (int x = 0; x < width; ++x)
+			mask[y * width + x] = row[x] ? kCursorMaskOpaque : kCursorMaskTransparent;
+	}
+	CursorMan.replaceCursor(*_cursor.surfacePtr(), hotspot.x, hotspot.y, 0, mask.data());
 }
 
 void ScriptMouse::present() {
 	const auto &image = _images[_resource];
 	const uint32 *pixels = image.pixels.data() + _frame * image.size.x * image.size.y;
-	if (!_label.empty()) {
-		const int width = MAX<int>(image.size.x, _label.w);
-		const int height = image.size.y + _label.h;
-		_labeledCursor.create(width, height, kCursorFormat);
-		_labeledCursor.clear(0);
-		_labeledCursor.copyRectToSurface(pixels, image.size.x * sizeof(*pixels), 0, 0, image.size.x, image.size.y);
-		_labeledCursor.copyRectToSurface(_label.getPixels(), _label.pitch, 0, image.size.y, _label.w, _label.h);
-		// SDL's color key ignores alpha and would also erase the black lettering.
-		Common::Array<byte> mask;
-		mask.resize(width * height);
-		for (int y = 0; y < height; ++y) {
-			const auto *row = static_cast<const uint32 *>(_labeledCursor.getBasePtr(0, y));
-			for (int x = 0; x < width; ++x)
-				mask[y * width + x] = row[x] ? kCursorMaskOpaque : kCursorMaskTransparent;
-		}
-		CursorMan.replaceCursor(*_labeledCursor.surfacePtr(), image.hotspot.x, image.hotspot.y, 0, mask.data());
-		return;
-	}
-	CursorMan.replaceCursor(pixels, image.size.x, image.size.y, image.hotspot.x, image.hotspot.y, 0, &kCursorFormat);
+	_label.present(pixels, image.size, image.hotspot, true);
 }
 
 void ScriptMouse::advance(uint32 now) {
@@ -343,18 +351,27 @@ bool PanoramaMouse::setHotspot(int cursor) {
 	return refreshCursor();
 }
 
-bool PanoramaMouse::refreshCursor() {
+bool PanoramaMouse::setLabel(const Graphics::Surface *label) {
+	if (_label.empty() && !label)
+		return false;
+	_label.set(label);
+	return refreshCursor(true);
+}
+
+bool PanoramaMouse::refreshCursor(bool labelChanged) {
 	if (!_visible)
 		return false;
 	const int edge = edgeDirection();
 	const CursorImage *image = &_images[kNormal];
 	int resource = -1;
+	bool labelVisible = false;
 	if (_press == kDragged) {
 		image = &_images[_holdToTurn ? kNormal : kDrag];
 		resource = _dragResource;
 	} else if (_hotspot >= 0 && _viewport.contains(_position) && _press != kEdgePressed) {
 		image = &_images[kHotspot];
 		resource = _hotspot == 0 ? 9 : _hotspot == 9 ? 0 : _hotspot;
+		labelVisible = !_label.empty();
 	} else if (edge) {
 		image = &_images[edge < 0 ? kLeft : kRight];
 	}
@@ -363,11 +380,15 @@ bool PanoramaMouse::refreshCursor() {
 		if (!script.pixels.empty() || script.loadResource(*_data, resource))
 			image = &script;
 	}
-	if (image == _cursor)
+	const bool imageChanged = image != _cursor;
+	if (!imageChanged && labelVisible == _labelVisible && !(labelChanged && labelVisible))
 		return false;
 	_cursor = image;
-	_animationStart = 0;
-	_frame = 0;
+	_labelVisible = labelVisible;
+	if (imageChanged) {
+		_animationStart = 0;
+		_frame = 0;
+	}
 	presentCursor();
 	return true;
 }
@@ -375,7 +396,7 @@ bool PanoramaMouse::refreshCursor() {
 void PanoramaMouse::presentCursor() {
 	const auto &image = *_cursor;
 	const auto *pixels = image.pixels.data() + _frame * image.size.x * image.size.y;
-	CursorMan.replaceCursor(pixels, image.size.x, image.size.y, image.hotspot.x, image.hotspot.y, 0, &kCursorFormat);
+	_label.present(pixels, image.size, image.hotspot, _labelVisible);
 }
 
 bool PanoramaMouse::animate(uint32 now) {

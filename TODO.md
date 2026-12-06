@@ -76,7 +76,7 @@
 - [ ] Confrontare con l'eseguibile originale i colori, la forma del cursore di testo e l'impaginazione del campo di risposta AGES anche nelle altre localizzazioni. I modi 166 e 167 verificano le risposte digitate a C06B e T02 con gli asset del gioco.
 
 - [ ] Estendere il confronto dei punti cliccabili alle altre schermate documentali e alle altre edizioni del gioco. I dettagli AGES di scena usano l'origine (20,90) come nell'eseguibile italiano.
-- [ ] Mostrare le 28 etichette originali assegnate alle scene interattive di C30A, C30B, E11, L05 e L14. Verificare anche sul desktop le etichette già collegate ai dettagli di C31A, L03 e L14 e confrontare le altre edizioni.
+- [ ] Completare il confronto visivo delle etichette su tutte le viste e le edizioni. Le scene di C30A, C30B, E11, L05 e L14 e i dettagli di C31A, L03 e L14 condividono la resa originale. Le prove col mouse coprono Finster, la prima vista di Cassandra, una porta visitata di E11 e il corridoio e dettaglio degli armadietti di L14.
 
 - [ ] Confrontare con l'eseguibile originale le varianti delle porte, dell'argano, dei cilindri e delle rune. I modi 157 e 158 verificano il percorso continuo da E02 a E14 e i salvataggi .059 e .058 senza predisporre indizi.
 

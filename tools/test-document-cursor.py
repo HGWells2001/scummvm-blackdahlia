@@ -43,6 +43,7 @@ fixtures.add_argument("--rune-solution", type=pathlib.Path, help="replay the P2 
 fixtures.add_argument("--window-shutter", action="store_true", help="test the original P29 shutter drag")
 fixtures.add_argument("--fire-escape-window", action="store_true", help="test all four scrollable L11 window views")
 fixtures.add_argument("--panorama-spin", action="store_true", help="trigger the original spin film in both directions")
+fixtures.add_argument("--scene-labels", choices=("lockers", "cassandra", "temple"), help="test original AGES panorama labels")
 fixtures.add_argument("--pipe-valves", action="store_true", help="test the original P32 valve drag and solution")
 fixtures.add_argument("--antechamber-bars", action="store_true", help="test the original P34 lever clicks and bars")
 fixtures.add_argument("--winslow-crate", action="store_true", help="test all 19 clicks and both inspection views of P59")
@@ -105,6 +106,10 @@ elif args.fire_escape_window:
 elif args.panorama_spin:
     startup = "--boot-param=176"
     ready = "loaded 3 original mouse cursors"
+elif args.scene_labels:
+    modes = {"lockers": 180, "cassandra": 181, "temple": 182}
+    startup = f"--boot-param={modes[args.scene_labels]}"
+    ready = "loaded 3 original mouse cursors"
 elif args.pipe_valves:
     startup = "--boot-param=147"
     ready = "opened original P32 pipe valves"
@@ -119,7 +124,7 @@ elif args.text_prompt:
     startup = "--boot-param=166" if style == 2 else "--boot-param=167"
     prompt = f"opened original AGES text input in style {style}"
     ready = "entered fixed view N6" if style == 2 else prompt
-debug_level = 2 if args.text_prompt == "phone" or startup == "--boot-param=67" else 1
+debug_level = 2 if args.text_prompt == "phone" or args.scene_labels or startup == "--boot-param=67" else 1
 with (work / "engine-stdout.txt").open("wb") as console:
     p = subprocess.Popen(
         [args.exe, f"--path={args.data}", f"--config={ini}", f"--savepath={work}",
@@ -250,7 +255,55 @@ try:
         length = data[offset + 17]
         return data[offset + 18:offset + 18 + length].lower() == caption
 
-    if args.subtitles:
+    if args.scene_labels:
+        move(320, 95)
+        if args.scene_labels == "lockers":
+            area = (*position(318, 320), *position(383, 342))
+            baseline = capture().crop(area)
+            move(320, 300)
+            caption = "scene L14.AEX/N2 mouse label: 033-038"
+            wait_for(lambda: caption.lower() in content().lower())
+            def rendered_caption(rect):
+                pixels = capture().crop(rect)
+                border = pixels.crop((round(12 * scale), 0, round(39 * scale), round(5 * scale)))
+                interior = pixels.crop((round(5 * scale), round(5 * scale), round(39 * scale), round(16 * scale)))
+                return (sum(max(rgb) < 30 for rgb in border.getdata()) >= round(22 * scale)
+                        and any(min(rgb) >= 240 for rgb in interior.getdata())
+                        and any(max(rgb) < 30 for rgb in interior.getdata()))
+
+            wait_for(lambda: rendered_caption(area), timeout=3)
+            move(320, 95)
+            assert not ImageChops.difference(baseline, capture().crop(area)).getbbox(), "The corridor label did not clear"
+            click(320, 300)
+            wait_for(lambda: "loaded detail l14z3338.pcx" in content())
+            move(75, 156)
+            wait_for(lambda: "document lockers33_38 mouse label: 037" in content())
+            move(75, 358)
+            wait_for(lambda: "document lockers33_38 mouse label: 038" in content())
+            key(0x1B)
+            move(320, 300)
+            wait_for(lambda: content().lower().count(caption.lower()) >= 3)
+            drag_area = (*position(329, 320), *position(394, 342))
+            u.mouse_event(0x0002, 0, 0, 0, 0)
+            try:
+                move(331, 300)
+                assert not rendered_caption(drag_area), "The label stayed visible during rotation"
+            finally:
+                u.mouse_event(0x0004, 0, 0, 0, 0)
+            wait_for(lambda: rendered_caption(drag_area), timeout=3)
+        else:
+            caption = "Lascia" if args.scene_labels == "cassandra" else "Entrato qui"
+            previous = content().count(f"mouse label: {caption}")
+            if args.scene_labels == "temple":
+                # The next door has not been visited in this fixture.
+                move(610, 240)
+                assert content().count(f"mouse label: {caption}") == previous, "An unvisited door showed the visited label"
+            move(320, 240)
+            wait_for(lambda: content().count(f"mouse label: {caption}") > previous)
+        key(0x1B)
+        assert p.wait(timeout=8) == 0
+        print("Original scene hotspot labels verified", args.scene_labels, flush=True)
+    elif args.subtitles:
         area = (*position(120, 395), *position(520, 437))
         def subtitles_mask():
             return capture().crop(area).convert("L").point(lambda x: 255 if x > 150 else 0)

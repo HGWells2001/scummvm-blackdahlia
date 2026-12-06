@@ -1079,3 +1079,11 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 
 - Nei 122 script italiani, il censimento di tools/census-ages.py trova 234 hotspot con etichetta in 28 blocchi. La tabella in docs/ages-expressions.md distingue i 206 record dei dettagli dai 28 delle scene.
 - Il controllo del codice conferma che fascicolo di Winslow, cassetti di L03 e dettagli degli armadietti di L14 passano dal renderer già usato per Finster. Resta il collaudo visivo di questi tre casi. L'integrazione nelle scene deve ripartire dagli otto blocchi di C30A, C30B, E11, L05 e L14.
+
+## Etichette nelle scene esplorabili
+
+- Il porting legge le etichette delle 28 aree di scena oltre a quelle dei 206 dettagli. Condivide SMALL.FNT e la composizione del puntatore tra panorami e documenti. Il testo segue la proiezione e le aree abilitate, si nasconde durante il trascinamento e si aggiorna al rilascio o al ritorno da un dettaglio.
+- La prova Windows del modo 180 ha verificato la resa del riquadro di 033–038, la scomparsa durante la rotazione, le etichette 037 e 038 nel dettaglio e il ritorno al corridoio. Il modo 181 ha trovato «Lascia» nella scena di Cassandra. Il modo 182 ha trovato «Entrato qui» sulla porta di E11 già visitata e ha verificato l'assenza del testo sulla porta successiva. Il modo 67 ha ripetuto entrambe le etichette del rapporto e l'apertura dei due dettagli. Log in %TEMP%/blackdahlia-live-cursor-al3wqc69, %TEMP%/blackdahlia-live-cursor-0s4rfapb, %TEMP%/blackdahlia-live-cursor-kstd_41k e %TEMP%/blackdahlia-live-cursor-z68a566u.
+- Il censimento dei dati italiani conferma 234 record con testo in 28 blocchi. Il confronto visivo delle altre edizioni e delle viste rimanenti è registrato in TODO.md.
+- La prova Windows del modo 180 ha dato lo stesso esito anche con OpenGL. Log in %TEMP%/blackdahlia-live-cursor-0efl5j6t.
+- Build Windows Release x64, rilevamento, avvio da salvataggio e modi 7, 8, 9, 10, 12, 20, 34, 39, 54, 94, 103 e 179 riusciti. Log in %TEMP%/blackdahlia-tests-aaf04c49343748849d59758db6527a65, %TEMP%/blackdahlia-tests-1d64d5d505a5440da43d15a01936c62e, %TEMP%/blackdahlia-tests-f3c3db4b7fef42bca5300f9d2a091c2c, %TEMP%/blackdahlia-tests-60934bb759df46859d5fe251de85ac7a, %TEMP%/blackdahlia-tests-4266eb4941214d19bc3577979ebb7359 e %TEMP%/blackdahlia-tests-94e5b749815344daa232266a1313d1eb.
