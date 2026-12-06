@@ -311,8 +311,9 @@ private:
 	                        const Common::Array<Common::Array<uint16>> &testChoices = {});
 	bool verifyC13Dialogue(Common::FSDirectory &data, bool continuous = false);
 	bool verifyC15Safe(Common::FSDirectory &data, const AgesPanorama *arrival = nullptr, AgesPanorama *departure = nullptr);
-	bool verifySeal(Common::FSDirectory &data);
-	bool verifyCD2C(Common::FSDirectory &data);
+	bool verifySeal(Common::FSDirectory &data, const AgesPanorama *arrival = nullptr);
+	bool verifyCD2C(Common::FSDirectory &data, const AgesPanorama *arrival = nullptr, AgesPanorama *departure = nullptr);
+	bool verifyContinuousCD2C(Common::FSDirectory &data, const AgesPanorama &party);
 	bool verifyC22C(Common::FSDirectory &data);
 	bool verifyMuseum(Common::FSDirectory &data);
 	bool verifyCassandraBook(Common::FSDirectory &data);
@@ -11770,13 +11771,18 @@ bool BlackDahliaEngine::verifyC15Safe(Common::FSDirectory &data, const AgesPanor
 	return false;
 }
 
-bool BlackDahliaEngine::verifySeal(Common::FSDirectory &data) {
+bool BlackDahliaEngine::verifySeal(Common::FSDirectory &data, const AgesPanorama *arrival) {
 	const auto section = readDiscSection(data, 3);
 	AgesPanorama entrance, next;
 	Common::Array<Audio::SoundHandle> samples;
-	_flags[116] = true; // Mode 43 delivers the invitation in C26B.
-	const bool entered = !section.empty() &&
-	                     runScriptChain(data, "c24b", {}, "c21b", section, _flags, _sceneFlags, entrance, samples);
+	bool entered = false;
+	if (arrival) {
+		entrance = *arrival;
+		entered = !section.empty() && entrance.script.baseName().equalsIgnoreCase("c24b.aex");
+	} else if (!section.empty()) {
+		_flags[116] = true; // Mode 43 delivers the invitation in C26B.
+		entered = runScriptChain(data, "c24b", {}, "c21b", section, _flags, _sceneFlags, entrance, samples);
+	}
 	for (auto &sample : samples)
 		_mixer->stopHandle(sample);
 	AgesScript script;
@@ -11785,8 +11791,11 @@ bool BlackDahliaEngine::verifySeal(Common::FSDirectory &data) {
 	const auto *room = findView(script, &entrance, entrance.media);
 	ViewInteractionState state;
 	const uint seal = 3;
-	state.enabled[seal] = true;
-	if (!room || !supportsViewHotspot(script, *room, seal) ||
+	bool display = true;
+	if (!room || (arrival && !enterOfficeView(data, section, script, *room, state, display)))
+		return false;
+	registerViewHotspot(script, *room, seal, state);
+	if (!state.enabled.getValOrDefault(seal) ||
 	    !runViewCalls(data, section, script, *room, seal, state, {}, true, entrance.script, &next) ||
 	    !_flags.getValOrDefault(227) || !_flags.getValOrDefault(43) || !_flags.getValOrDefault(117) ||
 	    _flags.getValOrDefault(116) || !next.script.baseName().equalsIgnoreCase("c22b.aex")) {
@@ -15889,22 +15898,27 @@ bool BlackDahliaEngine::verifyC22C(Common::FSDirectory &data) {
 	return true;
 }
 
-bool BlackDahliaEngine::verifyCD2C(Common::FSDirectory &data) {
+bool BlackDahliaEngine::verifyCD2C(Common::FSDirectory &data, const AgesPanorama *arrival, AgesPanorama *departure) {
 	const auto section = readDiscSection(data, 3);
 	const Common::Path schoolPath("BDAHLIA/SCRIPT/C12B.AEX");
-	AgesScript school, party;
-	if (section.empty() || !loadAgesScript(data, schoolPath, school) ||
-	    !loadAgesScript(data, Common::Path("BDAHLIA/SCRIPT/C22B.AEX"), party))
+	AgesScript school;
+	if (section.empty() || !loadAgesScript(data, schoolPath, school))
 		return false;
-	_flags[112] = true; // Mode 34 takes the tooth from the dresser.
-	_sceneFlags["wp221id"] = true; // The priest's story about his dreams reveals the feather.
-	AgesFlags before = _flags;
-	AgesSceneFlags scenes = _sceneFlags;
-	AgesEntryResult locked;
-	if (!party.executeEntry({}, "c12b", before, scenes, locked) || !locked.view ||
-	    !locked.script.empty() || locked.view->offset != 0x0528)
+	if (!arrival) {
+		_flags[112] = true; // Mode 34 takes the tooth from the dresser.
+		_sceneFlags["wp221id"] = true; // The priest's story about his dreams reveals the feather.
+		AgesScript party;
+		AgesFlags before = _flags;
+		AgesSceneFlags scenes = _sceneFlags;
+		AgesEntryResult locked;
+		if (!loadAgesScript(data, Common::Path("BDAHLIA/SCRIPT/C22B.AEX"), party) ||
+		    !party.executeEntry({}, "c12b", before, scenes, locked) || !locked.view ||
+		    !locked.script.empty() || locked.view->offset != 0x0528)
+			return false;
+	} else if (!_flags.getValOrDefault(112) || !_flags.getValOrDefault(43) || !_sceneFlags.getValOrDefault("wp221id")) {
 		return false;
-	const auto *room = school.getInitialView("start");
+	}
+	const auto *room = arrival ? findView(school, arrival, arrival->media) : school.getInitialView("start");
 	if (!room)
 		return false;
 	const auto book = Common::find_if(room->events.begin(), room->events.end(), [](const AgesEvent &event) {
@@ -15914,12 +15928,16 @@ bool BlackDahliaEngine::verifyCD2C(Common::FSDirectory &data) {
 		return false;
 	const uint index = book - room->events.begin();
 	ViewInteractionState state;
-	state.enabled[index] = true;
-	if (!supportsViewHotspot(school, *room, index) ||
+	bool display = true;
+	if (arrival && !enterOfficeView(data, section, school, *room, state, display))
+		return false;
+	registerViewHotspot(school, *room, index, state);
+	if (!state.enabled.getValOrDefault(index) ||
 	    !runViewCalls(data, section, school, *room, index, state, {}, true) || !_flags.getValOrDefault(113))
 		return false;
 
-	_flags[39] = _flags[43] = true; // CD2B and the seal make both map locations available.
+	if (!arrival)
+		_flags[39] = _flags[43] = true; // CD2B and the seal make both map locations available.
 	const Common::Point destination(430, 135);
 	Common::String selected;
 	if (!showWorldMap(data, "c12b", selected, &destination) || !selected.equalsIgnoreCase("c22b.aex"))
@@ -15939,7 +15957,49 @@ bool BlackDahliaEngine::verifyCD2C(Common::FSDirectory &data) {
 	if (!next.media.baseName().equalsIgnoreCase("c22s1.smk"))
 		return false;
 	debug(1, "Black Dahlia: verified the raven feather and the tooth-gated CD2C transfer");
+	if (departure)
+		*departure = Common::move(next);
 	return true;
+}
+
+bool BlackDahliaEngine::verifyContinuousCD2C(Common::FSDirectory &data, const AgesPanorama &party) {
+	const auto section = readDiscSection(data, 3);
+	AgesPanorama temple, school, next;
+	if (section.empty() || !_flags.getValOrDefault(112) || !_flags.getValOrDefault(116) ||
+	    !verifySeal(data, &party))
+		return false;
+	const auto travel = [&](const char *from, const Common::Point &photo, const char *target, AgesPanorama &destination) {
+		Common::String selected;
+		if (!showWorldMap(data, from, selected, &photo) || !selected.equalsIgnoreCase(target))
+			return false;
+		Common::Array<Audio::SoundHandle> samples;
+		const bool entered = runScriptChain(data, selected, {}, from, section, _flags, _sceneFlags, destination, samples);
+		for (auto &sample : samples)
+			_mixer->stopHandle(sample);
+		return entered;
+	};
+	if (!travel("c22b", Common::Point(230, 160), "c21b.aex", temple))
+		return false;
+	AgesScript script;
+	if (!loadAgesScript(data, temple.script, script))
+		return false;
+	const auto *priest = findView(script, &temple, temple.media);
+	ViewInteractionState state;
+	bool display = true;
+	if (!priest || !enterOfficeView(data, section, script, *priest, state, display))
+		return false;
+	registerViewHotspot(script, *priest, 1, state);
+	if (!runViewCalls(data, section, script, *priest, 1, state, {0x2085}) ||
+	    !_sceneFlags.getValOrDefault("wp221id") ||
+	    !travel("c21b", Common::Point(108, 180), "c12b.aex", school) ||
+	    !verifyCD2C(data, &school, &next))
+		return false;
+	debug(1, "Black Dahlia: verified continuous progress from the C24B seal to CD2C");
+	_savePanorama = next;
+	_saveAvailable = true;
+	const auto checkpoint = saveGameState(68, "CD2C");
+	_saveAvailable = false;
+	return checkpoint.getCode() == Common::kNoError;
 }
 
 bool BlackDahliaEngine::verifyC21Visit(Common::FSDirectory &data, bool revisit, const AgesPanorama *arrival,
@@ -18695,6 +18755,11 @@ Common::Error BlackDahliaEngine::run() {
 			result = saveGameState(69, "C24B");
 			_saveAvailable = false;
 		}
+	} else if (bootMode == 136) {
+		AgesPanorama party;
+		if (loadGameState(69).getCode() != Common::kNoError || !consumeLoadedGame(data, party) ||
+		    !verifyContinuousCD2C(data, party))
+			result = Common::Error(Common::kUnknownError, "Impossibile proseguire da C24B a CD2C.");
 	} else if (bootMode == 139) {
 		for (uint16 item = 100; item < 160; ++item)
 			_flags[item] = true;

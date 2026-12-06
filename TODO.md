@@ -34,7 +34,7 @@
 
 - [ ] Verificare la dissolvenza rispetto all'originale, le risposte alternative e la resa visiva del sigillo. Il modo 133 verifica il percorso continuo C12B → C21B → C26B → C24B con l'invito raccolto a C19A. Il modo 44 verifica la soluzione di P22 e il trasferimento a C22B.
 
-- [ ] Collaudare dal ramo C22B con un indizio mancante fino a CD2C. Verificare il ritorno effettivo alla mappa durante la battuta in C22N0 e C26N0. Il modo 47 verifica le battute differite e le aree della mappa.
+- [ ] Verificare durante una partita il ritorno alla mappa mentre è in corso la battuta in C22N0 e C26N0. Il modo 47 verifica le battute differite e le aree della mappa. Il modo 136 verifica il percorso da C24B a CD2C, con il sigillo, il colloquio che sblocca la piuma e l'ingresso in C22C con il dente raccolto a C16A.
 
 - [ ] Collaudare il percorso continuo da WP221ID attraverso CD2C e C22C. I modi 45 e 48 verificano il passaggio a CD2C, la raccolta e l'uso del disco e l'ingresso a C23C. Confrontare la luce della torcia con l'originale e proseguire da P21.
 
