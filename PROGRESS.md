@@ -892,3 +892,10 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - Il modo 138 riparte da `blackdahlia.067` e sceglie in ordine `0x25a8`, `0x25c6` e la conferma del sottomenu a `0x27ec`. Dopo MC330IA, MC330IB e W330B, la trance attraversa CIN3D2A e raggiunge D02S1. P27 assegna 228 e apre D03A. Gli otto percorsi dei pianeti conducono al panorama D04A/N2.
 - Log e salvataggio `blackdahlia.066` in `%TEMP%/blackdahlia-tests-d443fa9c755a4668b6066e1bf4a57d2e`. Una copia verificata è in `D:/ScummVM-BlackDahlia-Build/checkpoints`. Riprendere da D04A e vedere anche il quarto sasso, che abilita il battiscopa di C33A. Il percorso della visione va poi collegato al colloquio con Sullivan e al fascicolo.
 - La build Release x64 del checkpoint `scummvm-l20-7df0410c252441089b5407ac0dd273bd.exe` ha superato rilevamento, modi 7, 20, 57 e 60 e avvio da salvataggio. Log in `%TEMP%/blackdahlia-tests-9461a246ef8a4c80956e15a0a41e2b45`.
+
+## Dalla vasca al museo della torre
+
+- Il modo 140 riparte da `blackdahlia.066`, riproduce le due visioni originali della vasca, compreso AS3D4A dal quarto sasso a `0x0a59`. Esc chiude il sogno. Il colloquio con Cassandra a `0x2762` riproduce MC330IF. La mappa conduce a Sullivan, i due argomenti abilitano C31A e il collaudo scrive `blackdahlia.065`.
+- Il modo 141 riparte da `blackdahlia.065`, verifica le 19 schede del fascicolo di Merylo, il secondo colloquio su Hess, il medaglione, P35 e le tre camminate con gli undici dettagli del museo della torre. Scrive `blackdahlia.064` in C41A.
+- Entrambi i modi sono riusciti in Release x64 `scummvm-l20-bd0a8bc3aeea48b4a17a8e04fb99e324.exe`. Log in `%TEMP%/blackdahlia-tests-6dfe32c4094f4902a37a27819ce7d3b9`. I due salvataggi sono in `D:/ScummVM-BlackDahlia-Build/checkpoints` con hash verificati. Riprendere da C41A e tornare al fascicolo per gli indizi di Santini e del cimitero.
+- La build Release x64 del checkpoint `scummvm-l20-cddee89df6df4bc89c3be457ccc34e1d.exe` ha superato rilevamento, modi 7 e 20 e avvio da salvataggio. Log in `%TEMP%/blackdahlia-tests-4c6b4aab1edd461cb6b610da7ac17269`.
