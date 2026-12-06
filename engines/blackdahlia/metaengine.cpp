@@ -2327,6 +2327,48 @@ static bool loadTransparentPbm(Common::SeekableReadStream &stream, Graphics::Man
 	return false;
 }
 
+static const char kLightTablePresetKey[] = "leadhead";
+
+static bool readLightTablePreset(Common::FSDirectory &data, const Common::Path &section,
+                                 Common::Array<Common::Point> &positions) {
+	Common::File file;
+	if (!file.open(section.join("PUZZLE/P8/P8.INI"), data))
+		return false;
+
+	bool startSection = false;
+	bool seen[kLightTablePieces] = {};
+	uint count = 0;
+	Common::Array<Common::Point> preset;
+	preset.resize(kLightTablePieces);
+	while (!file.eos()) {
+		Common::String line = file.readLine();
+		line.trim();
+		if (line.empty() || line[0] == ';')
+			continue;
+		if (line[0] == '[') {
+			if (startSection)
+				break;
+			startSection = line.equalsIgnoreCase("[START]");
+			continue;
+		}
+		if (!startSection)
+			continue;
+
+		uint id, row, column;
+		char trailing;
+		if (sscanf(line.c_str(), "piece %3u = { %5u , %5u } %c", &id, &row, &column, &trailing) != 3 ||
+		    id >= kLightTablePieces || seen[id] || row >= kHeight - 1 || column >= kWidth - 1)
+			return false;
+		seen[id] = true;
+		preset[id] = Common::Point(column, row);
+		++count;
+	}
+	if (count != kLightTablePieces)
+		return false;
+	positions = Common::move(preset);
+	return true;
+}
+
 bool BlackDahliaEngine::showLightTable(Common::FSDirectory &data, const Common::Path &section, bool red, bool verifyOnly) {
 	// Windows VA 0x497508 stores row, column pairs for both modes.
 	static const Common::Point starts[kLightTablePieces] = {
@@ -2478,6 +2520,7 @@ bool BlackDahliaEngine::showLightTable(Common::FSDirectory &data, const Common::
 		return true;
 	}
 
+	uint presetKey = 0;
 	bool closed = false;
 	while (!closed && !shouldQuit()) {
 		updateSceneMusic();
@@ -2488,6 +2531,20 @@ bool BlackDahliaEngine::showLightTable(Common::FSDirectory &data, const Common::
 				closed = true;
 			} else if (red) {
 				closed = event.type == Common::EVENT_LBUTTONUP;
+			} else if (event.type == Common::EVENT_KEYDOWN && !event.kbdRepeat) {
+				const uint16 key = event.kbd.ascii;
+				if (key != kLightTablePresetKey[presetKey])
+					presetKey = 0;
+				if (key == kLightTablePresetKey[presetKey] && ++presetKey == ARRAYSIZE(kLightTablePresetKey) - 1) {
+					presetKey = 0;
+					if (readLightTablePreset(data, section, positions)) {
+						held = -1;
+						draw();
+						debug(1, "Black Dahlia: aligned light-table fragments from P8.INI");
+					} else {
+						warning("Black Dahlia: could not read the original P8.INI positions");
+					}
+				}
 			} else if (event.type == Common::EVENT_LBUTTONDOWN) {
 				held = hit(event.mouse);
 				if (held >= 0) {
@@ -15979,6 +16036,21 @@ bool BlackDahliaEngine::verifyLightTable(Common::FSDirectory &data) {
 			warning("Black Dahlia: light-table regression failed for hotspot 0x%x", handler);
 			return false;
 		}
+	}
+	Common::Event event;
+	event.type = Common::EVENT_KEYDOWN;
+	for (const char *letter = kLightTablePresetKey; *letter; ++letter) {
+		event.kbd = Common::KeyState(static_cast<Common::KeyCode>(*letter), *letter);
+		_eventMan->pushEvent(event);
+	}
+	event.kbd = Common::KeyState(Common::KEYCODE_ESCAPE);
+	_eventMan->pushEvent(event);
+	if (!showLightTable(data, section, false, false) ||
+	    _lightTablePieces[0] != Common::Point(278, 25) ||
+	    _lightTablePieces[1] != Common::Point(244, 46) ||
+	    _lightTablePieces[60] != Common::Point(423, 197)) {
+		warning("Black Dahlia: original P8.INI alignment regression failed");
+		return false;
 	}
 	return true;
 }
