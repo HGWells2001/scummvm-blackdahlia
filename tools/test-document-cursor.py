@@ -15,6 +15,7 @@ import math
 import os
 import pathlib
 import re
+import runpy
 import shutil
 import struct
 import subprocess
@@ -973,6 +974,31 @@ try:
             initial = capture()
             board = (*position(0, 0), *position(500, 450))
             assert (0, 255, 0) not in initial.crop(board).getdata(), "A P2 transparency key was drawn as green"
+            rune_pack = pathlib.Path(args.data) / "BDAHLIA/INVENTOR/PUZZLE/P2/RUNES.PL"
+            mesh_tool = runpy.run_path(str(pathlib.Path(__file__).with_name("inspect-rune-mesh.py")))
+            assets = dict(mesh_tool["members"](rune_pack))
+            cloth = Image.open(io.BytesIO(assets["BG.PCX"])).convert("RGB")
+            wire_index = assets["BG.RTP"][768 + 8]
+            palette = assets["BG.PCX"][-768:]
+            wire_rgb = tuple(palette[wire_index * 3:wire_index * 3 + 3])
+
+            def board_pixel(x, y):
+                point = (int(left + (x + 0.5) * scale), int(top + (y + 0.5) * scale))
+                return initial.getpixel(point)[:3]
+
+            cloth_pixels = wire_pixels = 0
+            for y in range(183, 244):
+                for x in range(217, 283):
+                    rgb = board_pixel(x, y)
+                    if max(abs(a - b) for a, b in zip(rgb, cloth.getpixel((x, y)))) <= 8:
+                        cloth_pixels += 1
+                    if max(abs(a - b) for a, b in zip(rgb, wire_rgb)) <= 8:
+                        wire_pixels += 1
+            assert cloth_pixels > 3400 and wire_pixels > 80, (cloth_pixels, wire_pixels, "P2 should show the cloth through its wireframe")
+            for x1, y1, x2, y2 in ((49, 211, 74, 249), (176, 50, 203, 78), (401, 207, 425, 247), (352, 183, 376, 222)):
+                pixels = (board_pixel(x, y) for y in range(y1, y2) for x in range(x1, x2))
+                gold = sum(r > 148 and g > 103 and b < 88 for r, g, b in pixels)
+                assert gold > 100, (x1, y1, gold, "The gold rune is cropped or missing")
             initial.save(work / "rune-board.png")
             model = (*position(190, 160), *position(310, 285))
             move(250, 220)

@@ -5642,6 +5642,7 @@ bool BlackDahliaEngine::showRunePuzzle(Common::FSDirectory &data, AgesFlags &fla
 		return false;
 	const Common::Path package("RUNES.PL");
 	Common::ScopedPtr<Common::SeekableReadStream> backgroundFile(openPuzzleMember(*assets, package, "BG.PCX"));
+	Common::ScopedPtr<Common::SeekableReadStream> paletteFile(openPuzzleMember(*assets, package, "BG.RTP"));
 	Image::PCXDecoder background;
 	Common::File layout;
 	if (!backgroundFile || !background.loadStream(*backgroundFile) || background.getSurface()->w != 500 ||
@@ -5650,6 +5651,10 @@ bool BlackDahliaEngine::showRunePuzzle(Common::FSDirectory &data, AgesFlags &fla
 		warning("Black Dahlia: could not read the P2 background or layout");
 		return false;
 	}
+	// The P2 line renderer reads entry 8 of the RGB444-to-index table at 0x4a36b4.
+	if (!paletteFile || paletteFile->size() != 768 + 4096 || !paletteFile->seek(768 + 8))
+		return false;
+	const byte wireColor = paletteFile->readByte();
 	const int32 initialPitch = layout.readSint32LE();
 	const int32 initialYaw = layout.readSint32LE();
 	if (ABS(int64(initialPitch)) > kRunePitchLimit || ABS(int64(initialYaw)) > kRuneYawPeriod / 2)
@@ -5758,17 +5763,39 @@ bool BlackDahliaEngine::showRunePuzzle(Common::FSDirectory &data, AgesFlags &fla
 	Common::Point angles = _runeAngles.x == kRuneUnsetPitch ? initialAngles : _runeAngles;
 	const float actorScale = 4;
 	Common::Array<RuneRotation> looseRotations;
+	RuneMapping faceMappings[ARRAYSIZE(pieces)];
 	for (uint i = 0; i < ARRAYSIZE(pieces); ++i) {
 		const auto &part = pieces[i].parts.front();
 		const auto &mark = textureNames[i];
 		RuneVector normal{};
+		const RuneMapping *axes = nullptr;
+		float minU = 1e20f, maxU = -1e20f, minV = 1e20f, maxV = -1e20f;
 		for (const auto &face : part.faces) {
-			const uint texture = part.materials[face.material].texture;
+			const auto &material = part.materials[face.material];
+			const uint texture = material.texture;
 			if (texture && part.textures[texture - 1].equalsIgnoreCase(mark)) {
+				if (!axes)
+					axes = &part.mappings[material.mapping];
+				for (const uint vertex : face.vertices) {
+					const float u = axes->u(part.vertices[vertex]);
+					const float v = axes->v(part.vertices[vertex]);
+					minU = MIN(minU, u);
+					maxU = MAX(maxU, u);
+					minV = MIN(minV, v);
+					maxV = MAX(maxV, v);
+				}
 				const auto &direction = part.normals[face.normal];
 				normal = {normal.x + direction.x, normal.y + direction.y, normal.z + direction.z};
 			}
 		}
+		if (!axes || maxU <= minU || maxV <= minV)
+			return false;
+		// One mapping for the complete rune face keeps its triangles aligned.
+		// The 128-wide lower-tier textures contain two copies of the symbol.
+		const float scaleU = (MIN<int>(textures[i].w, 64) - 1) / (maxU - minU);
+		const float scaleV = (textures[i].h - 1) / (maxV - minV);
+		faceMappings[i] = {(axes->uOrigin - minU) * scaleU, axes->ux * scaleU, axes->uy * scaleU, axes->uz * scaleU,
+		                   (axes->vOrigin - minV) * scaleV, axes->vx * scaleV, axes->vy * scaleV, axes->vz * scaleV};
 		looseRotations.push_back(RuneRotation(std::atan2(normal.y, std::sqrt(normal.x * normal.x + normal.z * normal.z)),
 		                                    std::atan2(-normal.x, normal.z)));
 	}
@@ -5776,16 +5803,18 @@ bool BlackDahliaEngine::showRunePuzzle(Common::FSDirectory &data, AgesFlags &fla
 	bool rotating = false;
 	Common::Point pointer = _eventMan->getMousePos();
 	const auto render = [&](const RunePart &part, const RuneVector &translation, const Common::Point &origin,
-	                       const RuneRotation &rotation, float distance, int8 object) {
+	                       const RuneRotation &rotation, float distance, int8 object, bool wireframe = false) {
 		for (const auto &face : part.faces) {
 			const auto &material = part.materials[face.material];
-			const auto &mapping = part.mappings[material.mapping];
+			const RuneMapping *mapping = &part.mappings[material.mapping];
 			const Graphics::Surface *texture = nullptr;
-			if (material.texture && (object < 24 || object == 48)) {
+			if (material.texture && !wireframe) {
 				const auto &name = part.textures[material.texture - 1];
 				for (uint i = 0; i < textureNames.size(); ++i) {
 					if (textureNames[i].equalsIgnoreCase(name)) {
 						texture = textures[i].surfacePtr();
+						if (object >= 0 && object < 24 && i == uint(object))
+							mapping = &faceMappings[i];
 						break;
 					}
 				}
@@ -5806,11 +5835,11 @@ bool BlackDahliaEngine::showRunePuzzle(Common::FSDirectory &data, AgesFlags &fla
 				projected[corner] = {
 					center.x + ((origin.x - center.x) * distance + focalX * camera.x * actorScale) / depth,
 					center.y + ((origin.y - center.y) * distance - focalY * camera.y * actorScale) / depth,
-					1 / depth, mapping.u(local), mapping.v(local)
+					1 / depth, mapping->u(local), mapping->v(local)
 				};
 			}
 			if (visible)
-				raster.draw(projected, texture, color, object);
+				raster.draw(projected, texture, wireframe ? wireColor : color, object, wireframe);
 		}
 	};
 	const auto renderPuzzle = [&](bool showCarried = true) {
@@ -5819,7 +5848,7 @@ bool BlackDahliaEngine::showRunePuzzle(Common::FSDirectory &data, AgesFlags &fla
 		const RuneRotation model(angles.x * angleUnit, angles.y * angleUnit);
 		const RuneVector zero{};
 		for (uint part = 0; part < gem.parts.size(); ++part)
-			render(gem.parts[part], zero, gemPosition, model, gemDepth, 24 + part);
+			render(gem.parts[part], zero, gemPosition, model, gemDepth, 24 + part, true);
 		for (const auto &part : tip.parts)
 			render(part, part.center, gemPosition, model, gemDepth, 48);
 		for (uint i = 0; i < ARRAYSIZE(pieces); ++i) {

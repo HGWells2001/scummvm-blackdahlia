@@ -196,12 +196,14 @@ public:
 	RuneRasterizer(Graphics::Surface &target, const Common::Rect &area)
 		: _target(target), _area(area) {
 		_depth.resize(area.width() * area.height());
+		_colorDepth.resize(_depth.size());
 		_objects.resize(_depth.size());
 		clear();
 	}
 
 	void clear() {
 		Common::fill(_depth.begin(), _depth.end(), -1e20f);
+		Common::fill(_colorDepth.begin(), _colorDepth.end(), -1e20f);
 		Common::fill(_objects.begin(), _objects.end(), int8(-1));
 	}
 
@@ -209,13 +211,22 @@ public:
 		return _area.contains(point) ? _objects[(point.y - _area.top) * _area.width() + point.x - _area.left] : -1;
 	}
 
-	void draw(const RuneVertexOnScreen (&vertices)[3], const Graphics::Surface *texture, byte color, int8 object) {
+	void draw(const RuneVertexOnScreen (&vertices)[3], const Graphics::Surface *texture, byte color, int8 object,
+	          bool wireframe) {
 		const auto &a = vertices[0];
 		const auto &b = vertices[1];
 		const auto &c = vertices[2];
 		const float area = edge(a, b, c.x, c.y);
 		if (std::fabs(area) < 0.001f)
 			return;
+		if (wireframe) {
+			for (uint i = 0; i < 3; ++i) {
+				const auto &start = vertices[i];
+				const auto &end = vertices[(i + 1) % 3];
+				_target.drawLine(int(std::round(start.x)), int(std::round(start.y)),
+				                 int(std::round(end.x)), int(std::round(end.y)), color);
+			}
+		}
 		Common::Rect bounds(int(std::floor(MIN(a.x, MIN(b.x, c.x)))),
 		                    int(std::floor(MIN(a.y, MIN(b.y, c.y)))),
 		                    int(std::ceil(MAX(a.x, MAX(b.x, c.x)))),
@@ -230,22 +241,25 @@ public:
 					continue;
 				const float depth = a.depth * wa + b.depth * wb + c.depth * wc;
 				const uint index = (y - _area.top) * _area.width() + x - _area.left;
-				if (depth < _depth[index])
+				if (depth >= _depth[index]) {
+					_depth[index] = depth;
+					_objects[index] = object;
+				}
+				if (wireframe || depth < _colorDepth[index])
 					continue;
 				byte pixel = color;
 				if (texture) {
 					const float aw = a.depth * wa;
 					const float bw = b.depth * wb;
 					const float cw = c.depth * wc;
-					const int u = wrap((a.u * aw + b.u * bw + c.u * cw) / depth + texture->w / 2, texture->w);
-					const int v = wrap((a.v * aw + b.v * bw + c.v * cw) / depth + texture->h / 2, texture->h);
+					const int u = wrap((a.u * aw + b.u * bw + c.u * cw) / depth, texture->w);
+					const int v = wrap((a.v * aw + b.v * bw + c.v * cw) / depth, texture->h);
 					const byte texel = *static_cast<const byte *>(texture->getBasePtr(u, v));
 					if (texel != 4 && texel != 252)
 						pixel = texel;
 				}
 				_target.setPixel(x, y, pixel);
-				_depth[index] = depth;
-				_objects[index] = object;
+				_colorDepth[index] = depth;
 			}
 		}
 	}
@@ -263,6 +277,7 @@ private:
 	Graphics::Surface &_target;
 	Common::Rect _area;
 	Common::Array<float> _depth;
+	Common::Array<float> _colorDepth;
 	Common::Array<int8> _objects;
 };
 
