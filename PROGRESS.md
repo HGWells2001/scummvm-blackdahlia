@@ -1087,3 +1087,10 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - Il censimento dei dati italiani conferma 234 record con testo in 28 blocchi. Il confronto visivo delle altre edizioni e delle viste rimanenti è registrato in TODO.md.
 - La prova Windows del modo 180 ha dato lo stesso esito anche con OpenGL. Log in %TEMP%/blackdahlia-live-cursor-0efl5j6t.
 - Build Windows Release x64, rilevamento, avvio da salvataggio e modi 7, 8, 9, 10, 12, 20, 34, 39, 54, 94, 103 e 179 riusciti. Log in %TEMP%/blackdahlia-tests-aaf04c49343748849d59758db6527a65, %TEMP%/blackdahlia-tests-1d64d5d505a5440da43d15a01936c62e, %TEMP%/blackdahlia-tests-f3c3db4b7fef42bca5300f9d2a091c2c, %TEMP%/blackdahlia-tests-60934bb759df46859d5fe251de85ac7a, %TEMP%/blackdahlia-tests-4266eb4941214d19bc3577979ebb7359 e %TEMP%/blackdahlia-tests-94e5b749815344daa232266a1313d1eb.
+
+## Impugnatura del revolver nell'inventario
+
+- L'inventario disegna lo sfondo a (0,0), i fotogrammi dell'impugnatura a (48,140) e la maschera interattiva a (48,141), come nel PE italiano. La correzione elimina la seconda sagoma visibile sopra l'impugnatura e riallinea l'area da trascinare.
+- La prova Windows del modo 183 ha confrontato tutti e sei i fotogrammi e le pagine INV0A e INV0B con i PCX originali entro la quantizzazione RGB565. Ha verificato la presa, il rilascio anticipato, l'apertura completa e la raccolta della chiave. Log in %TEMP%/blackdahlia-live-cursor-q6ehj4ir.
+- Le prove Windows dell'inventario hanno verificato anche le pagine, il puntatore, i pulsanti di scorrimento, la selezione degli oggetti e il rientro. Log in %TEMP%/blackdahlia-live-cursor-uzs218n1 e %TEMP%/blackdahlia-live-cursor-3eqgkt9u.
+- Build Windows Release x64, rilevamento automatico e modi 7, 34, 39 e 178 riusciti. Log in %TEMP%/blackdahlia-tests-26b12bb042f44087bf4280ab8997e422 e %TEMP%/blackdahlia-tests-eda1ed109c144c7ca20bf2163e53ce38.

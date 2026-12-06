@@ -193,3 +193,4 @@
 - Dopo modifiche alle coordinate degli hotspot dei dettagli, esegui tools/test-document-cursor.py per il fascicolo di Finster e con --text-prompt phone per i clic sul disco telefonico di C06B. Abbina i modi 12, 18, 23, 34, 36, 39 e 89 per verificare documenti, inventario e gli altri telefoni.
 
 - Il modo 178 verifica il trascinamento del revolver, la raccolta della sua chiave, la cassetta, le anteprime Smacker e IAVF e le pagine degli oggetti nell'inventario. Dopo modifiche al rendering esegui anche tools/test-document-cursor.py con surfacesdl --inventory-pages per confrontare i colori con il PCX e verificare lo scorrimento col mouse.
+- Per il revolver esegui anche `python tools/test-document-cursor.py SCUMMVM_EXE GAME_DATA surfacesdl --inventory-revolver`. Il modo interattivo 183 confronta tutti e sei i fotogrammi con il pacchetto PINV0 a scala 1:1 e verifica la zona di presa, il rilascio anticipato, le due pagine originali e la raccolta della chiave.

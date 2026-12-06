@@ -6605,7 +6605,7 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 	Graphics::Palette gripPalette;
 	Common::ScopedPtr<Common::FSDirectory> gripAssets;
 	const Common::Path gripPackage("PUZZLE.PL");
-	const Common::Point gripOrigin(140, 48), gripMaskOrigin(141, 48);
+	const Common::Point gripOrigin(48, 140), gripMaskOrigin(48, 141);
 	bool gripAvailable = false;
 	int gripPress = -1;
 	int gripFrame = 0;
@@ -6739,8 +6739,7 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 	const auto drawGrip = [&](int index) {
 		Graphics::ManagedSurface revolver;
 		revolver.copyFrom(gripBackground);
-		const int top = (previewArea.height() - revolver.h) / 2;
-		revolver.blitFrom(gripFrames[index], gripOrigin - Common::Point(0, top));
+		revolver.blitFrom(gripFrames[index], gripOrigin);
 		copyPreview(*revolver.surfacePtr(), gripPalette.data());
 	};
 	const auto loadGrip = [&]() {
@@ -6756,7 +6755,9 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 		    background.getSurface()->w != 500 || background.getSurface()->h != 450 ||
 		    mask.getSurface()->w != 107 || mask.getSurface()->h != 227)
 			return false;
-		gripBackground.copyFrom(*background.getSurface());
+		gripBackground.create(previewArea.width(), previewArea.height(), Graphics::PixelFormat::createFormatCLUT8());
+		gripBackground.clear(0);
+		gripBackground.blitFrom(*background.getSurface());
 		gripMask.copyFrom(*mask.getSurface());
 		gripPalette = background.getPalette();
 		for (uint i = 0; i < ARRAYSIZE(gripFrames); ++i) {
@@ -21422,6 +21423,10 @@ bool BlackDahliaEngine::runExtendedDiagnostics(Common::FSDirectory &data, int bo
 			_flags.clear();
 			chooseInventoryItem(data, _flags);
 		}
+	} else if (bootMode == 183) {
+		_flags[100] = true;
+		if (chooseInventoryItem(data, _flags) || !_flags.getValOrDefault(126))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare il revolver nell'inventario.");
 	} else if (bootMode == 180 || bootMode == 181 || bootMode == 182) {
 		// Live fixtures for a static panorama, an animated panorama, and a
 		// pair of temple doors whose labels depend on whether they were visited.
@@ -21458,10 +21463,10 @@ bool BlackDahliaEngine::runExtendedDiagnostics(Common::FSDirectory &data, int bo
 		const Common::Array<InventoryTestInput> casket = {{251, 256}, {207, 231}, {567, 451}};
 		AgesFlags casketFlags;
 		casketFlags[118] = true;
-		const Common::Array<InventoryTestInput> partialGrip = {{200, 150, Common::EVENT_LBUTTONDOWN},
-		    {200, 179, Common::EVENT_MOUSEMOVE}, {200, 179}, {84, 280}, {567, 451}};
-		const Common::Array<InventoryTestInput> fullGrip = {{200, 150, Common::EVENT_LBUTTONDOWN},
-		    {200, 215, Common::EVENT_MOUSEMOVE}, {200, 215}, {84, 280}, {250, 230}, {567, 451}};
+		const Common::Array<InventoryTestInput> partialGrip = {{105, 220, Common::EVENT_LBUTTONDOWN},
+		    {105, 240, Common::EVENT_MOUSEMOVE}, {105, 240}, {84, 280}, {567, 451}};
+		const Common::Array<InventoryTestInput> fullGrip = {{105, 220, Common::EVENT_LBUTTONDOWN},
+		    {105, 285, Common::EVENT_MOUSEMOVE}, {105, 285}, {84, 280}, {250, 230}, {567, 451}};
 		AgesFlags revolverFlags;
 		revolverFlags[100] = true;
 		if (chooseInventoryItem(data, revolverFlags, {}, &partialGrip) || revolverFlags.getValOrDefault(126) ||

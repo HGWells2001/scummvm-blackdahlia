@@ -10,11 +10,13 @@ import argparse
 import ctypes as c
 from ctypes import wintypes as w
 import gzip
+import io
 import math
 import os
 import pathlib
 import re
 import shutil
+import struct
 import subprocess
 import tempfile
 import time
@@ -38,6 +40,7 @@ fixtures.add_argument("--dialogue", action="store_true", help="test the original
 fixtures.add_argument("--subtitles", action="store_true", help="test the subtitles of the original library interview")
 fixtures.add_argument("--inventory-scroll", action="store_true", help="test the original inventory list and scroll buttons")
 fixtures.add_argument("--inventory-pages", action="store_true", help="test the tall inventory pages and their original hot spots")
+fixtures.add_argument("--inventory-revolver", action="store_true", help="test all grip frames and retrieve the original inventory key")
 fixtures.add_argument("--rune-mesh", action="store_true", help="test the 3D rune board inside the original inventory")
 fixtures.add_argument("--rune-solution", type=pathlib.Path, help="replay the P2 drags recorded in a mode 75 log")
 fixtures.add_argument("--window-shutter", action="store_true", help="test the original P29 shutter drag")
@@ -96,6 +99,9 @@ elif args.inventory_scroll or args.rune_mesh or args.rune_solution:
     ready = "opened the original INVENTOR.PCX inventory"
 elif args.inventory_pages:
     startup = "--boot-param=174"
+    ready = "opened the original INVENTOR.PCX inventory"
+elif args.inventory_revolver:
+    startup = "--boot-param=183"
     ready = "opened the original INVENTOR.PCX inventory"
 elif args.window_shutter:
     startup = "--boot-param=143"
@@ -601,6 +607,81 @@ try:
         assert p.wait(timeout=45) == 0
         assert "verified the four original window views and entry to L12" in content()
         print("Original L11 viewport, cursor, scroll limits and all four window views verified.")
+    elif args.inventory_revolver:
+        objects = pathlib.Path(args.data) / "BDAHLIA" / "INVENTOR"
+        package = (objects / "PUZZLE" / "PINV0" / "PUZZLE.PL").read_bytes()
+        count, directory = struct.unpack_from("<HI", package)
+        entries = [struct.unpack_from("<I8s4s", package, directory + i * 20) for i in range(count)]
+        members = {name.rstrip(b"\0"): package[start:end]
+                   for (start, name, ext), (end, _, _) in zip(entries, entries[1:] + [(directory, b"", b"")])
+                   if ext.rstrip(b"\0").upper() == b"PCX"}
+        art = Image.open(io.BytesIO(members[b"INV0"])).convert("RGB")
+        preview_area = (*position(0, 0), *position(500, 449))
+
+        def verify_revolver(original, pointer):
+            if scale != 1 or args.backend != "surfacesdl":
+                return
+            expected = original.crop((0, 0, 500, 449))
+            x, y = pointer
+
+            def matches_original():
+                delta = ImageChops.difference(expected, capture().crop(preview_area))
+                delta.paste((0, 0, 0), (x - 30, y - 30, x + 40, y + 40))
+                return all(high <= limit for (_, high), limit in zip(delta.getextrema(), (8, 4, 8)))
+
+            wait_for(matches_original, timeout=3)
+
+        def frame(number):
+            expected = art.copy()
+            grip = Image.open(io.BytesIO(members[f"INV0HND{number}".encode("ascii")])).convert("RGB")
+            expected.paste(grip, (48, 140))
+            return expected
+
+        def start_drag(x, y):
+            move(x, y)
+            u.mouse_event(0x0002, 0, 0, 0, 0)
+
+        def release_drag():
+            u.mouse_event(0x0004, 0, 0, 0, 0)
+            time.sleep(0.2)
+
+        start_drag(200, 150)
+        try:
+            move(200, 215)
+            verify_revolver(frame(0), (200, 215))
+        finally:
+            release_drag()
+
+        start_drag(105, 220)
+        try:
+            move(105, 242)
+            verify_revolver(frame(2), (105, 242))
+        finally:
+            release_drag()
+        verify_revolver(frame(0), (105, 242))
+
+        start_drag(105, 220)
+        try:
+            for i in range(6):
+                point = (105, 220 + 10 * i)
+                move(*point)
+                verify_revolver(frame(i), point)
+        finally:
+            release_drag()
+        wait_for(lambda: "opened the original revolver grip in the inventory" in content())
+        move(475, 447)
+        verify_revolver(frame(5), (475, 447))
+        click(84, 280)
+        wait_for(lambda: "opened original inventory page inv0a.pcx" in content())
+        move(475, 447)
+        verify_revolver(Image.open(objects / "INV0A.PCX").convert("RGB"), (475, 447))
+        click(250, 230)
+        wait_for(lambda: "opened original inventory page inv0b.pcx" in content())
+        move(475, 447)
+        verify_revolver(Image.open(objects / "INV0B.PCX").convert("RGB"), (475, 447))
+        click(567, 451)
+        assert p.wait(timeout=8) == 0
+        print("Original revolver grip, hit mask and key pickup verified.")
     elif args.inventory_pages:
         image_area = (*position(10, 10), *position(450, 445))
 
