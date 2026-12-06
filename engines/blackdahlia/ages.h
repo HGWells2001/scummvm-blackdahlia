@@ -44,6 +44,7 @@ struct AgesBlock {
 	uint16 body;
 	uint16 end;
 	Common::Array<AgesEvent> events;
+	uint16 panoramaProfile = 0;
 };
 
 struct AgesViewLink {

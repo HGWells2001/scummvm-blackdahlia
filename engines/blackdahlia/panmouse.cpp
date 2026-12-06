@@ -15,6 +15,8 @@ namespace BlackDahlia {
 
 static constexpr int kEdgeWidth = 32;
 static constexpr int kEdgePixelsPerSecond = 320;
+static constexpr int kTurnPixelsPerSecondPerMousePixel = 12;
+static constexpr uint32 kSpinInterval = 3000;
 static constexpr Graphics::PixelFormat kCursorFormat = Graphics::PixelFormat::createFormatRGBA32();
 
 bool PanoramaMouse::CursorImage::load(Common::SeekableReadStream &input, uint frameCount) {
@@ -152,7 +154,7 @@ void PanoramaMouse::CursorImage::makeFallback(CursorKind kind) {
 	}
 }
 
-PanoramaMouse::PanoramaMouse(const Common::Rect &viewport) : _viewport(viewport) {}
+PanoramaMouse::PanoramaMouse(const Common::Rect &viewport, bool holdToTurn) : _viewport(viewport), _holdToTurn(holdToTurn) {}
 
 ScriptMouse::ScriptMouse(Common::FSDirectory &data) : _data(data), _wasVisible(CursorMan.isVisible()) {}
 
@@ -299,6 +301,8 @@ void PanoramaMouse::resetPress(const Common::Point &position) {
 	_fraction = 0;
 	_hotspot = -1;
 	_dragResource = -1;
+	_spinCrossings = 0;
+	_spinDirection = 0;
 	refreshCursor();
 	if (_visible)
 		CursorMan.showMouse(true);
@@ -316,7 +320,7 @@ bool PanoramaMouse::refreshCursor() {
 	const CursorImage *image = &_images[kNormal];
 	int resource = -1;
 	if (_press == kDragged) {
-		image = &_images[kDrag];
+		image = &_images[_holdToTurn ? kNormal : kDrag];
 		resource = _dragResource;
 	} else if (_hotspot >= 0 && _viewport.contains(_position) && _press != kEdgePressed) {
 		image = &_images[kHotspot];
@@ -364,6 +368,8 @@ Common::Point PanoramaMouse::handleEvent(const Common::Event &event, bool &curso
 	case Common::EVENT_LBUTTONDOWN:
 		_position = event.mouse;
 		_press = kReleased;
+		_spinCrossings = 0;
+		_spinDirection = 0;
 		if (_viewport.contains(_position)) {
 			_press = edgeDirection() && _hotspot < 0 ? kEdgePressed : kPressed;
 			_pressPosition = _position;
@@ -387,12 +393,17 @@ Common::Point PanoramaMouse::handleEvent(const Common::Event &event, bool &curso
 		}
 		if (_press == kDragged) {
 			pan = _position - event.mouse;
+			const int turn = _holdToTurn ? event.mouse.x - _pressPosition.x : pan.x;
 			if (pan.y < 0)
-				_dragResource = pan.x < 0 ? 19 : pan.x > 0 ? 21 : 15;
+				_dragResource = turn < 0 ? 19 : turn > 0 ? 21 : 15;
 			else if (pan.y > 0)
-				_dragResource = pan.x < 0 ? 20 : pan.x > 0 ? 22 : 16;
-			else if (pan.x)
-				_dragResource = pan.x < 0 ? 17 : 18;
+				_dragResource = turn < 0 ? 20 : turn > 0 ? 22 : 16;
+			else if (turn)
+				_dragResource = turn < 0 ? 17 : 18;
+			else if (_holdToTurn)
+				_dragResource = -1;
+			if (_holdToTurn)
+				pan.x = 0;
 		}
 		_position = event.mouse;
 		break;
@@ -408,14 +419,37 @@ Common::Point PanoramaMouse::handleEvent(const Common::Event &event, bool &curso
 }
 
 int PanoramaMouse::advance(uint32 elapsedMillis) {
-	const int direction = _press == kEdgePressed ? edgeDirection() : 0;
-	if (!direction) {
+	int speed = 0;
+	if (_press == kEdgePressed)
+		speed = edgeDirection() * kEdgePixelsPerSecond;
+	else if (_press == kDragged && _holdToTurn)
+		speed = (_position.x - _pressPosition.x) * kTurnPixelsPerSecondPerMousePixel;
+	if (!speed) {
 		_fraction = 0;
 		return 0;
 	}
-	const int displacement = direction * kEdgePixelsPerSecond * static_cast<int>(MIN<uint32>(elapsedMillis, 50)) + _fraction;
+	const int displacement = speed * static_cast<int>(MIN<uint32>(elapsedMillis, 50)) + _fraction;
 	_fraction = displacement % 1000;
 	return displacement / 1000;
+}
+
+bool PanoramaMouse::crossedSpinThreshold(int column, int displacement, int width, uint32 now) {
+	if (_press != kDragged || !_holdToTurn || !displacement)
+		return false;
+	const int direction = displacement < 0 ? -1 : 1;
+	if (direction != _spinDirection) {
+		_spinDirection = direction;
+		_spinCrossings = 0;
+	}
+	const int next = column + displacement;
+	if (next >= 0 && next < width)
+		return false;
+	// The first crossing starts the clock. Three more fast crossings in
+	// the same direction trigger JPSPINEE in the Windows mouse handler.
+	if (_spinCrossings && now - _spinLastCrossing >= kSpinInterval)
+		_spinCrossings = 0;
+	_spinLastCrossing = now;
+	return ++_spinCrossings == 4;
 }
 
 } // namespace BlackDahlia

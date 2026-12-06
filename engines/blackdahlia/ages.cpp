@@ -216,6 +216,8 @@ bool readBlocks(const Common::Array<byte> &bytes, const StringTable &symbols, co
 		if (symbol < symbols.offset)
 			return false;
 		AgesBlock block = {kind, Common::String(), Common::String(), static_cast<uint16>(offset), 0, 0, {}};
+		if (kind == kViewBlock)
+			block.panoramaProfile = READ_LE_UINT16(record + 8);
 		if (!readString(bytes.data() + symbols.offset, symbols.textSize, symbol - symbols.offset, block.name))
 			return false;
 		if (kind == kViewBlock || kind == kMovieViewBlock || kind == kFixedViewBlock || kind == kExternalBlock || kind == kDetailBlock) {

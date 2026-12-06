@@ -40,6 +40,8 @@ fixtures.add_argument("--inventory-pages", action="store_true", help="test the t
 fixtures.add_argument("--rune-mesh", action="store_true", help="test the 3D rune board inside the original inventory")
 fixtures.add_argument("--rune-solution", type=pathlib.Path, help="replay the P2 drags recorded in a mode 75 log")
 fixtures.add_argument("--window-shutter", action="store_true", help="test the original P29 shutter drag")
+fixtures.add_argument("--fire-escape-window", action="store_true", help="test all four scrollable L11 window views")
+fixtures.add_argument("--panorama-spin", action="store_true", help="trigger the original spin film in both directions")
 fixtures.add_argument("--pipe-valves", action="store_true", help="test the original P32 valve drag and solution")
 fixtures.add_argument("--antechamber-bars", action="store_true", help="test the original P34 lever clicks and bars")
 fixtures.add_argument("--winslow-crate", action="store_true", help="test all 19 clicks and both inspection views of P59")
@@ -92,6 +94,12 @@ elif args.inventory_pages:
 elif args.window_shutter:
     startup = "--boot-param=143"
     ready = "opened original P29 shutter 9"
+elif args.fire_escape_window:
+    startup = "--boot-param=175"
+    ready = "opened fixed view l11_window1 at (20,90), 600x300 from row 262"
+elif args.panorama_spin:
+    startup = "--boot-param=176"
+    ready = "loaded 3 original mouse cursors"
 elif args.pipe_valves:
     startup = "--boot-param=147"
     ready = "opened original P32 pipe valves"
@@ -428,6 +436,60 @@ try:
         assert p.wait(timeout=55) == 0
         assert "verified AGES command 59, JP5T3E and the solved crate hotspot" in content()
         print("Original P59 pointer, both inspections and full mouse solution verified.")
+    elif args.panorama_spin:
+        def hold_turn(x):
+            move(320, 220)
+            u.mouse_event(0x0002, 0, 0, 0, 0)
+            move(x, 220)
+
+        marker = "restored the panorama and cursor after JPSPINEE"
+        hold_turn(355)
+        time.sleep(2)
+        u.mouse_event(0x0004, 0, 0, 0, 0)
+        assert marker not in content()
+        for count, x in enumerate((595, 45), 1):
+            hold_turn(x)
+            wait_for(lambda: content().count(marker) == count, timeout=40)
+            u.mouse_event(0x0004, 0, 0, 0, 0)
+            verify((210, 170), (420, 230))
+        assert len(re.findall(r"IAVF .*JPSPINEE\.TSH completed", content(), re.IGNORECASE)) == 2
+        key(0x1B)
+        assert p.wait(timeout=8) == 0
+        print("Original JPSPINEE played for fast turns in both directions and the cursor returned.")
+    elif args.fire_escape_window:
+        image_area = (*position(110, 125), *position(450, 365))
+
+        def drag_window(start_y, end_y):
+            move(450, start_y)
+            u.mouse_event(0x0002, 0, 0, 0, 0)
+            move(450, end_y)
+            u.mouse_event(0x0004, 0, 0, 0, 0)
+            time.sleep(0.25)
+
+        move(300, 240)
+        first = capture()
+        with Image.open(pathlib.Path(args.data) / "P6A" / "L11Z1.PCX") as source:
+            border = tuple(source.getpalette()[:3])
+        for area in ((20, 15, 620, 85), (20, 395, 620, 470)):
+            left_x, top_y, right_x, bottom_y = area
+            pixels = first.crop((*position(left_x, top_y), *position(right_x, bottom_y)))
+            assert pixels.getextrema() == tuple((value, value) for value in border), area
+        click(320, 45)
+        assert "opened fixed view l11_window2" not in content()
+        drag_window(140, 450)
+        assert ImageChops.difference(first.crop(image_area), capture().crop(image_area)).getbbox(), "The window did not scroll"
+        verify((38, 200), (280, 125))
+        click(320, 122)
+        wait_for(lambda: "opened fixed view l11_window2 at (20,90), 600x300 from row 0" in content())
+        click(430, 136)
+        wait_for(lambda: "opened fixed view l11_window3 at (20,90), 600x300 from row 0" in content())
+        drag_window(380, 90)
+        click(320, 332)
+        wait_for(lambda: "opened fixed view l11_window4 at (20,90), 600x300 from row 290" in content())
+        click(320, 250)
+        assert p.wait(timeout=45) == 0
+        assert "verified the four original window views and entry to L12" in content()
+        print("Original L11 viewport, cursor, scroll limits and all four window views verified.")
     elif args.inventory_pages:
         image_area = (*position(10, 10), *position(450, 445))
 

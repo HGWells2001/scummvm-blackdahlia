@@ -18,7 +18,7 @@ namespace BlackDahlia {
 
 class PanoramaMouse {
 public:
-	explicit PanoramaMouse(const Common::Rect &viewport);
+	explicit PanoramaMouse(const Common::Rect &viewport, bool holdToTurn = false);
 	~PanoramaMouse();
 
 	uint load(Common::FSDirectory &data);
@@ -28,6 +28,7 @@ public:
 	bool animate(uint32 now);
 	Common::Point handleEvent(const Common::Event &event, bool &cursorDirty, bool &clicked);
 	int advance(uint32 elapsedMillis);
+	bool crossedSpinThreshold(int column, int displacement, int width, uint32 now);
 
 private:
 	friend class ScriptMouse;
@@ -62,6 +63,10 @@ private:
 	uint32 _animationStart = 0;
 	uint _frame = 0;
 	int _fraction = 0;
+	bool _holdToTurn;
+	int _spinDirection = 0;
+	uint _spinCrossings = 0;
+	uint32 _spinLastCrossing = 0;
 	bool _visible = false;
 };
 

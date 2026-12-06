@@ -183,58 +183,87 @@ struct ViewInteractionState {
 
 class PanoramaProjection {
 public:
-	void prepare(int width, int height, int verticalOffset = -1);
-	int sourceX(int x, int offset) const { return ((_columns[x] + offset) % _width + _width) % _width; }
+	void prepare(int width, int height, int verticalOffset = -1, uint16 profile = 0);
+	int normalizeOffset(int offset) const;
+	int sourceX(int x, int offset) const;
 	int sourceY(int x, int y) const { return _rows[y * kWidth + x]; }
 	int width() const { return _width; }
 	int verticalOffset() const { return _verticalOffset; }
+	bool wrapsHorizontally() const { return _angularWidth == _width; }
 	const Common::Rect &viewport() const { return _viewport; }
 
 private:
 	int _width = 0;
 	int _height = 0;
 	int _verticalOffset = 0;
+	int _angularWidth = 0;
+	int _firstOffset = 0;
+	int _lastOffset = 0;
 	Common::Rect _viewport;
 	Common::Array<uint16> _columns;
 	Common::Array<uint16> _rows;
 };
 
-void PanoramaProjection::prepare(int width, int height, int verticalOffset) {
+int PanoramaProjection::normalizeOffset(int offset) const {
+	if (!wrapsHorizontally())
+		return CLIP(offset, _firstOffset, _lastOffset);
+	return (offset % _width + _width) % _width;
+}
+
+int PanoramaProjection::sourceX(int x, int offset) const {
+	if (!wrapsHorizontally())
+		return _columns[x] + normalizeOffset(offset);
+	return ((_columns[x] + offset) % _width + _width) % _width;
+}
+
+void PanoramaProjection::prepare(int width, int height, int verticalOffset, uint16 profile) {
 	const int viewWidth = kPanoramaWidth;
 	const int viewHeight = MIN(kPanoramaHeight, height);
 	const int maxOffset = height - viewHeight;
 	const int sourceTop = verticalOffset < 0 ? maxOffset / 2 : CLIP(verticalOffset, 0, maxOffset);
-	if (width == _width && height == _height && sourceTop == _verticalOffset)
+	int angularWidth = width;
+	switch (profile) {
+	case 28: angularWidth = 3072; break;
+	case 24: angularWidth = 2560; break;
+	case 428: angularWidth = 2432; break;
+	case 424: angularWidth = 2048; break;
+	default: break;
+	}
+	if (width == _width && height == _height && sourceTop == _verticalOffset && angularWidth == _angularWidth)
 		return;
 	_width = width;
 	_height = height;
 	_verticalOffset = sourceTop;
+	_angularWidth = angularWidth;
 	const int left = (kWidth - viewWidth) / 2;
 	const int top = (kHeight - viewHeight) / 2;
 	_viewport = Common::Rect(left, top, left + viewWidth, top + viewHeight);
 	_columns.resize(kWidth);
 	_rows.resize(kHeight * kWidth);
 
-	// The Windows renderer selects the focal length at 0x418381 and
-	// builds the cylindrical sampling table at 0x40a460.
+	// The Windows renderer uses the script profile at 0x418310 for
+	// cropped panoramas and the actual image width at 0x418381 otherwise.
 	int focal = 300;
-	switch (width) {
+	switch (angularWidth) {
 	case 3072: focal = 498; break;
 	case 2560: focal = 400; break;
 	case 2432: focal = 380; break;
 	case 2048: focal = 332; break;
 	default: break;
 	}
-	const double radius = width / (2.0 * M_PI);
+	const double radius = angularWidth / (2.0 * M_PI);
+	const int cameraCenterY = (height + 1) / 2;
 	for (int x = _viewport.left; x < _viewport.right; ++x) {
 		const double rayX = (x - kWidth / 2.0) / focal;
 		const double verticalScale = 1.0 / sqrt(1.0 + rayX * rayX);
 		_columns[x] = kWidth / 2 + int(round(radius * atan(rayX)));
 		for (int y = top; y < _viewport.bottom; ++y) {
-			const int sourceY = height / 2 + int(round((y - top + sourceTop - height / 2) * verticalScale));
+			const int sourceY = cameraCenterY + int(round((y - top + sourceTop - cameraCenterY) * verticalScale));
 			_rows[y * kWidth + x] = CLIP(sourceY, 0, height - 1);
 		}
 	}
+	_firstOffset = -int(_columns[_viewport.left]);
+	_lastOffset = width - 1 - int(_columns[_viewport.right - 1]);
 }
 
 class BlackDahliaEngine final : public Engine {
@@ -256,7 +285,7 @@ private:
 	bool interrupted();
 	void present(Video::SmackerDecoder &decoder, const Graphics::Surface &frame, bool update = true);
 	void presentPanorama(const Graphics::Surface &frame, int offset, const Common::Array<PanoramaHotspot> *regions = nullptr,
-	                     int verticalOffset = -1);
+	                     int verticalOffset = -1, uint16 profile = 0);
 	MainMenuChoice runMainMenu(Common::FSDirectory &data, const Common::Point *testClick = nullptr);
 	int runSaveMenu(Common::FSDirectory &data, Common::String *description = nullptr);
 	void showOriginalOptions(Common::FSDirectory &data);
@@ -616,7 +645,8 @@ static int hotspotDestination(const Common::Array<PanoramaHotspot> &regions, con
 		if ((region.previewOnly && !includePreview) || !usableHotspot(region.bounds, width) ||
 		    (enabled && !enabled->getValOrDefault(region.destination, false)))
 			continue;
-		if (!region.bounds.contains(x, y) && !region.bounds.contains(x + width, y))
+		if (!region.bounds.contains(x, y) &&
+		    (!projection.wrapsHorizontally() || !region.bounds.contains(x + width, y)))
 			continue;
 		if (destination >= 0 && destination != region.destination)
 			return -1;
@@ -628,8 +658,9 @@ static int hotspotDestination(const Common::Array<PanoramaHotspot> &regions, con
 }
 
 void BlackDahliaEngine::presentPanorama(const Graphics::Surface &frame, int offset, const Common::Array<PanoramaHotspot> *regions,
-                                       int verticalOffset) {
-	_projection.prepare(frame.w, frame.h, verticalOffset);
+                                       int verticalOffset, uint16 profile) {
+	_projection.prepare(frame.w, frame.h, verticalOffset, profile);
+	offset = _projection.normalizeOffset(offset);
 	const Common::Rect &viewport = _projection.viewport();
 	_panoramaPixels.resize(kWidth * kHeight);
 	memset(_panoramaPixels.data(), 0, _panoramaPixels.size());
@@ -673,6 +704,8 @@ void BlackDahliaEngine::presentPanorama(const Graphics::Surface &frame, int offs
 			if (!usableHotspot(region.bounds, frame.w))
 				continue;
 			const auto insideColumn = [&](int x) {
+				if (!_projection.wrapsHorizontally())
+					return columns[x] >= region.bounds.left && columns[x] < region.bounds.right;
 				const int distance = (columns[x] - region.bounds.left + frame.w) % frame.w;
 				return distance < region.bounds.width();
 			};
@@ -1995,7 +2028,50 @@ bool BlackDahliaEngine::verifyNavigation(Common::FSDirectory &data) {
 		    !pointer.setHotspot(10) || pointer.animate(200) || !pointer.setHotspot(-1))
 			return false;
 	}
-
+	AgesScript cassandra;
+	if (!loadAgesScript(data, Common::Path("BDAHLIA/SCRIPT/C30A.AEX"), cassandra))
+		return false;
+	const auto *croppedView = Common::find_if(cassandra.blocks.begin(), cassandra.blocks.end(), [](const AgesBlock &view) {
+		return view.kind == 3 && view.media.equalsIgnoreCase("c30s1.smk");
+	});
+	if (croppedView == cassandra.blocks.end() || croppedView->panoramaProfile != 24)
+		return false;
+	_projection.prepare(1300, 512, 0, croppedView->panoramaProfile);
+	Common::Array<PanoramaHotspot> croppedRegions;
+	croppedRegions.push_back({Common::Rect(0, 50, 5, 58), 0});
+	croppedRegions.push_back({Common::Rect(1295, 50, 1305, 58), 1});
+	if (_projection.normalizeOffset(-2000) != -58 || _projection.normalizeOffset(2000) != 717 ||
+	    _projection.sourceX(320, -2000) != 262 || _projection.sourceX(619, 2000) != 1299 ||
+	    _projection.sourceY(20, 90) != 51 ||
+	    hotspotDestination(croppedRegions, Common::Point(20, 90), _projection, -2000) != 0 ||
+	    hotspotDestination(croppedRegions, Common::Point(20, 90), _projection, 2000) != -1)
+		return false;
+	_projection.prepare(1300, 512, 212, croppedView->panoramaProfile);
+	if (_projection.sourceY(619, 389) != 460 || _projection.sourceY(320, 389) != 511)
+		return false;
+	debug(1, "Black Dahlia: verified the original cropped panorama profile and both horizontal limits");
+	for (int direction : {-1, 1}) {
+		PanoramaMouse spinning(viewport, true);
+		event.type = Common::EVENT_LBUTTONDOWN;
+		event.mouse = Common::Point(320, 240);
+		spinning.handleEvent(event, cursorDirty, clicked);
+		event.type = Common::EVENT_MOUSEMOVE;
+		event.mouse.x += direction * 200;
+		spinning.handleEvent(event, cursorDirty, clicked);
+		const int tick = spinning.advance(50);
+		const int seam = direction < 0 ? 0 : 2559;
+		if (tick * direction <= 0 ||
+		    spinning.crossedSpinThreshold(seam, tick, 2560, 1000) ||
+		    spinning.crossedSpinThreshold(seam, tick, 2560, 2500) ||
+		    spinning.crossedSpinThreshold(seam, tick, 2560, 6000) ||
+		    spinning.crossedSpinThreshold(seam, tick, 2560, 7200) ||
+		    spinning.crossedSpinThreshold(seam, tick, 2560, 8400) ||
+		    !spinning.crossedSpinThreshold(seam, tick, 2560, 9600))
+			return false;
+		spinning.resetPress(event.mouse);
+		if (spinning.advance(50) || spinning.crossedSpinThreshold(seam, tick, 2560, 9700))
+			return false;
+	}
 
 	Video::SmackerDecoder source;
 	if (!openSmacker(data, media, source))
@@ -5879,7 +5955,7 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 				break;
 			case AgesEntryAction::kSetCentering:
 				if (!state.panorama.empty())
-					presentPanorama(*state.panorama.surfacePtr(), int(action.second) - kWidth / 2, nullptr, action.first);
+					presentPanorama(*state.panorama.surfacePtr(), int(action.second) - kWidth / 2, nullptr, action.first, view.panoramaProfile);
 				break;
 			case AgesEntryAction::kSetNextNode:
 				horizontalOffset = int(action.second) - kWidth / 2;
@@ -5944,7 +6020,7 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 							composited.transBlitFrom(target, Common::Point(), 255);
 						}
 						const auto *picture = animated ? composited.surfacePtr() : target.surfacePtr();
-						presentPanorama(*picture, state.horizontalOffset, nullptr, state.verticalOffset);
+					presentPanorama(*picture, state.horizontalOffset, nullptr, state.verticalOffset, view.panoramaProfile);
 					}
 					Common::Event event;
 					while (_eventMan->pollEvent(event)) {}
@@ -7277,11 +7353,8 @@ bool BlackDahliaEngine::walkScriptView(Common::FSDirectory &data, const Common::
 			return false;
 	}
 	const auto *source = frame ? frame : state.panorama.surfacePtr();
-	if (centering >= 0 && source && source->w > 0) {
-		const int width = source->w;
-		const int shift = ((centering - kWidth / 2) % width + width) % width;
-		presentPanorama(*source, shift, nullptr, centeringY);
-	}
+	if (centering >= 0 && source && source->w > 0)
+		presentPanorama(*source, centering - kWidth / 2, nullptr, centeringY, view.panoramaProfile);
 	uint movieIndex = 0;
 	for (const auto &action : walk.actions) {
 		switch (action.kind) {
@@ -16136,11 +16209,12 @@ bool BlackDahliaEngine::visitLosAngelesWindow(Common::FSDirectory &data, const A
 	if (!loadSceneImage(data, current.media, image, true, 600) ||
 	    image.getSurface()->w != 600 || image.getSurface()->h != 600 || !mouse.showDefault())
 		return false;
-	const int origin = (kWidth - image.getSurface()->w) / 2;
-	const int maxCrop = image.getSurface()->h - kHeight;
+	const Common::Point origin((kWidth - kPanoramaWidth) / 2, (kHeight - kPanoramaHeight) / 2);
+	const Common::Rect viewport(origin.x, origin.y, origin.x + kPanoramaWidth, origin.y + kPanoramaHeight);
+	const int maxCrop = image.getSurface()->h - viewport.height();
 	int crop = CLIP(current.verticalOffset, 0, maxCrop);
 	const auto draw = [&](const Graphics::Surface &surface) {
-		_system->copyRectToScreen(surface.getBasePtr(0, crop), surface.pitch, origin, 0, surface.w, kHeight);
+		_system->copyRectToScreen(surface.getBasePtr(0, crop), surface.pitch, origin.x, origin.y, viewport.width(), viewport.height());
 		_system->updateScreen();
 	};
 	_system->fillScreen(0);
@@ -16154,8 +16228,11 @@ bool BlackDahliaEngine::visitLosAngelesWindow(Common::FSDirectory &data, const A
 		}
 	};
 	const auto select = [&](const Common::Point &pos) -> int {
+		if (!viewport.contains(pos))
+			return -1;
+		const Common::Point source = pos - origin + Common::Point(0, crop);
 		for (uint i = 0; i < view.events.size(); ++i) {
-			if (script.getHotspotBounds(view.events[i], true).contains(pos.x - origin, pos.y + crop))
+			if (script.getHotspotBounds(view.events[i], true).contains(source))
 				return i;
 		}
 		return -1;
@@ -16226,11 +16303,11 @@ bool BlackDahliaEngine::visitLosAngelesWindow(Common::FSDirectory &data, const A
 			if (view.events[i].offset != testEvent)
 				continue;
 			auto bounds = script.getHotspotBounds(view.events[i], true);
-			scroll(bounds.top + bounds.height() / 2 - kHeight / 2);
-			bounds.clip(Common::Rect(0, crop, image.getSurface()->w, crop + kHeight));
+			scroll(bounds.top + bounds.height() / 2 - viewport.height() / 2);
+			bounds.clip(Common::Rect(0, crop, viewport.width(), crop + viewport.height()));
 			if (bounds.isEmpty())
 				return false;
-			const Common::Point point(origin + bounds.left + bounds.width() / 2, bounds.top - crop + bounds.height() / 2);
+			const Common::Point point = origin + Common::Point(bounds.left + bounds.width() / 2, bounds.top - crop + bounds.height() / 2);
 			return select(point) == int(i) && mouse.select(script.getHotspotCursor(view.events[i])) && interact(i);
 		}
 		return false;
@@ -16238,22 +16315,27 @@ bool BlackDahliaEngine::visitLosAngelesWindow(Common::FSDirectory &data, const A
 	int dragY = -1;
 	int dragTop = crop;
 	bool dragged = false;
+	debug(1, "Black Dahlia: opened fixed view %s at (%d,%d), %dx%d from row %d",
+	      view.name.c_str(), origin.x, origin.y, viewport.width(), viewport.height(), crop);
 	while (!shouldQuit()) {
 		updateSceneMusic();
 		Common::Event event;
 		while (_eventMan->pollEvent(event)) {
 			if (event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE)
 				return interact(0);
-			if (event.type == Common::EVENT_WHEELUP || event.type == Common::EVENT_WHEELDOWN)
+			if ((event.type == Common::EVENT_WHEELUP || event.type == Common::EVENT_WHEELDOWN) && viewport.contains(event.mouse))
 				scroll(crop + (event.type == Common::EVENT_WHEELUP ? -24 : 24));
-			if (event.type == Common::EVENT_LBUTTONDOWN) {
+			if (event.type == Common::EVENT_LBUTTONDOWN && viewport.contains(event.mouse)) {
 				dragY = event.mouse.y;
 				dragTop = crop;
 				dragged = false;
 			} else if (dragY >= 0 && event.type == Common::EVENT_MOUSEMOVE && (dragged || ABS(event.mouse.y - dragY) > 4)) {
 				dragged = true;
 				scroll(dragTop + dragY - event.mouse.y);
-			} else if (event.type == Common::EVENT_LBUTTONUP) {
+			} else if (event.type == Common::EVENT_FOCUS_LOST) {
+				dragY = -1;
+				dragged = false;
+			} else if (event.type == Common::EVENT_LBUTTONUP && dragY >= 0) {
 				dragY = -1;
 				if (dragged)
 					continue;
@@ -19191,7 +19273,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 		if (view && view->kind == 1)
 			return visitDreamMovie(data, *panorama, sceneScript, *view, next);
 	}
-	if (panorama && !singlePass && scriptPath.baseName().equalsIgnoreCase("C06B.AEX")) {
+	if (panorama && !singlePass && (hotelWindow || scriptPath.baseName().equalsIgnoreCase("C06B.AEX"))) {
 		const auto *view = findView(sceneScript, panorama, media);
 		if (view && view->kind == 4)
 			return hotelWindow ? visitLosAngelesWindow(data, *panorama, sceneScript, *view, next) :
@@ -19234,10 +19316,12 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 		}
 	}
 	_system->fillScreen(0);
-	_projection.prepare(width, height, panorama ? panorama->verticalOffset : -1);
+	const auto *projectionView = findView(sceneScript, panorama, media);
+	const uint16 projectionProfile = projectionView ? projectionView->panoramaProfile : 0;
+	_projection.prepare(width, height, panorama ? panorama->verticalOffset : -1, projectionProfile);
 	int verticalOffset = _projection.verticalOffset();
 	const int maxVerticalOffset = height - _projection.viewport().height();
-	PanoramaMouse mouse(_projection.viewport());
+	PanoramaMouse mouse(_projection.viewport(), _projection.wrapsHorizontally());
 	const uint originalCursors = mouse.load(data);
 	debug(1, "Black Dahlia: loaded %u original mouse cursors", originalCursors);
 	if (!singlePass)
@@ -19245,7 +19329,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	const Graphics::Surface *frame = nullptr;
 	uint frameCount = 0;
 	const int initialOffset = panorama ? panorama->horizontalOffset : 0;
-	int offset = ((initialOffset % width) + width) % width;
+	int offset = _projection.normalizeOffset(initialOffset);
 	ViewInteractionState interaction;
 	interaction.brightness = panorama ? panorama->brightness : 100;
 	const auto applyPalette = [&](const byte *palette, uint entries) {
@@ -19376,7 +19460,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 		frame = interactiveView ? interaction.panorama.surfacePtr() : image.getSurface();
 		if (initDisplay || train) {
 			restorePalette();
-			presentPanorama(*frame, offset, nullptr, verticalOffset);
+			presentPanorama(*frame, offset, nullptr, verticalOffset, projectionProfile);
 			frameCount = 1;
 		}
 	} else {
@@ -19396,7 +19480,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 		}
 		if (stillImage && frameCount == 0) {
 			restorePalette();
-			presentPanorama(*frame, offset, nullptr, verticalOffset);
+			presentPanorama(*frame, offset, nullptr, verticalOffset, projectionProfile);
 			frameCount = 1;
 		}
 		if ((bootMode == 9 || bootMode == 19) && frameCount)
@@ -19411,18 +19495,40 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 				return true;
 			decoder.pauseVideo(false);
 			restorePalette();
-			presentPanorama(*frame, offset, nullptr, verticalOffset);
+			presentPanorama(*frame, offset, nullptr, verticalOffset, projectionProfile);
 			mouse.resetPress(_eventMan->getMousePos());
 			priorTick = _system->getMillis();
 		}
 		Common::Event event;
 		const uint32 now = _system->getMillis();
 		int pan = mouse.advance(now - priorTick);
+		const int column = ((offset + kWidth / 2) % width + width) % width;
+		if (!singlePass && frame && mouse.crossedSpinThreshold(column, pan, width, now)) {
+			offset = _projection.normalizeOffset(offset + pan);
+			decoder.pauseVideo(true);
+			const uint subtitleFrame = _subtitleFrame;
+			const Common::Path spinMovie("BDAHLIA/INTERFAC/JPSPINEE.TSH");
+			if (!playSceneMovie(data, spinMovie))
+				warning("Black Dahlia: could not play the panorama spin movie");
+			_subtitleFrame = subtitleFrame;
+			decoder.pauseVideo(false);
+			if (shouldQuit())
+				break;
+			restorePalette();
+			presentPanorama(*frame, offset, showRegions ? &linkRegions : nullptr, verticalOffset, projectionProfile);
+			mouse.resetPress(_eventMan->getMousePos());
+			priorTick = _system->getMillis();
+			debug(1, "Black Dahlia: restored the panorama and cursor after JPSPINEE");
+			continue;
+		}
+		const auto panHorizontally = [&](int delta) {
+			pan = _projection.normalizeOffset(offset + pan + delta) - offset;
+		};
 		const int priorVerticalOffset = verticalOffset;
 		const auto panVertically = [&](int delta) {
 			if (delta) {
 				verticalOffset = CLIP(verticalOffset + delta, 0, maxVerticalOffset);
-				_projection.prepare(width, height, verticalOffset);
+				_projection.prepare(width, height, verticalOffset, projectionProfile);
 			}
 		};
 		priorTick = now;
@@ -19467,7 +19573,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 			_saveAvailable = _playingStory && panorama && panorama->blockOffset && frame;
 			if (_saveAvailable) {
 				_savePanorama = *panorama;
-				_savePanorama.horizontalOffset = ((offset + pan) % width + width) % width;
+				_savePanorama.horizontalOffset = _projection.normalizeOffset(offset + pan);
 				_savePanorama.verticalOffset = verticalOffset;
 				_savePanorama.brightness = interaction.brightness;
 				_savePanorama.initDisplay = initDisplay;
@@ -19612,9 +19718,9 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 				if (keyPress && (event.kbd.keycode == Common::KEYCODE_ESCAPE || event.kbd.keycode == Common::KEYCODE_BACKSPACE))
 					returnToMenu();
 				else if (event.kbd.keycode == Common::KEYCODE_LEFT)
-					pan -= 48;
+					panHorizontally(-48);
 				else if (event.kbd.keycode == Common::KEYCODE_RIGHT)
-					pan += 48;
+					panHorizontally(48);
 				else if (event.kbd.keycode == Common::KEYCODE_UP)
 					panVertically(-32);
 				else if (event.kbd.keycode == Common::KEYCODE_DOWN)
@@ -19642,7 +19748,8 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 				if (frame && event.type == Common::EVENT_LBUTTONDOWN)
 					updatePointer(event.mouse);
 				const Common::Point drag = mouse.handleEvent(event, cursorDirty, clicked);
-				pan += drag.x;
+				if (drag.x)
+					panHorizontally(drag.x);
 				panVertically(drag.y);
 				if (clicked && clickedLink < 0 && frame) {
 					if (interactiveView) {
@@ -19678,7 +19785,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 							if (!stillImage)
 								decoder.pauseVideo(true);
 							interaction.currentFrame = frame;
-							interaction.horizontalOffset = offset + pan;
+							interaction.horizontalOffset = _projection.normalizeOffset(offset + pan);
 							interaction.verticalOffset = verticalOffset;
 							const bool handled = runViewCalls(data, section, sceneScript, *interactiveView, index, interaction,
 							                                  {}, false, scriptPath, &next);
@@ -19825,7 +19932,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 			else
 				applyPalette(decoder.getPalette(), 256);
 			_system->fillScreen(0);
-			presentPanorama(*frame, offset, showRegions ? &linkRegions : nullptr, verticalOffset);
+			presentPanorama(*frame, offset, showRegions ? &linkRegions : nullptr, verticalOffset, projectionProfile);
 		}
 		if (loop && decoder.endOfVideo()) {
 			if (++loops == 2 && verifyLoop)
@@ -19860,9 +19967,8 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 			_mixer->setChannelVolume(interaction.sound, gain * interaction.loopVolume * Audio::Mixer::kMaxChannelVolume / 10000);
 		}
 		if (frame && (nextFrame || pan || verticalOffset != priorVerticalOffset || redrawRegions)) {
-			offset = (offset + pan) % frame->w;
-			if (offset < 0)
-				offset += frame->w;
+			_projection.prepare(width, height, verticalOffset, projectionProfile);
+			offset = _projection.normalizeOffset(offset + pan);
 			if (!stillImage && decoder.hasDirtyPalette())
 				applyPalette(decoder.getPalette(), 256);
 			const Graphics::Surface *visible = frame;
@@ -19871,7 +19977,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 				composited.transBlitFrom(interaction.videoOverlay, Common::Point(), 255);
 				visible = composited.surfacePtr();
 			}
-			presentPanorama(*visible, offset, showRegions ? &linkRegions : nullptr, verticalOffset);
+			presentPanorama(*visible, offset, showRegions ? &linkRegions : nullptr, verticalOffset, projectionProfile);
 		} else if (cursorDirty) {
 			_system->updateScreen();
 		}
@@ -20777,6 +20883,37 @@ bool BlackDahliaEngine::runExtendedDiagnostics(Common::FSDirectory &data, int bo
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare i documenti alti dell'inventario.");
 		else
 			debug(1, "Black Dahlia: verified the original inventory note without duplicates");
+	} else if (bootMode == 175) {
+		Common::Array<Audio::SoundHandle> samples;
+		Common::Array<AgesPanorama> history;
+		AgesPanorama current, next;
+		const auto section = readDiscSection(data, 12);
+		bool ok = !section.empty() &&
+		          runScriptChain(data, "l11", "window", "l10", section, _flags, _sceneFlags, current, samples);
+		const uint16 views[] = {0x0954, 0x0a4f, 0x0b3c, 0x0c29};
+		for (uint16 view : views) {
+			if (!ok)
+				break;
+			next = {};
+			ok = current.blockOffset == view && previewView(data, 0, &current, history, next);
+			current = Common::move(next);
+		}
+		if (!ok || !current.script.baseName().equalsIgnoreCase("L12.AEX") || current.blockOffset != 0x0840)
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare le quattro viste della finestra.");
+		else
+			debug(1, "Black Dahlia: verified the four original window views and entry to L12");
+	} else if (bootMode == 176) {
+		const Common::Path path("BDAHLIA/SCRIPT/C02A.AEX");
+		AgesScript script;
+		const auto *room = loadAgesScript(data, path, script) ? script.getInitialView("start") : nullptr;
+		if (!room) {
+			result = Common::Error(Common::kReadingFailed, "Impossibile aprire il panorama dell'ufficio.");
+		} else {
+			AgesPanorama office{path, Common::Path("P1A").appendComponent(room->media), room->offset, 960};
+			office.verticalOffset = 106;
+			if (!previewScene(data, 0, &office))
+				result = Common::Error(Common::kUnknownError, "Impossibile collaudare la rotazione dell'ufficio.");
+		}
 	} else if (bootMode == 140) {
 		AgesPanorama pool, cassandra, casefile;
 		if (loadGameState(66).getCode() != Common::kNoError || !consumeLoadedGame(data, pool) ||
