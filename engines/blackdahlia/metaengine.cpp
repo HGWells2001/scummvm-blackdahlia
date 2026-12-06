@@ -305,11 +305,11 @@ private:
 	bool showSealLock(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags, uint16 flag, bool verifyOnly);
 	bool showSafeDial(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags, uint16 flag, bool verifyOnly);
 	bool showTurnKey(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags, uint16 flag, bool verifyOnly);
-	bool verifySchoolDialogue(Common::FSDirectory &data);
+	bool verifySchoolDialogue(Common::FSDirectory &data, const AgesPanorama *arrival = nullptr);
 	bool visitMovieDialogue(Common::FSDirectory &data, const AgesPanorama &current, const AgesScript &script,
 	                        const AgesBlock &view, AgesPanorama &next,
 	                        const Common::Array<Common::Array<uint16>> &testChoices = {});
-	bool verifyC13Dialogue(Common::FSDirectory &data);
+	bool verifyC13Dialogue(Common::FSDirectory &data, bool continuous = false);
 	bool verifyC15Safe(Common::FSDirectory &data);
 	bool verifySeal(Common::FSDirectory &data);
 	bool verifyCD2C(Common::FSDirectory &data);
@@ -11430,15 +11430,22 @@ bool BlackDahliaEngine::visitMovieDialogue(Common::FSDirectory &data, const Ages
 	return true;
 }
 
-bool BlackDahliaEngine::verifySchoolDialogue(Common::FSDirectory &data) {
+bool BlackDahliaEngine::verifySchoolDialogue(Common::FSDirectory &data, const AgesPanorama *arrival) {
 	const auto section = readDiscSection(data, 2);
 	AgesPanorama current;
-	Common::Array<Audio::SoundHandle> samples;
-	const bool entered = runScriptChain(data, "cd2a", {}, "c10b", section, _flags, _sceneFlags, current, samples);
-	for (auto &sample : samples)
-		_mixer->stopHandle(sample);
+	if (arrival) {
+		current = *arrival;
+	} else {
+		Common::Array<Audio::SoundHandle> samples;
+		const bool entered = runScriptChain(data, "cd2a", {}, "c10b", section, _flags, _sceneFlags, current, samples);
+		for (auto &sample : samples)
+			_mixer->stopHandle(sample);
+		if (!entered)
+			return false;
+	}
 	AgesScript script;
-	if (!entered || current.blockOffset != 0x1daa || !loadAgesScript(data, current.script, script))
+	if (!current.script.baseName().equalsIgnoreCase("c12a.aex") || current.blockOffset != 0x1daa ||
+	    !loadAgesScript(data, current.script, script))
 		return false;
 	const auto *view = findView(script, &current, current.media);
 	const Common::Array<Common::Array<uint16>> choices{{0x1dc4, 0x1e48}};
@@ -11454,11 +11461,14 @@ bool BlackDahliaEngine::verifySchoolDialogue(Common::FSDirectory &data) {
 	return true;
 }
 
-bool BlackDahliaEngine::verifyC13Dialogue(Common::FSDirectory &data) {
+bool BlackDahliaEngine::verifyC13Dialogue(Common::FSDirectory &data, bool continuous) {
 	const auto section = readDiscSection(data, 3);
 	if (section.empty())
 		return false;
-	const auto arrive = [&](const char *name, const char *from, AgesPanorama &current) {
+	const auto arrive = [&](const char *name, const char *from, const Common::Point &photo, AgesPanorama &current) {
+		Common::String selected;
+		if (continuous && (!showWorldMap(data, from, selected, &photo) || !selected.equalsIgnoreCase(name)))
+			return false;
 		Common::Array<Audio::SoundHandle> samples;
 		const bool entered = runScriptChain(data, name, {}, from, section, _flags, _sceneFlags, current, samples);
 		for (auto &sample : samples)
@@ -11476,7 +11486,7 @@ bool BlackDahliaEngine::verifyC13Dialogue(Common::FSDirectory &data) {
 		if (!view || !enterOfficeView(data, section, script, *view, state, display) ||
 		    !supportsViewHotspot(script, *view, interview) || state.enabled.contains(interview))
 			return false;
-		state.enabled[interview] = true;
+		registerViewHotspot(script, *view, interview, state);
 		Common::Array<AgesMenuChoice> available;
 		if (!script.getMenuChoices(*view, 1, _flags, _sceneFlags, available) ||
 		    (Common::find_if(available.begin(), available.end(), [](const AgesMenuChoice &choice) {
@@ -11489,10 +11499,11 @@ bool BlackDahliaEngine::verifyC13Dialogue(Common::FSDirectory &data) {
 		}
 		return true;
 	};
+	const Common::Point c13Photo(392, 276), c16Photo(100, 330), c15Photo(270, 360);
 	AgesPanorama current, residence, returned;
-	if (!arrive("c13a.aex", "c12a", current) || !dialogue(current, {0x1c85, 0x1ca3}, false) ||
+	if (!arrive("c13a.aex", "c12a", c13Photo, current) || !dialogue(current, {0x1c85, 0x1ca3}, false) ||
 	    !_sceneFlags.getValOrDefault("bs213ia") || !_sceneFlags.getValOrDefault("bs213ib") || _flags.getValOrDefault(33) ||
-	    !arrive("c16a.aex", "c13a", residence) || _sceneFlags.getValOrDefault("cin2d1b"))
+	    !arrive("c16a.aex", "c13a", c16Photo, residence) || _sceneFlags.getValOrDefault("cin2d1b"))
 		return false;
 
 	AgesScript house;
@@ -11518,15 +11529,35 @@ bool BlackDahliaEngine::verifyC13Dialogue(Common::FSDirectory &data) {
 	if (!inside || !enterOfficeView(data, section, house, *inside, interior, display) ||
 	    !supportsViewHotspot(house, *inside, ashes))
 		return false;
-	interior.enabled[ashes] = true;
+	registerViewHotspot(house, *inside, ashes, interior);
 	if (!runViewCalls(data, section, house, *inside, ashes, interior, {}, true) ||
-	    !_sceneFlags.getValOrDefault("cin2d1b") || _notebook.size() != notesBefore + 1 ||
-	    !arrive("c13a.aex", "c16a", returned) || !dialogue(returned, {0x1cc1}, true) ||
+	    !_sceneFlags.getValOrDefault("cin2d1b") || _notebook.size() != notesBefore + 1)
+		return false;
+	if (continuous) {
+		const uint floorboard = 2;
+		registerViewHotspot(house, *inside, floorboard, interior);
+		if (!runViewCalls(data, section, house, *inside, floorboard, interior, {}, true) ||
+		    !_flags.getValOrDefault(118)) {
+			warning("Black Dahlia: could not collect the strongbox from C16A during the investigation");
+			return false;
+		}
+	}
+	if (!arrive("c13a.aex", "c16a", c13Photo, returned) || !dialogue(returned, {0x1cc1}, true) ||
 	    !_sceneFlags.getValOrDefault("bs213ib1") || !_flags.getValOrDefault(33)) {
 		warning("Black Dahlia: C13A did not unlock C15A after the original C16A ashes scene");
 		return false;
 	}
 	debug(1, "Black Dahlia: verified C13A interviews, C16A's ashes and the C15A unlock");
+	if (continuous) {
+		Common::String selected;
+		if (!showWorldMap(data, "c13a", selected, &c15Photo) || !selected.equalsIgnoreCase("c15a.aex"))
+			return false;
+		_savePanorama = returned;
+		_saveAvailable = true;
+		const auto checkpoint = saveGameState(72, "C13A");
+		_saveAvailable = false;
+		return checkpoint.getCode() == Common::kNoError;
+	}
 	return true;
 }
 
@@ -18319,6 +18350,11 @@ Common::Error BlackDahliaEngine::run() {
 		if (loadGameState(74).getCode() != Common::kNoError || !consumeLoadedGame(data, louie) ||
 		    !verifyPhotoHandoff(data, &louie, &encounter) || !verifyEncounterApproach(data, &encounter))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il percorso da Louie a CD2A.");
+	} else if (bootMode == 130) {
+		AgesPanorama school;
+		if (loadGameState(73).getCode() != Common::kNoError || !consumeLoadedGame(data, school) ||
+		    !_flags.getValOrDefault(121) || !verifySchoolDialogue(data, &school) || !verifyC13Dialogue(data, true))
+			result = Common::Error(Common::kUnknownError, "Impossibile proseguire le indagini dopo CD2A.");
 	} else if (bootMode == 20) {
 		if (!verifySaves(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare i salvataggi.");
