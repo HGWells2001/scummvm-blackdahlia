@@ -290,7 +290,7 @@ private:
 	bool verifyDepotPhone(Common::FSDirectory &data, bool continuous = false);
 	bool verifyHolyCard(Common::FSDirectory &data, bool continuous = false);
 	bool inspectInventoryDocument(Common::FSDirectory &data, uint16 item, bool verifyOnly = false);
-	uint16 chooseInventoryItem(Common::FSDirectory &data, AgesFlags &flags);
+	uint16 chooseInventoryItem(Common::FSDirectory &data, AgesFlags &flags, const Common::String &target = {});
 	bool verifyErnieSatchel(Common::FSDirectory &data, AgesPanorama *departure = nullptr);
 	bool verifyPhotoIdentification(Common::FSDirectory &data, AgesPanorama *departure = nullptr);
 	bool verifyMeryloComplaint(Common::FSDirectory &data);
@@ -443,6 +443,9 @@ private:
 	bool verifyOfficeDetails(Common::FSDirectory &data);
 	bool verifyNotebook(Common::FSDirectory &data);
 	void showNotebook(Common::FSDirectory &data);
+	void playInventoryRejection(Common::FSDirectory &data);
+	void showOriginalTextWindow(Common::FSDirectory &data, const Common::String &title, const Common::String &body,
+	                            int width, uint16 textId);
 	void showOriginalHelp(Common::FSDirectory &data);
 	bool showPagedDocument(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
 	                       const AgesBlock &document, bool verifyOnly, uint depth = 0,
@@ -520,6 +523,7 @@ private:
 	byte _sceneMusicFadeVolume = 0;
 	bool _sceneMusicFading = false;
 	Audio::SoundHandle _sceneAmbient;
+	Audio::SoundHandle _inventoryRejection;
 	Common::Path _sceneAmbientPath;
 	byte _sceneAmbientVolume = 100;
 	PanoramaProjection _projection;
@@ -4816,10 +4820,8 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 					const uint16 item = chooseInventoryItem(data, flags);
 					const bool handled = !item || (runeBagDetail && item == 104 && !flags.getValOrDefault(220) ?
 					                               showRunePuzzle(data, flags, false) : execute(0, item));
-					if (!handled && !shouldQuit()) {
-						GUI::MessageDialog notice("L'oggetto non si può usare qui.");
-						notice.runModal();
-					}
+					if (!handled && !shouldQuit())
+						playInventoryRejection(data);
 					if (!closed)
 						drawPage();
 				}
@@ -5877,12 +5879,27 @@ bool BlackDahliaEngine::inspectInventoryDocument(Common::FSDirectory &data, uint
 	return false;
 }
 
-uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFlags &flags) {
+void BlackDahliaEngine::playInventoryRejection(Common::FSDirectory &data) {
+	auto *file = data.createReadStreamForMember(Common::Path("BDAHLIA/INTERFAC/INVENTOR/NOINV.WAV"));
+	if (auto *wave = file ? Audio::makeWAVStream(file, DisposeAfterUse::YES) : nullptr) {
+		_mixer->stopHandle(_inventoryRejection);
+		_mixer->playStream(Audio::Mixer::kSFXSoundType, &_inventoryRejection, wave);
+		debug(1, "Black Dahlia: played the original inventory rejection sound");
+	}
+}
+
+uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFlags &flags, const Common::String &target) {
 	Common::Array<AgesMenuChoice> items;
 	for (uint16 flag = 100; flag < 160; ++flag) {
 		Common::String label;
 		if (flags.getValOrDefault(flag) && readGameText(data, flag + 100, label) && !label.empty())
 			items.push_back({flag, Common::move(label)});
+	}
+	if (items.empty()) {
+		Common::String notice;
+		if (readGameText(data, 78, notice))
+			showOriginalTextWindow(data, {}, notice, 300, 78);
+		return 0;
 	}
 	const Common::Path path("BDAHLIA/INTERFAC/INVENTOR");
 	const Common::Path objects("BDAHLIA/INVENTOR");
@@ -5925,11 +5942,14 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 	const Common::Rect list(502, 20, kWidth, 20 + rows * rowHeight);
 	const Common::Rect useButton(519, 401, 622, 432), exitButton(519, 435, 622, 466);
 	const Common::Rect previous(166, 452, 190, 480), next(474, 452, 500, 480);
+	const Common::Rect previewArea(500, 452);
 	uint first = 0;
-	int selected = items.empty() ? -1 : 0;
+	int selected = 0;
 	int hover = -1;
 	Common::Rect runeDetail;
-	const auto previewOrigin = [&]() { return Common::Point((500 - preview.w) / 2, (450 - preview.h) / 2); };
+	const auto previewOrigin = [&]() {
+		return Common::Point((previewArea.width() - preview.w) / 2, (previewArea.height() - preview.h) / 2);
+	};
 	const auto scrollDirection = [&](const Common::Point &pos) {
 		if (!scrollable)
 			return 0;
@@ -5962,7 +5982,7 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 				byte translation[256] = {};
 				for (uint i = 0; i < artPalette.size(); ++i)
 					translation[i] = palette.findBestColor(artPalette.data()[3 * i], artPalette.data()[3 * i + 1], artPalette.data()[3 * i + 2]);
-				const int w = MIN<int>(source->w, MIN<int>(480, 430 * source->w / source->h));
+				const int w = MIN<int>(source->w, MIN<int>(previewArea.width(), previewArea.height() * source->w / source->h));
 				const int h = MAX<int>(1, w * source->h / source->w);
 				if (w <= 0)
 					return;
@@ -6023,6 +6043,17 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 	debug(1, "Black Dahlia: opened the original INVENTOR.PCX inventory");
 	uint16 result = 0;
 	bool closed = false;
+	const auto useItem = [&]() {
+		const uint16 item = items[selected].offset;
+		const bool inspectedItem = item == 103 || item == 104 || item == 118 || item == 121 || item == 135 || item == 148;
+		if (!target.empty() && !inspectedItem &&
+		    (flags.getValOrDefault(item + 60) || inventorySignal(data, item, target, flags, _sceneFlags).empty())) {
+			playInventoryRejection(data);
+			return;
+		}
+		result = item;
+		closed = true;
+	};
 	while (!closed && !shouldQuit()) {
 		updateSceneMusic();
 		Common::Event event;
@@ -6045,10 +6076,9 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 				const int scroll = scrollDirection(pos);
 				if (exitButton.contains(pos))
 					closed = true;
-				else if (useButton.contains(pos) && selected >= 0) {
-					result = items[selected].offset;
-					closed = true;
-				} else if (previous.contains(pos) || next.contains(pos)) {
+				else if (useButton.contains(pos) && selected >= 0)
+					useItem();
+				else if (previous.contains(pos) || next.contains(pos)) {
 					select(selected + (previous.contains(pos) ? -1 : 1));
 				} else if (scroll) {
 					first += scroll;
@@ -6067,10 +6097,9 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 				const auto key = event.kbd.keycode;
 				if (key == Common::KEYCODE_ESCAPE)
 					closed = true;
-				else if ((key == Common::KEYCODE_RETURN || key == Common::KEYCODE_KP_ENTER) && selected >= 0) {
-					result = items[selected].offset;
-					closed = true;
-				} else if (key == Common::KEYCODE_UP || key == Common::KEYCODE_DOWN) {
+				else if ((key == Common::KEYCODE_RETURN || key == Common::KEYCODE_KP_ENTER) && selected >= 0)
+					useItem();
+				else if (key == Common::KEYCODE_UP || key == Common::KEYCODE_DOWN) {
 					select(selected + (key == Common::KEYCODE_UP ? -1 : 1));
 				}
 			}
@@ -6088,7 +6117,7 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 bool BlackDahliaEngine::showInventory(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
                                       const AgesBlock &view, ViewInteractionState &state, const Common::Path &scriptPath,
                                       AgesPanorama &next) {
-	const uint16 item = chooseInventoryItem(data, _flags);
+	const uint16 item = chooseInventoryItem(data, _flags, view.name);
 	bool timerFired = false;
 	if (scriptPath.baseName().equalsIgnoreCase("T03.AEX") &&
 	    !pollBaggageTimer(data, section, script, view, state, _system->getMillis(), timerFired))
@@ -6114,8 +6143,7 @@ bool BlackDahliaEngine::showInventory(Common::FSDirectory &data, const Common::P
 	}
 	if ((item == 103 || item == 118 || item == 121) ? inspectInventoryDocument(data, item) : runViewCalls(data, section, script, view, 0, state, {}, false, scriptPath, &next, item))
 		return true;
-	GUI::MessageDialog notice("L'oggetto non si può usare qui.");
-	notice.runModal();
+	playInventoryRejection(data);
 	return false;
 }
 
@@ -6934,10 +6962,15 @@ void BlackDahliaEngine::showNotebook(Common::FSDirectory &data) {
 
 void BlackDahliaEngine::showOriginalHelp(Common::FSDirectory &data) {
 	Common::String title, body;
+	if (readGameText(data, _helpText, title) && readGameText(data, _helpText + 1, body))
+		showOriginalTextWindow(data, title, body, 400, _helpText);
+}
+
+void BlackDahliaEngine::showOriginalTextWindow(Common::FSDirectory &data, const Common::String &title,
+                                               const Common::String &body, int width, uint16 textId) {
 	const Common::Path path("BDAHLIA/INTERFAC");
 	InterfaceFont font;
-	if (!readGameText(data, _helpText, title) || !readGameText(data, _helpText + 1, body) ||
-	    !font.load(data, path.appendComponent("SMALL.FNT")))
+	if (!font.load(data, path.appendComponent("SMALL.FNT")))
 		return;
 
 	Graphics::ManagedSurface assets[17], background, backdrop, frame;
@@ -6967,7 +7000,6 @@ void BlackDahliaEngine::showOriginalHelp(Common::FSDirectory &data) {
 	for (auto &asset : assets)
 		remapInterfaceBitmap(asset, originalColors, palette, 255);
 
-	const int width = 400;
 	const int lineHeight = 14;
 	const int tile = 16;
 	const int heading = 16;
@@ -7009,7 +7041,8 @@ void BlackDahliaEngine::showOriginalHelp(Common::FSDirectory &data) {
 			const int row = y == top ? 0 : y + tile >= bounds.bottom ? 2 : 1;
 			for (int x = left; x < bounds.right; x += tile) {
 				const int column = x == left ? 0 : x + tile >= bounds.right ? 2 : 1;
-				frame.transBlitFrom(assets[3 * row + column], Common::Point(x, MIN(y, bounds.bottom - tile)), 255);
+				frame.transBlitFrom(assets[3 * row + column],
+				                    Common::Point(MIN(x, bounds.right - tile), MIN(y, bounds.bottom - tile)), 255);
 			}
 		}
 		font.drawString(frame.surfacePtr(), Common::U32String(title, Common::kWindows1252), left + padding, top + 2,
@@ -7031,7 +7064,10 @@ void BlackDahliaEngine::showOriginalHelp(Common::FSDirectory &data) {
 	};
 	_system->getPaletteManager()->setPalette(palette);
 	draw();
-	debug(1, "Black Dahlia: opened original contextual help %u (%u lines)", _helpText, lines.size());
+	if (title.empty())
+		debug(1, "Black Dahlia: opened the original DBMENU notice %u", textId);
+	else
+		debug(1, "Black Dahlia: opened original contextual help %u (%u lines)", textId, lines.size());
 	bool closed = false, dragging = false;
 	while (!closed && !shouldQuit()) {
 		updateSceneMusic();
@@ -10920,10 +10956,8 @@ bool BlackDahliaEngine::showDresserLock(Common::FSDirectory &data, const Common:
 				const uint16 item = chooseInventoryItem(data, _flags);
 				if (item && use(item))
 					return true;
-				if (item && !shouldQuit()) {
-					GUI::MessageDialog notice("L'oggetto non si può usare qui.");
-					notice.runModal();
-				}
+				if (item && !shouldQuit())
+					playInventoryRejection(data);
 				show();
 			}
 		}
@@ -18763,10 +18797,13 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 139) {
 		for (uint16 item = 100; item < 160; ++item)
 			_flags[item] = true;
-		if (chooseInventoryItem(data, _flags) != 101)
+		if (chooseInventoryItem(data, _flags, "C09N1") != 101)
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare lo scorrimento dell'inventario.");
-		else
+		else {
 			debug(1, "Black Dahlia: verified selection of inventory item 101 after scrolling");
+			_flags.clear();
+			chooseInventoryItem(data, _flags);
+		}
 	} else if (bootMode == 20) {
 		if (!verifySaves(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare i salvataggi.");

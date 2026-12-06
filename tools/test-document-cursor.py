@@ -273,6 +273,8 @@ try:
         assert "verified the original scroll arrows and fourth dialogue choice" in content()
         print("Original dialogue arrows, return scroll and fourth choice verified.")
     elif args.inventory_scroll:
+        click(571, 413)
+        wait_for(lambda: "played the original inventory rejection sound" in content())
         click(523, 83)
         click(245, 180)
         wait_for(lambda: "opened the original inventory rune puzzle" in content())
@@ -290,9 +292,11 @@ try:
         click(585, 384)
         click(523, 27)
         click(571, 413)
+        wait_for(lambda: "verified selection of inventory item 101 after scrolling" in content())
+        wait_for(lambda: "opened the original DBMENU notice 78" in content())
+        click(462, 230)
         assert p.wait(timeout=8) == 0
-        assert "verified selection of inventory item 101 after scrolling" in content()
-        print("Original rune hotspot, return to inventory, both scroll buttons and item selection verified.")
+        print("Original inventory rejection, rune hotspot, scroll buttons, item selection and empty notice verified.")
     elif args.menu_save:
         def confirm_restore(check_cancel=False):
             prompt = "opened the original SAVE3.BBM restore prompt"
