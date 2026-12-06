@@ -61,7 +61,8 @@ if args.telegram_save:
     startup = "-x76"
     ready = "loaded 3 original mouse cursors"
 elif args.menu_save:
-    shutil.copyfile(args.menu_save, work / "blackdahlia.077")
+    for slot in range(77, 86):
+        shutil.copyfile(args.menu_save, work / f"blackdahlia.{slot:03}")
     startup = "--boot-param=0"
     ready = "opened the original MAINMENU.SMK"
 elif args.dialogue:
@@ -292,7 +293,7 @@ try:
         click(512, help_top + 8)
         toolbar(320, 279)
         wait_for(lambda: "opened the original SAVE.PCX save screen" in content())
-        click(340, 55)
+        click(180, 55)
         edit = wait_for(lambda: re.search(r"editing original save caption for slot (\d+)", content()))
         new_save = work / f"blackdahlia.{int(edit.group(1)):03}"
         for letter in "NOTA":
@@ -301,6 +302,8 @@ try:
         wait_for(lambda: save_caption_present(new_save, b"nota"))
         toolbar(320, 279)
         wait_for(lambda: content().count("opened the original SAVE.PCX save screen") == 2)
+        click(28, 220)
+        wait_for(lambda: content().count("turned the original save book to page 1") == 1)
         click(180, 55)
         wait_for(lambda: content().count("editing original save caption") == 2)
         before_cancel = new_save.read_bytes()
@@ -315,9 +318,18 @@ try:
             key(ord(letter))
         key(0x0D)
         wait_for(lambda: save_caption_present(new_save, b"titolo"))
-        assert len(list(work.glob("blackdahlia.[0-9][0-9][0-9]"))) == 2, "Overwriting created a new slot"
+        assert len(list(work.glob("blackdahlia.[0-9][0-9][0-9]"))) == 10, "Overwriting created a new slot"
         toolbar(320, 261)
         wait_for(lambda: content().count("opened the original SAVE.PCX restore screen") == 2)
+        spine = (*position(15, 80), *position(52, 420))
+        first_page = capture().crop(spine)
+        click(625, 220)
+        wait_for(lambda: "turned the original save book to page 2" in content())
+        assert ImageChops.difference(first_page, capture().crop(spine)).getbbox(), "The book spine did not change"
+        click(28, 220)
+        wait_for(lambda: content().count("turned the original save book to page 1") == 2)
+        move(320, 155)
+        assert not ImageChops.difference(first_page, capture().crop(spine)).getbbox(), "The first spine was not restored"
         click(180, 55)
         wait_for(lambda: content().count("loaded 3 original mouse cursors") == 2)
         key(0x08)
@@ -329,7 +341,7 @@ try:
         click(555, 420)
         assert p.wait(timeout=8) == 0
         assert "blackdahlia_hotkey_2=k" in ini.read_text()
-        print("Original options, shortcuts, help, save naming, cancellation, overwrite and restore verified.")
+        print("Original options, shortcuts, help, save naming, overwrite, page turning and restore verified.")
     else:
         verify((290, 85), (350, 105))
         verify((305, 230), (400, 260))

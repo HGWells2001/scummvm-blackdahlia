@@ -773,9 +773,14 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 
 - Salva e Ripristina compongono le schede sulla pagina `SAVE.PCX` con `SAVE0.BBM`, `SAVE1.BBM` e `CASUAL.FNT`. La griglia segue la tabella del PE italiano a `0x496544`. Il campo di 150 × 36 pixel segue la chiamata da `0x40e4ef` alla routine testuale `0x45fa1c`, che riceve il limite di 60 caratteri. Si può scegliere una scheda, modificare il nome, confermare con Invio o annullare con Esc.
 - Build Windows Release x64 `scummvm-l20-73f4421a1d21429a82e2748e5b71ffdd.exe`, rilevamento, modi 7, 20, 121 e 119 e avvio da salvataggio riusciti in `%TEMP%/blackdahlia-tests-0e1395fc84e0475aa37f2ea28934df70`. La prova Windows con `--menu-save` ha verificato il nuovo nome nei metadati, l'annullamento senza modificare il file, la sovrascrittura nella stessa scheda e il ripristino. Log in `%TEMP%/blackdahlia-live-cursor-vaf2zyw2`.
-- Restano lo sfoglio animato con `SAVE2.BBM`, la foto ingrandita con `SAVE3.BBM` e il confronto visivo con l'eseguibile originale. Le schede attuali usano la numerazione ScummVM e si popolano dai salvataggi disponibili.
+- Le schede usano la numerazione ScummVM e si popolano dai salvataggi disponibili.
 
 ## Preset originale del tavolo luminoso
 
 - La vista normale di P8 riconosce la sequenza originale di tastiera e carica le 61 coordinate da `P1B/PUZZLE/P8/P8.INI`, sezione START. Il PE italiano riconosce la sequenza a `0x41690d` e legge la configurazione a `0x41d8ba`. Le due viste utilizzano le stesse posizioni e il formato dei salvataggi le conserva.
 - Build Windows Release x64 `scummvm-l20-3dc1fc7ddd6042b5892028034c8fac86.exe`, rilevamento, modi 7, 22 e 20 e avvio da salvataggio riusciti. Il modo 22 passa la sequenza al gestore della vista normale e verifica le coordinate applicate. Il modo 20 verifica il salvataggio delle coordinate P8. Log in `%TEMP%/blackdahlia-tests-6bf104a08b23498ba37b30373db179bc`.
+
+## Margini e pagine del raccoglitore
+
+- Il PE italiano a `0x40e4ef` assegna i comandi `0x10e` e `0x10f` alle fasce x=0–119 e x=590–639. Il gestore a `0x40e242` distingue la prima pagina dalle successive e tratta la fascia sinistra a x=4. Il porting abilita i clic ai margini quando esiste una pagina nella direzione scelta e usa il dorso originale di `SAVE2.BBM` per le pagine successive. L'asset `SAVE3.BBM` mostra il retro di una fotografia. Il suo impiego e la resa del cambio pagina rispetto all'eseguibile originale restano da verificare.
+- Build Windows Release x64 `scummvm-l20-9b705ac7ac5f40d29d9cfe61afd45721.exe`, rilevamento, modi 7, 20 e 121 e avvio da salvataggio riusciti in `%TEMP%/blackdahlia-tests-80343f41c254488ab2ed01a0f8ae7e8a`. La prova Windows con dieci schede ha usato entrambi i margini, confrontato l'immagine del dorso e ripetuto la sovrascrittura e il ripristino. Log in `%TEMP%/blackdahlia-live-cursor-hsyyobuc`.

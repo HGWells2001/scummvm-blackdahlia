@@ -17519,14 +17519,14 @@ int BlackDahliaEngine::runSaveMenu(Common::FSDirectory &data, Common::String *de
 		}
 	}
 	const auto &palette = background.getPalette();
-	Graphics::ManagedSurface photoBorders[2];
-	for (uint i = 0; i < ARRAYSIZE(photoBorders); ++i) {
+	Graphics::ManagedSurface saveArt[3];
+	for (uint i = 0; i < ARRAYSIZE(saveArt); ++i) {
 		Common::File file;
 		byte colors[256 * 3];
 		if (!file.open(path.appendComponent(Common::String::format("SAVE%u.BBM", i)), data) ||
-		    !loadPaddedPbm(file, photoBorders[i], colors))
+		    !loadPaddedPbm(file, saveArt[i], colors))
 			return -1;
-		remapInterfaceBitmap(photoBorders[i], colors, palette, 255);
+		remapInterfaceBitmap(saveArt[i], colors, palette, i == 2 ? -1 : 255);
 	}
 	InterfaceFont font;
 	if (!font.load(data, Common::Path("BDAHLIA/INTERFAC/CASUAL.FNT")))
@@ -17561,6 +17561,8 @@ int BlackDahliaEngine::runSaveMenu(Common::FSDirectory &data, Common::String *de
 	};
 	const auto preparePage = [&]() {
 		pageFrame.copyFrom(*background.getSurface());
+		if (page)
+			pageFrame.blitFrom(saveArt[2], Common::Point(4, 0));
 		font.drawString(pageFrame.surfacePtr(), Common::String::format("%u", page + 1),
 		                pageMarker.left, pageMarker.top + 27, pageMarker.width(), paperInk, Graphics::kTextAlignCenter);
 		for (uint i = 0; i < pageSize && page * pageSize + i < saves.size(); ++i) {
@@ -17569,7 +17571,7 @@ int BlackDahliaEngine::runSaveMenu(Common::FSDirectory &data, Common::String *de
 			const auto info = getMetaEngine()->querySaveMetaInfos(_targetName.c_str(), save.getSaveSlot());
 			const auto *thumbnail = info.getThumbnail();
 			if (thumbnail && thumbnail->w && thumbnail->h && thumbnail->format.bytesPerPixel > 1) {
-				pageFrame.transBlitFrom(photoBorders[0], Common::Point(box.left, box.top), 255);
+				pageFrame.transBlitFrom(saveArt[0], Common::Point(box.left, box.top), 255);
 				for (int y = 0; y < 75; ++y) {
 					auto *row = static_cast<byte *>(pageFrame.getBasePtr(box.left + 8, box.top + 7 + y));
 					for (int x = 0; x < 120; ++x) {
@@ -17594,7 +17596,7 @@ int BlackDahliaEngine::runSaveMenu(Common::FSDirectory &data, Common::String *de
 		if (editing >= 0) {
 			const auto box = card(editing);
 			const auto text = caption(box);
-			frame.transBlitFrom(photoBorders[1], Common::Point(box.left, box.top), 255);
+			frame.transBlitFrom(saveArt[1], Common::Point(box.left, box.top), 255);
 			frame.blitFrom(pendingPhoto, Common::Point(box.left + 8, box.top + 7));
 			frame.blitFrom(*background.getSurface(), text, Common::Point(text.left, text.top));
 			uint start = 0;
@@ -17614,6 +17616,26 @@ int BlackDahliaEngine::runSaveMenu(Common::FSDirectory &data, Common::String *de
 	draw();
 	debug(1, "Black Dahlia: opened the original SAVE.PCX %s screen", saving ? "save" : "restore");
 	int pressed = -1;
+	int pagePress = 0;
+	const auto pageDirection = [&](const Common::Point &pos) {
+		// The original book assigns its left and right margins to commands 0x10e and 0x10f.
+		if (pos.x < 120 && page > 0)
+			return -1;
+		if (pos.x >= 590 && page < lastPage)
+			return 1;
+		return 0;
+	};
+	const auto turnPage = [&](int direction) {
+		const uint next = CLIP<int>(int(page) + direction, 0, lastPage);
+		if (next == page)
+			return;
+		page = next;
+		pressed = -1;
+		pagePress = 0;
+		preparePage();
+		draw();
+		debug(1, "Black Dahlia: turned the original save book to page %u", page + 1);
+	};
 	const auto hit = [&](const Common::Point &pos) {
 		for (uint i = 0; i < pageSize && page * pageSize + i < saves.size(); ++i) {
 			const auto &save = saves[page * pageSize + i];
@@ -17665,14 +17687,16 @@ int BlackDahliaEngine::runSaveMenu(Common::FSDirectory &data, Common::String *de
 			    (event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE)) {
 				closed = true;
 			} else if (event.type == Common::EVENT_MOUSEMOVE) {
-				if (hit(event.mouse) >= 0 || (lastPage && pageMarker.contains(event.mouse)))
+				if (hit(event.mouse) >= 0 || pageDirection(event.mouse))
 					mouse.select(9);
 				else
 					mouse.showDefault();
 			} else if (event.type == Common::EVENT_LBUTTONDOWN) {
 				pressed = hit(event.mouse);
+				pagePress = pressed < 0 ? pageDirection(event.mouse) : 0;
 			} else if (event.type == Common::EVENT_FOCUS_LOST) {
 				pressed = -1;
+				pagePress = 0;
 			} else if (event.type == Common::EVENT_LBUTTONUP && pressed >= 0) {
 				if (hit(event.mouse) == pressed) {
 					const auto &save = saves[page * pageSize + pressed];
@@ -17689,17 +17713,12 @@ int BlackDahliaEngine::runSaveMenu(Common::FSDirectory &data, Common::String *de
 					}
 				}
 				pressed = -1;
-			} else if (event.type == Common::EVENT_WHEELUP || event.type == Common::EVENT_WHEELDOWN ||
-			           (event.type == Common::EVENT_LBUTTONUP && pageMarker.contains(event.mouse))) {
-				int direction = event.type == Common::EVENT_WHEELUP || (event.type == Common::EVENT_LBUTTONUP &&
-				                event.mouse.y < pageMarker.top + pageMarker.height() / 2) ? -1 : 1;
-				const uint next = CLIP<int>(int(page) + direction, 0, lastPage);
-				if (next != page) {
-					page = next;
-					pressed = -1;
-					preparePage();
-					draw();
-				}
+			} else if (event.type == Common::EVENT_LBUTTONUP) {
+				if (pagePress && pagePress == pageDirection(event.mouse))
+					turnPage(pagePress);
+				pagePress = 0;
+			} else if (event.type == Common::EVENT_WHEELUP || event.type == Common::EVENT_WHEELDOWN) {
+				turnPage(event.type == Common::EVENT_WHEELUP ? -1 : 1);
 			}
 		}
 		mouse.advance(_system->getMillis());
