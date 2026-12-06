@@ -281,9 +281,9 @@ private:
 	bool verifyMugBook(Common::FSDirectory &data);
 	bool verifyTelephone(Common::FSDirectory &data);
 	bool verifySecondChapterEntry(Common::FSDirectory &data);
-	bool verifyContinuousFirstChapter(Common::FSDirectory &data);
+	bool verifyContinuousFirstChapter(Common::FSDirectory &data, bool throughLibrary = false);
 	bool verifySaves(Common::FSDirectory &data);
-	bool verifyLibrary(Common::FSDirectory &data);
+	bool verifyLibrary(Common::FSDirectory &data, const AgesPanorama *arrival = nullptr);
 	bool verifyDepotPhone(Common::FSDirectory &data);
 	bool verifyHolyCard(Common::FSDirectory &data);
 	bool inspectInventoryDocument(Common::FSDirectory &data, uint16 item, bool verifyOnly = false);
@@ -7697,7 +7697,7 @@ bool BlackDahliaEngine::verifySecondChapterEntry(Common::FSDirectory &data) {
 	return true;
 }
 
-bool BlackDahliaEngine::verifyContinuousFirstChapter(Common::FSDirectory &data) {
+bool BlackDahliaEngine::verifyContinuousFirstChapter(Common::FSDirectory &data, bool throughLibrary) {
 	const Common::Path disc("P1A");
 	Common::Array<Audio::SoundHandle> samples;
 	AgesPanorama current;
@@ -7817,7 +7817,13 @@ bool BlackDahliaEngine::verifyContinuousFirstChapter(Common::FSDirectory &data) 
 	for (auto &sample : samples)
 		_mixer->stopHandle(sample);
 	debug(1, "Black Dahlia: verified continuous opening, drawer, telephone, interviews and CD1B transfer");
-	return true;
+	if (!throughLibrary)
+		return true;
+	_savePanorama = current;
+	_saveAvailable = true;
+	const auto checkpoint = saveGameState(76, "CD1B");
+	_saveAvailable = false;
+	return checkpoint.getCode() == Common::kNoError && verifyLibrary(data, &current);
 }
 
 bool BlackDahliaEngine::verifyDepotPhone(Common::FSDirectory &data) {
@@ -15736,15 +15742,23 @@ bool BlackDahliaEngine::verifyC17Phone(Common::FSDirectory &data) {
 	return true;
 }
 
-bool BlackDahliaEngine::verifyLibrary(Common::FSDirectory &data) {
+bool BlackDahliaEngine::verifyLibrary(Common::FSDirectory &data, const AgesPanorama *arrival) {
 	const Common::Path section = readDiscSection(data, 2);
 	const Common::Path scriptPath("BDAHLIA/SCRIPT/C09B.AEX");
 	AgesScript script;
 	if (section.empty() || !loadAgesScript(data, scriptPath, script))
 		return false;
-	const AgesPanorama entrance{scriptPath, section.appendComponent("C09S1.SMK"), 0x30e1, 787 - kWidth / 2};
-	_flags[1] = true;
-	_sceneFlags["jp109a"] = true;
+	const AgesPanorama entrance = arrival ? *arrival :
+	    AgesPanorama{scriptPath, section.appendComponent("C09S1.SMK"), 0x30e1, 787 - kWidth / 2};
+	if (!arrival) {
+		_flags[1] = true;
+		_sceneFlags["jp109a"] = true;
+	} else if (!entrance.script.baseName().equalsIgnoreCase("c09b.aex") || entrance.blockOffset != 0x30e1 ||
+	           !_flags.getValOrDefault(1) || !_flags.getValOrDefault(25) || !_flags.getValOrDefault(30) ||
+	           !_flags.getValOrDefault(101) || !_sceneFlags.getValOrDefault("jp109a")) {
+		warning("Black Dahlia: CD1B did not supply the original library entrance state");
+		return false;
+	}
 	const auto *view = findView(script, &entrance, entrance.media);
 	const uint helen = 6;
 	ViewInteractionState state;
@@ -15754,7 +15768,8 @@ bool BlackDahliaEngine::verifyLibrary(Common::FSDirectory &data) {
 		warning("Black Dahlia: Helen's dialogue hotspot is unavailable");
 		return false;
 	}
-	state.enabled[helen] = true;
+	if (!arrival)
+		state.enabled[helen] = true;
 	for (const uint16 document : {0x34a0, 0x34ca, 0x34f4}) {
 		const auto event = Common::find_if(view->events.begin(), view->events.end(), [document](const AgesEvent &candidate) {
 			return candidate.offset == document;
@@ -15762,7 +15777,8 @@ bool BlackDahliaEngine::verifyLibrary(Common::FSDirectory &data) {
 		const uint index = event - view->events.begin();
 		if (event == view->events.end() || !supportsViewHotspot(script, *view, index))
 			return false;
-		state.enabled[index] = true;
+		if (!arrival)
+			state.enabled[index] = true;
 		if (!runViewCalls(data, section, script, *view, index, state, {}, true))
 			return false;
 	}
@@ -15775,7 +15791,8 @@ bool BlackDahliaEngine::verifyLibrary(Common::FSDirectory &data) {
 		warning("Black Dahlia: the light table is available before Helen has discussed it");
 		return false;
 	}
-	_flags[25] = _flags[30] = true;
+	if (!arrival)
+		_flags[25] = _flags[30] = true;
 	const Common::Point officePhoto(490, 350), libraryPhoto(260, 325);
 	Common::String selected;
 	const auto reopenDialogue = [&]() {
@@ -15794,44 +15811,97 @@ bool BlackDahliaEngine::verifyLibrary(Common::FSDirectory &data) {
 			return candidate.offset == choice;
 		}) != choices.end();
 	};
-	if (choicesContain(0x3185) || !showWorldMap(data, "c09b", selected, &officePhoto) ||
-	    !selected.equalsIgnoreCase("c02b.aex") || _flags.getValOrDefault(323))
-		return false;
-	// Only actual transfers after HS109IC advance the three map flags.
 	AgesScript office;
 	const Common::Path officePath("BDAHLIA/SCRIPT/C02B.AEX");
-	const AgesPanorama officePanorama{officePath, section.appendComponent("C02S1.PCX")};
+	AgesPanorama officePanorama{officePath, section.appendComponent("C02S1.PCX")};
+	AgesPanorama libraryPanorama = entrance;
+	if (!loadAgesScript(data, officePath, office))
+		return false;
+	const auto mapAvailable = [&](const AgesScript &source, const AgesPanorama &panorama) {
+		const auto *room = findView(source, &panorama, panorama.media);
+		AgesFlags flags = _flags;
+		AgesSceneFlags scenes = _sceneFlags;
+		AgesEntryResult init;
+		if (!room || !source.executeViewInit(*room, {}, flags, scenes, init))
+			return false;
+		Common::HashMap<uint, bool> enabled;
+		for (const auto &action : init.actions)
+			if (action.kind == AgesEntryAction::kSetInteraction)
+				enabled[action.first] = action.second != 0;
+		for (uint i = 0; i < room->events.size(); ++i) {
+			if (room->events[i].kind != 9 || !enabled.getValOrDefault(i, true))
+				continue;
+			AgesFlags eventFlags = flags;
+			AgesSceneFlags eventScenes = scenes;
+			AgesEntryResult event;
+			if (source.executeViewEvent(*room, i, eventFlags, eventScenes, event) &&
+			    event.actions.size() == 3 && event.actions.front().kind == AgesEntryAction::kOpenWorldMap)
+				return true;
+		}
+		return false;
+	};
+	const auto travel = [&](bool fromOffice) {
+		const char *from = fromOffice ? "c02b" : "c09b";
+		const char *to = fromOffice ? "c09b.aex" : "c02b.aex";
+		const auto &photo = fromOffice ? libraryPhoto : officePhoto;
+		if ((arrival && !mapAvailable(fromOffice ? office : script, fromOffice ? officePanorama : libraryPanorama)) ||
+		    !showWorldMap(data, from, selected, &photo) || !selected.equalsIgnoreCase(to))
+			return false;
+		if (!arrival)
+			return true;
+		auto &destination = fromOffice ? libraryPanorama : officePanorama;
+		Common::Array<Audio::SoundHandle> samples;
+		const bool entered = runScriptChain(data, selected, {}, from, section, _flags, _sceneFlags, destination, samples);
+		for (auto &sample : samples)
+			_mixer->stopHandle(sample);
+		return entered && destination.script.baseName().equalsIgnoreCase(to);
+	};
+	// Only actual transfers after HS109IC advance the three map flags.
+	if (choicesContain(0x3185) || !travel(false) || _flags.getValOrDefault(323)) {
+		warning("Black Dahlia: could not reach the office before showing the runes to Helen");
+		return false;
+	}
 	Image::PCXDecoder image;
 	ViewInteractionState officeState;
 	const AgesBlock *officeView = nullptr;
-	if (!loadAgesScript(data, officePath, office) ||
-	    !(officeView = findView(office, &officePanorama, officePanorama.media)) ||
+	if (!(officeView = findView(office, &officePanorama, officePanorama.media)) ||
 	    !loadSceneImage(data, officePanorama.media, image, true))
 		return false;
 	officeState.panorama.copyFrom(*image.getSurface());
 	if (!enterOfficeView(data, section, office, *officeView, officeState, display) ||
 	    !applyViewEvent(data, section, office, *officeView, 3, officeState) ||
-	    !officeState.enabled.getValOrDefault(5) ||
-	    !applyViewEvent(data, section, office, *officeView, 5, officeState) || !_flags.getValOrDefault(104) ||
-	    !runViewCalls(data, section, script, *view, 0, state, {}, false, {}, nullptr, 104) ||
+	    !officeState.enabled.getValOrDefault(5) || !applyViewEvent(data, section, office, *officeView, 5, officeState) ||
+	    !_flags.getValOrDefault(104)) {
+		warning("Black Dahlia: could not recover the rune bag in the office");
+		return false;
+	}
+	if (arrival && (!travel(true) || !reopenDialogue())) {
+		warning("Black Dahlia: could not bring the rune bag back to the library");
+		return false;
+	}
+	if (!runViewCalls(data, section, script, *view, 0, state, {}, false, {}, nullptr, 104) ||
 	    _flags.getValOrDefault(104) || !_flags.getValOrDefault(164) || !_sceneFlags.getValOrDefault("hs109ic")) {
-		warning("Black Dahlia: could not obtain and show the rune bag in the library");
+		warning("Black Dahlia: could not show the rune bag to Helen");
 		return false;
 	}
 	if (!showWorldMap(data, "c09b", selected, &libraryPhoto) || !selected.empty() || _flags.getValOrDefault(323))
 		return false;
 	for (uint16 flag = 323; flag <= 325; ++flag) {
-		if (!showWorldMap(data, "c09b", selected, &officePhoto) || !selected.equalsIgnoreCase("c02b.aex") ||
-		    !_flags.getValOrDefault(flag) || _flags.getValOrDefault(flag + 1))
+		if (!travel(arrival && flag == 324) || !_flags.getValOrDefault(flag) || _flags.getValOrDefault(flag + 1)) {
+			warning("Black Dahlia: could not advance the library travel flag %u", flag);
 			return false;
+		}
 	}
+	if (arrival && !travel(true))
+		return false;
 	if (!reopenDialogue() || !choicesContain(0x3185) ||
 	    !runViewCalls(data, section, script, *view, helen, state, {0x3185}) ||
 	    !_sceneFlags.getValOrDefault("hs109ic1") || choicesContain(0x3185) || choicesContain(0x31e1)) {
 		warning("Black Dahlia: could not verify the rune dialogue unlocked by the second map");
 		return false;
 	}
-	_flags[101] = true; // The casefile is collected in the first chapter.
+	if (!arrival)
+		_flags[101] = true; // The casefile is collected in the first chapter.
 	if (!runViewCalls(data, section, script, *view, 0, state, {}, true, {}, nullptr, 101) ||
 	    !_flags.getValOrDefault(161) || !_sceneFlags.getValOrDefault("hs109id") ||
 	    runViewCalls(data, section, script, *view, 0, state, {}, true, {}, nullptr, 101) ||
@@ -15863,7 +15933,7 @@ bool BlackDahliaEngine::verifyLibrary(Common::FSDirectory &data) {
 		       destination.blockOffset == block && destination.horizontalOffset == 10 - kWidth / 2;
 	};
 	AgesPanorama table, returned;
-	if (!walk(entrance, 0x3525, "HS109IE1.SSK", table) || !_sceneFlags.getValOrDefault("hs109ie1") ||
+	if (!walk(libraryPanorama, 0x3525, "HS109IE1.SSK", table) || !_sceneFlags.getValOrDefault("hs109ie1") ||
 	    !walk(table, 0x30e1, "C09W21.SMK", returned) || !previewScene(data, 19, &returned)) {
 		warning("Black Dahlia: could not complete the C09B library round trip");
 		return false;
@@ -15878,6 +15948,8 @@ bool BlackDahliaEngine::verifyLibrary(Common::FSDirectory &data) {
 	    !previewScene(data, 19, &dialogueDestination))
 		return false;
 	debug(1, "Black Dahlia: verified Helen's dialogue and the C09B round trip to the light table");
+	if (arrival)
+		debug(1, "Black Dahlia: verified continuous library progress and the original office round trips");
 	return true;
 }
 
@@ -17733,9 +17805,14 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 19) {
 		if (!verifySecondChapterEntry(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il passaggio a CD1B.");
-	} else if (bootMode == 120) {
-		if (!verifyContinuousFirstChapter(data))
+	} else if (bootMode == 120 || bootMode == 123) {
+		if (!verifyContinuousFirstChapter(data, bootMode == 123))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il percorso continuo fino a CD1B.");
+	} else if (bootMode == 124) {
+		AgesPanorama arrival;
+		if (loadGameState(76).getCode() != Common::kNoError || !consumeLoadedGame(data, arrival) ||
+		    !verifyLibrary(data, &arrival))
+			result = Common::Error(Common::kUnknownError, "Impossibile riprendere la prova continua da CD1B.");
 	} else if (bootMode == 20) {
 		if (!verifySaves(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare i salvataggi.");
