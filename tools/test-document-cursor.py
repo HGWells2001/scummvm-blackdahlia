@@ -34,6 +34,7 @@ fixtures.add_argument("--telegram-save", type=pathlib.Path, help="test P68 from 
 fixtures.add_argument("--menu-save", type=pathlib.Path, help="test the original menu from the mode 20 save")
 fixtures.add_argument("--dialogue", action="store_true", help="test the original dialogue scroll arrows")
 fixtures.add_argument("--subtitles", action="store_true", help="test the subtitles of the original library interview")
+fixtures.add_argument("--inventory-scroll", action="store_true", help="test the original inventory list and scroll buttons")
 args = parser.parse_args()
 if args.telegram_save and (args.fullscreen or args.backend != "opengl"):
     parser.error("The P68 inventory test uses a windowed OpenGL build")
@@ -73,6 +74,9 @@ elif args.dialogue:
 elif args.subtitles:
     startup = "--boot-param=127"
     ready = "showing original movie subtitles"
+elif args.inventory_scroll:
+    startup = "--boot-param=139"
+    ready = "opened the original INVENTOR.PCX inventory"
 p = subprocess.Popen(
     [args.exe, f"--path={args.data}", f"--config={ini}", f"--savepath={work}",
      f"--logfile={log}", "--debuglevel=1",
@@ -268,6 +272,27 @@ try:
         assert p.wait(timeout=8) == 0
         assert "verified the original scroll arrows and fourth dialogue choice" in content()
         print("Original dialogue arrows, return scroll and fourth choice verified.")
+    elif args.inventory_scroll:
+        click(523, 83)
+        click(245, 180)
+        wait_for(lambda: "opened the original inventory rune puzzle" in content())
+        key(0x1B)
+        wait_for(lambda: "returned to inventory from the rune puzzle" in content())
+        rows = (*position(502, 20), *position(635, 356))
+        move(455, 420)
+        first_items = capture().crop(rows)
+        click(585, 384)
+        move(455, 420)
+        assert ImageChops.difference(first_items, capture().crop(rows)).getbbox(), "Inventory down button did not scroll"
+        click(550, 384)
+        move(455, 420)
+        assert not ImageChops.difference(first_items, capture().crop(rows)).getbbox(), "Inventory up button did not restore the list"
+        click(585, 384)
+        click(523, 27)
+        click(571, 413)
+        assert p.wait(timeout=8) == 0
+        assert "verified selection of inventory item 101 after scrolling" in content()
+        print("Original rune hotspot, return to inventory, both scroll buttons and item selection verified.")
     elif args.menu_save:
         def confirm_restore(check_cancel=False):
             prompt = "opened the original SAVE3.BBM restore prompt"
@@ -307,6 +332,8 @@ try:
         wait_for(lambda: "opened the original SAVE.PCX" in content())
         confirm_restore(check_cancel=True)
         wait_for(lambda: content().count("loaded 3 original mouse cursors") == 1)
+        for letter in "DVH":
+            key(ord(letter))
         key(0x49)
         assert "opened the original INVENTOR.PCX inventory" not in content()
         key(0x4B)
@@ -359,14 +386,19 @@ try:
         toolbar(320, 261)
         wait_for(lambda: content().count("opened the original SAVE.PCX restore screen") == 2)
         spine = (*position(15, 80), *position(52, 420))
-        first_page = capture().crop(spine)
+        page_label = (*position(84, 95), *position(107, 164))
+        first_page = capture()
         click(625, 220)
         wait_for(lambda: "turned the original save book to page 2" in content())
-        assert ImageChops.difference(first_page, capture().crop(spine)).getbbox(), "The book spine did not change"
+        second_page = capture()
+        assert ImageChops.difference(first_page.crop(spine), second_page.crop(spine)).getbbox(), "The book spine did not change"
+        assert ImageChops.difference(first_page.crop(page_label), second_page.crop(page_label)).getbbox(), "Page label did not change"
         click(28, 220)
         wait_for(lambda: content().count("turned the original save book to page 1") == 2)
         move(320, 155)
-        assert not ImageChops.difference(first_page, capture().crop(spine)).getbbox(), "The first spine was not restored"
+        returned_page = capture()
+        assert not ImageChops.difference(first_page.crop(spine), returned_page.crop(spine)).getbbox(), "The first spine was not restored"
+        assert not ImageChops.difference(first_page.crop(page_label), returned_page.crop(page_label)).getbbox(), "The first page label was not restored"
         confirm_restore()
         wait_for(lambda: content().count("loaded 3 original mouse cursors") == 2)
         key(0x08)

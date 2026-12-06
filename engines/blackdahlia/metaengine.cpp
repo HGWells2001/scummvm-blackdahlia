@@ -36,7 +36,6 @@
 #include "engines/util.h"
 #include "graphics/cursorman.h"
 #include "graphics/font.h"
-#include "graphics/fontman.h"
 #include "graphics/managed_surface.h"
 #include "graphics/paletteman.h"
 #include "graphics/surface.h"
@@ -291,7 +290,7 @@ private:
 	bool verifyDepotPhone(Common::FSDirectory &data, bool continuous = false);
 	bool verifyHolyCard(Common::FSDirectory &data, bool continuous = false);
 	bool inspectInventoryDocument(Common::FSDirectory &data, uint16 item, bool verifyOnly = false);
-	uint16 chooseInventoryItem(Common::FSDirectory &data, const AgesFlags &flags);
+	uint16 chooseInventoryItem(Common::FSDirectory &data, AgesFlags &flags);
 	bool verifyErnieSatchel(Common::FSDirectory &data, AgesPanorama *departure = nullptr);
 	bool verifyPhotoIdentification(Common::FSDirectory &data, AgesPanorama *departure = nullptr);
 	bool verifyMeryloComplaint(Common::FSDirectory &data);
@@ -5222,6 +5221,7 @@ bool BlackDahliaEngine::showRunePuzzle(Common::FSDirectory &data, AgesFlags &fla
 		_system->copyRectToScreen(display.getPixels(), display.pitch, 0, 0, kWidth, kHeight);
 	};
 	redraw();
+	debug(1, "Black Dahlia: opened the original inventory rune puzzle");
 	bool close = false;
 	Audio::SoundHandle sound;
 	while (!close && !shouldQuit()) {
@@ -5875,7 +5875,7 @@ bool BlackDahliaEngine::inspectInventoryDocument(Common::FSDirectory &data, uint
 	return false;
 }
 
-uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, const AgesFlags &flags) {
+uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFlags &flags) {
 	Common::Array<AgesMenuChoice> items;
 	for (uint16 flag = 100; flag < 160; ++flag) {
 		Common::String label;
@@ -5891,14 +5891,19 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, const A
 	AgesScript script;
 	if (!loadAgesScript(data, Common::Path("BDAHLIA/SCRIPT/INVENTOR.AEX"), script))
 		return 0;
-	const Common::Point buttonOrigins[] = {{519, 401}, {519, 435}};
+	const bool scrollable = items.size() > 25;
+	const Common::Point buttonOrigins[] = {{519, 401}, {519, 435}, {500, 366}, {538, 377}, {572, 377}};
 	Graphics::ManagedSurface buttons[ARRAYSIZE(buttonOrigins)];
-	for (uint i = 0; i < ARRAYSIZE(buttons); ++i) {
+	const uint buttonCount = scrollable ? ARRAYSIZE(buttons) : 2;
+	for (uint i = 0; i < buttonCount; ++i) {
 		Common::File file;
 		if (!file.open(path.appendComponent(Common::String::format("INV%u.BBM", i)), data) ||
 		    !loadPaddedPbm(file, buttons[i]))
 			return 0;
 	}
+	InterfaceFont font;
+	if (!font.load(data, Common::Path("BDAHLIA/INTERFAC/SMALL.FNT")))
+		return 0;
 	ScriptMouse mouse(data);
 	if (!mouse.showDefault())
 		return 0;
@@ -5911,19 +5916,32 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, const A
 	byte callerColors[256 * 3];
 	_system->getPaletteManager()->grabPalette(callerColors, 0, 256);
 	const auto palette = inventory.getPalette();
-	const auto *font = FontMan.getFontByUsage(Graphics::FontManager::kGUIFont);
 	const byte ink = palette.findBestColor(36, 24, 16);
 	const byte active = palette.findBestColor(199, 186, 148);
-	const int rowHeight = 14;
-	const int rows = 24;
-	const Common::Rect list(503, 20, 638, 20 + rows * rowHeight);
+	const int rowHeight = font.getFontHeight() + 1;
+	const int rows = scrollable ? 24 : 25;
+	const Common::Rect list(502, 20, kWidth, 20 + rows * rowHeight);
 	const Common::Rect useButton(519, 401, 622, 432), exitButton(519, 435, 622, 466);
 	const Common::Rect previous(166, 452, 190, 480), next(474, 452, 500, 480);
 	uint first = 0;
 	int selected = items.empty() ? -1 : 0;
 	int hover = -1;
+	Common::Rect runeDetail;
+	const auto previewOrigin = [&]() { return Common::Point((500 - preview.w) / 2, (450 - preview.h) / 2); };
+	const auto scrollDirection = [&](const Common::Point &pos) {
+		if (!scrollable)
+			return 0;
+		for (uint i = 3; i < ARRAYSIZE(buttons); ++i) {
+			const auto origin = buttonOrigins[i];
+			const Common::Rect area(origin.x, origin.y, origin.x + buttons[i].w, origin.y + buttons[i].h);
+			if (area.contains(pos))
+				return i == 3 && first > 0 ? -1 : i == 4 && first + rows < items.size() ? 1 : 0;
+		}
+		return 0;
+	};
 	const auto updatePreview = [&]() {
 		preview.free();
+		runeDetail = {};
 		if (selected < 0)
 			return;
 		const uint16 item = items[selected].offset;
@@ -5953,6 +5971,12 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, const A
 					for (int x = 0; x < w; ++x)
 						dst[x] = translation[src[x * source->w / w]];
 				}
+				if (item == 104 && !view.events.empty()) {
+					const auto region = script.getHotspotBounds(view.events.front(), true);
+					const auto origin = previewOrigin();
+					runeDetail = Common::Rect(origin.x + region.left * w / source->w, origin.y + region.top * h / source->h,
+					                          origin.x + region.right * w / source->w, origin.y + region.bottom * h / source->h);
+				}
 			}
 			return;
 		}
@@ -5960,15 +5984,18 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, const A
 	const auto draw = [&]() {
 		frame.copyFrom(*inventory.getSurface());
 		if (!preview.empty())
-			frame.blitFrom(preview, Common::Point((500 - preview.w) / 2, (450 - preview.h) / 2));
+			frame.blitFrom(preview, previewOrigin());
 		if (hover >= 0)
 			frame.transBlitFrom(buttons[hover], buttonOrigins[hover], 255);
+		if (scrollable) {
+			for (uint i = 2; i < ARRAYSIZE(buttons); ++i)
+				frame.transBlitFrom(buttons[i], buttonOrigins[i], 255);
+		}
 		for (uint i = first; i < items.size() && i < first + rows; ++i) {
 			const int y = list.top + (i - first) * rowHeight;
 			if (int(i) == selected)
 				frame.fillRect(Common::Rect(list.left, y, list.right, y + rowHeight), active);
-			const auto text = Common::U32String(items[i].label.c_str(), Common::kWindows1252);
-			font->drawString(frame.surfacePtr(), text, list.left + 3, y, list.width() - 6, ink);
+			font.drawString(frame.surfacePtr(), items[i].label, list.left + 5, y, list.width() - 10, ink);
 		}
 		_system->getPaletteManager()->setPalette(palette);
 		_system->copyRectToScreen(frame.getPixels(), frame.pitch, 0, 0, frame.w, frame.h);
@@ -6001,7 +6028,8 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, const A
 			const auto pos = event.mouse;
 			if (event.type == Common::EVENT_MOUSEMOVE) {
 				const int button = useButton.contains(pos) && selected >= 0 ? 0 : exitButton.contains(pos) ? 1 : -1;
-				if (button >= 0 || hitItem(pos) >= 0 || previous.contains(pos) || next.contains(pos))
+				if (button >= 0 || hitItem(pos) >= 0 || previous.contains(pos) || next.contains(pos) ||
+				    scrollDirection(pos) || runeDetail.contains(pos))
 					mouse.select(9);
 				else
 					mouse.showDefault();
@@ -6012,6 +6040,7 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, const A
 			} else if (event.type == Common::EVENT_RBUTTONUP) {
 				closed = true;
 			} else if (event.type == Common::EVENT_LBUTTONUP) {
+				const int scroll = scrollDirection(pos);
 				if (exitButton.contains(pos))
 					closed = true;
 				else if (useButton.contains(pos) && selected >= 0) {
@@ -6019,6 +6048,14 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, const A
 					closed = true;
 				} else if (previous.contains(pos) || next.contains(pos)) {
 					select(selected + (previous.contains(pos) ? -1 : 1));
+				} else if (scroll) {
+					first += scroll;
+					draw();
+				} else if (runeDetail.contains(pos)) {
+					if (showRunePuzzle(data, flags, false)) {
+						draw();
+						debug(1, "Black Dahlia: returned to inventory from the rune puzzle");
+					}
 				} else if (hitItem(pos) >= 0) {
 					select(hitItem(pos));
 				}
@@ -6071,11 +6108,6 @@ bool BlackDahliaEngine::showInventory(Common::FSDirectory &data, const Common::P
 	if (item == 104) {
 		const auto signal = inventorySignal(data, item, view.name, _flags, _sceneFlags);
 		if (signal.empty() || _flags.getValOrDefault(164))
-			return showRunePuzzle(data, _flags, false);
-		const int action = chooseSceneResource("Sacco di rune", {"Usa", "Esamina"});
-		if (action < 0)
-			return false;
-		if (action == 1)
 			return showRunePuzzle(data, _flags, false);
 	}
 	if ((item == 103 || item == 118 || item == 121) ? inspectInventoryDocument(data, item) : runViewCalls(data, section, script, view, 0, state, {}, false, scriptPath, &next, item))
@@ -17455,9 +17487,9 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 					panVertically(-32);
 				else if (event.kbd.keycode == Common::KEYCODE_DOWN)
 					panVertically(32);
-				else if (!event.kbdRepeat && event.kbd.keycode == Common::KEYCODE_d)
+				else if (!_playingStory && keyPress && event.kbd.keycode == Common::KEYCODE_d)
 					openDetails = true;
-				else if (!event.kbdRepeat && event.kbd.keycode == Common::KEYCODE_v)
+				else if (!_playingStory && keyPress && event.kbd.keycode == Common::KEYCODE_v)
 					openMovies = true;
 				else if (!_playingStory && !event.kbdRepeat && event.kbd.keycode == Common::KEYCODE_n)
 					openLinks = true;
@@ -17465,14 +17497,14 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 					openNotebook = true;
 				else if (interactiveView && !toolbarAvailable && !event.kbdRepeat && event.kbd.keycode == Common::KEYCODE_i)
 					openInventory = true;
-				else if (!event.kbdRepeat && event.kbd.keycode == Common::KEYCODE_b)
+				else if (!_playingStory && keyPress && event.kbd.keycode == Common::KEYCODE_b)
 					goBack = true;
-				else if (!singlePass && !event.kbdRepeat && event.kbd.keycode == Common::KEYCODE_h) {
+				else if (!_playingStory && !singlePass && keyPress && event.kbd.keycode == Common::KEYCODE_h) {
 					showRegions = !showRegions;
 					redrawRegions = true;
 				}
 			} else if (!singlePass) {
-				if (event.type == Common::EVENT_RBUTTONUP)
+				if (!_playingStory && event.type == Common::EVENT_RBUTTONUP)
 					openDetails = true;
 				bool clicked = false;
 				if (frame && event.type == Common::EVENT_LBUTTONDOWN)
@@ -17999,6 +18031,12 @@ int BlackDahliaEngine::runSaveMenu(Common::FSDirectory &data, Common::String *de
 		return -1;
 	const byte ink = palette.findBestColor(245, 238, 210);
 	const byte paperInk = palette.findBestColor(50, 37, 27);
+	Common::String pageLabel;
+	if (!readGameText(data, 67, pageLabel))
+		return -1;
+	const auto pageNumber = pageLabel.find("%d");
+	if (pageNumber == Common::String::npos)
+		return -1;
 	Common::String restoreTitle, restoreOptions[2];
 	if (!saving && (!readGameText(data, 74, restoreTitle) || !readGameText(data, 60, restoreOptions[0]) ||
 	                !readGameText(data, 61, restoreOptions[1])))
@@ -18006,7 +18044,10 @@ int BlackDahliaEngine::runSaveMenu(Common::FSDirectory &data, Common::String *de
 	const uint pageSize = 9;
 	const uint lastPage = saves.empty() ? 0 : (saves.size() - 1) / pageSize;
 	uint page = saving ? lastPage : 0;
-	const Common::Rect pageMarker(83, 94, 108, 165);
+	// The original book turns the localized page label a quarter turn inside this strip.
+	const Common::Rect pageMarker(84, 95, 107, 164);
+	Graphics::ManagedSurface pageLabelMask(pageMarker.height(), font.getFontHeight(),
+	                                      Graphics::PixelFormat::createFormatCLUT8());
 	const auto card = [](uint index) {
 		static const int columns[] = {138, 298, 456};
 		static const int rows[] = {11, 169, 325};
@@ -18033,8 +18074,17 @@ int BlackDahliaEngine::runSaveMenu(Common::FSDirectory &data, Common::String *de
 		pageFrame.copyFrom(*background.getSurface());
 		if (page)
 			pageFrame.blitFrom(saveArt[2], Common::Point(4, 0));
-		font.drawString(pageFrame.surfacePtr(), Common::String::format("%u", page + 1),
-		                pageMarker.left, pageMarker.top + 27, pageMarker.width(), paperInk, Graphics::kTextAlignCenter);
+		Common::String label = pageLabel;
+		label.replace(pageNumber, 2, Common::String::format("%u", page + 1));
+		pageLabelMask.clear(0);
+		font.drawString(pageLabelMask.surfacePtr(), label, 0, 0, pageLabelMask.w, 1, Graphics::kTextAlignCenter);
+		const int labelLeft = pageMarker.left + (pageMarker.width() - pageLabelMask.h) / 2;
+		for (int y = 0; y < pageLabelMask.h; ++y) {
+			for (int x = 0; x < pageLabelMask.w; ++x) {
+				if (pageLabelMask.getPixel(x, y))
+					pageFrame.setPixel(labelLeft + y, pageMarker.bottom - 1 - x, 0xaf);
+			}
+		}
 		for (uint i = 0; i < pageSize && page * pageSize + i < saves.size(); ++i) {
 			const auto box = card(i);
 			const auto &save = saves[page * pageSize + i];
@@ -18594,6 +18644,13 @@ Common::Error BlackDahliaEngine::run() {
 		if (loadGameState(71).getCode() != Common::kNoError || !consumeLoadedGame(data, c19a) ||
 		    !verifyContinuousSecondCityEnd(data, c19a))
 			result = Common::Error(Common::kUnknownError, "Impossibile proseguire da C19A a CD2B.");
+	} else if (bootMode == 139) {
+		for (uint16 item = 100; item < 160; ++item)
+			_flags[item] = true;
+		if (chooseInventoryItem(data, _flags) != 101)
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare lo scorrimento dell'inventario.");
+		else
+			debug(1, "Black Dahlia: verified selection of inventory item 101 after scrolling");
 	} else if (bootMode == 20) {
 		if (!verifySaves(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare i salvataggi.");
