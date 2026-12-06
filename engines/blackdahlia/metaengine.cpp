@@ -6435,8 +6435,14 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 	int selected = 0;
 	int hover = -1;
 	Common::Rect runeDetail;
+	const AgesBlock *picture = nullptr;
+	int cropY = 0;
+	int dragY = -1;
+	int dragCrop = 0;
+	bool canDrag = false;
+	bool dragged = false;
 	const auto previewOrigin = [&]() {
-		return Common::Point((previewArea.width() - preview.w) / 2, (previewArea.height() - preview.h) / 2);
+		return Common::Point((previewArea.width() - preview.w) / 2, MAX(0, (previewArea.height() - preview.h) / 2));
 	};
 	const auto scrollDirection = [&](const Common::Point &pos) {
 		if (!scrollable)
@@ -6449,52 +6455,114 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 		}
 		return 0;
 	};
+	const auto loadPreview = [&](const AgesBlock &view, const AgesEntryResult &transition, AgesFlags &pendingFlags, AgesSceneFlags &pendingScenes) {
+		Image::PCXDecoder art;
+		const bool fixed = view.kind == 4;
+		if ((!fixed && view.kind != 0) || !isLocalName(view.media, ".pcx") ||
+		    !loadSceneImage(data, objects.appendComponent(view.media), art, fixed, 800))
+			return false;
+		const auto *source = art.getSurface();
+		if (fixed && source->w != previewArea.width())
+			return false;
+		AgesEntryResult init;
+		if (fixed && (!script.executeViewInit(view, {}, pendingFlags, pendingScenes, init) || init.view || !init.script.empty()))
+			return false;
+
+		int initialRow = 0;
+		bool drag = false;
+		Common::String note;
+		Common::ScopedPtr<Audio::AudioStream> sound;
+		const AgesEntryResult *plans[] = {&transition, &init};
+		for (const auto *plan : plans) {
+			for (const auto &action : plan->actions) {
+				switch (action.kind) {
+				case AgesEntryAction::kSetNextNode:
+					initialRow = action.first;
+					break;
+				case AgesEntryAction::kSetDrag:
+					drag = action.first != 0;
+					break;
+				case AgesEntryAction::kClearScreen:
+					break;
+				case AgesEntryAction::kAppendNotebook:
+					if (!readGameText(data, action.first, note))
+						return false;
+					break;
+				case AgesEntryAction::kPlaySample: {
+					if (!isLocalName(action.media, ".wav"))
+						return false;
+					auto *file = data.createReadStreamForMember(objects.appendComponent(action.media));
+					sound.reset(file ? Audio::makeWAVStream(file, DisposeAfterUse::YES) : nullptr);
+					if (!sound)
+						return false;
+					break;
+				}
+				default:
+					return false;
+				}
+			}
+		}
+
+		const auto artPalette = art.getPalette();
+		byte translation[256] = {};
+		for (uint i = 0; i < artPalette.size(); ++i)
+			translation[i] = palette.findBestColor(artPalette.data()[3 * i], artPalette.data()[3 * i + 1], artPalette.data()[3 * i + 2]);
+		const int w = fixed ? source->w : MIN<int>(source->w, MIN<int>(previewArea.width(), previewArea.height() * source->w / source->h));
+		const int h = MAX<int>(1, w * source->h / source->w);
+		if (w <= 0)
+			return false;
+		preview.create(w, h, Graphics::PixelFormat::createFormatCLUT8());
+		for (int y = 0; y < h; ++y) {
+			const auto *src = static_cast<const byte *>(source->getBasePtr(0, y * source->h / h));
+			auto *dst = static_cast<byte *>(preview.getBasePtr(0, y));
+			for (int x = 0; x < w; ++x)
+				dst[x] = translation[src[x * source->w / w]];
+		}
+		picture = &view;
+		canDrag = drag && h > previewArea.height();
+		cropY = CLIP(initialRow, 0, MAX(0, h - previewArea.height()));
+		if (!note.empty() && Common::find(_notebook.begin(), _notebook.end(), note) == _notebook.end())
+			_notebook.push_back(Common::move(note));
+		if (sound)
+			_mixer->playStream(Audio::Mixer::kSFXSoundType, nullptr, sound.release());
+		debug(1, "Black Dahlia: opened original inventory page %s at row %d", view.media.c_str(), cropY);
+		return true;
+	};
 	const auto updatePreview = [&]() {
 		preview.free();
+		picture = nullptr;
 		runeDetail = {};
-		if (selected < 0)
-			return;
+		canDrag = false;
+		cropY = 0;
+		dragY = -1;
+		dragged = false;
 		const uint16 item = items[selected].offset;
 		if ((item == 135 && !flags.getValOrDefault(248)) || (item == 148 && !flags.getValOrDefault(249)))
 			return;
 		const auto name = Common::String::format("inv%u", item - 100);
 		for (const auto &view : script.blocks) {
-			if (view.kind != 0 || !view.name.equalsIgnoreCase(name) || !isLocalName(view.media, ".pcx"))
+			if (!view.name.equalsIgnoreCase(name))
 				continue;
-			Image::PCXDecoder art;
-			if (loadSceneImage(data, objects.appendComponent(view.media), art)) {
-				const auto *source = art.getSurface();
-				if (source->format.bytesPerPixel != 1)
-					return;
-				const auto artPalette = art.getPalette();
-				byte translation[256] = {};
-				for (uint i = 0; i < artPalette.size(); ++i)
-					translation[i] = palette.findBestColor(artPalette.data()[3 * i], artPalette.data()[3 * i + 1], artPalette.data()[3 * i + 2]);
-				const int w = MIN<int>(source->w, MIN<int>(previewArea.width(), previewArea.height() * source->w / source->h));
-				const int h = MAX<int>(1, w * source->h / source->w);
-				if (w <= 0)
-					return;
-				preview.create(w, h, Graphics::PixelFormat::createFormatCLUT8());
-				for (int y = 0; y < h; ++y) {
-					const auto *src = static_cast<const byte *>(source->getBasePtr(0, y * source->h / h));
-					auto *dst = static_cast<byte *>(preview.getBasePtr(0, y));
-					for (int x = 0; x < w; ++x)
-						dst[x] = translation[src[x * source->w / w]];
-				}
-				if (item == 104 && !view.events.empty()) {
-					const auto region = script.getHotspotBounds(view.events.front(), true);
-					const auto origin = previewOrigin();
-					runeDetail = Common::Rect(origin.x + region.left * w / source->w, origin.y + region.top * h / source->h,
-					                          origin.x + region.right * w / source->w, origin.y + region.bottom * h / source->h);
-				}
+			AgesFlags pendingFlags = flags;
+			AgesSceneFlags pendingScenes = _sceneFlags;
+			if (!loadPreview(view, {}, pendingFlags, pendingScenes))
+				return;
+			flags = Common::move(pendingFlags);
+			_sceneFlags = Common::move(pendingScenes);
+			if (item == 104 && !view.events.empty()) {
+				runeDetail = script.getHotspotBounds(view.events.front(), true);
+				const auto origin = previewOrigin();
+				runeDetail.translate(origin.x, origin.y);
 			}
 			return;
 		}
 	};
 	const auto draw = [&]() {
 		frame.copyFrom(*inventory.getSurface());
-		if (!preview.empty())
-			frame.blitFrom(preview, previewOrigin());
+		if (!preview.empty()) {
+			const Common::Rect crop(0, cropY, preview.w, cropY + MIN<int>(preview.h, previewArea.height()));
+			frame.blitFrom(preview, crop, previewOrigin());
+		}
 		if (hover >= 0)
 			frame.transBlitFrom(buttons[hover], buttonOrigins[hover], 255);
 		if (scrollable) {
@@ -6525,6 +6593,37 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 	const auto hitItem = [&](const Common::Point &pos) -> int {
 		const uint index = first + (MAX<int>(pos.y, list.top) - list.top) / rowHeight;
 		return list.contains(pos) && index < items.size() ? int(index) : -1;
+	};
+	const auto pageHotspot = [&](const Common::Point &pos) -> int {
+		if (!picture || (picture->kind != 4 && items[selected].offset != 101) || !previewArea.contains(pos))
+			return -1;
+		const Common::Point source = pos - previewOrigin() + Common::Point(0, cropY);
+		for (uint i = 0; i < picture->events.size(); ++i) {
+			if (script.getHotspotBounds(picture->events[i], true).contains(source))
+				return i;
+		}
+		return -1;
+	};
+	const auto followPage = [&](int index) {
+		AgesFlags pendingFlags = flags;
+		AgesSceneFlags pendingScenes = _sceneFlags;
+		AgesEntryResult transition;
+		if (script.executeViewEvent(*picture, index, pendingFlags, pendingScenes, transition) &&
+		    transition.view && transition.script.empty() &&
+		    loadPreview(*transition.view, transition, pendingFlags, pendingScenes)) {
+			flags = Common::move(pendingFlags);
+			_sceneFlags = Common::move(pendingScenes);
+			draw();
+		}
+	};
+	const auto scrollPreview = [&](int row) {
+		if (!canDrag)
+			return;
+		const int nextRow = CLIP(row, 0, preview.h - previewArea.height());
+		if (nextRow != cropY) {
+			cropY = nextRow;
+			draw();
+		}
 	};
 	updatePreview();
 	draw();
@@ -6567,20 +6666,36 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 		while (!closed && _eventMan->pollEvent(event)) {
 			const auto pos = event.mouse;
 			if (event.type == Common::EVENT_MOUSEMOVE) {
+				if (dragY >= 0 && (dragged || ABS(pos.y - dragY) > 4)) {
+					dragged = true;
+					scrollPreview(dragCrop + dragY - pos.y);
+				}
 				const int button = useButton.contains(pos) && selected >= 0 ? 0 : exitButton.contains(pos) ? 1 : -1;
-				if (button >= 0 || hitItem(pos) >= 0 || previous.contains(pos) || next.contains(pos) ||
-				    scrollDirection(pos) || runeDetail.contains(pos))
-					mouse.select(9);
-				else
-					mouse.showDefault();
 				if (button != hover) {
 					hover = button;
 					draw();
 				}
+			} else if (event.type == Common::EVENT_FOCUS_LOST) {
+				dragY = -1;
+				dragged = false;
 			} else if (event.type == Common::EVENT_RBUTTONUP) {
 				closed = true;
+			} else if (event.type == Common::EVENT_LBUTTONDOWN && canDrag && previewArea.contains(pos)) {
+				dragY = pos.y;
+				dragCrop = cropY;
+				dragged = false;
 			} else if (event.type == Common::EVENT_LBUTTONUP) {
-				if (!clickInventory(pos) && runeDetail.contains(pos)) {
+				dragY = -1;
+				if (dragged) {
+					dragged = false;
+					continue;
+				}
+				if (clickInventory(pos))
+					continue;
+				const int page = pageHotspot(pos);
+				if (page >= 0) {
+					followPage(page);
+				} else if (runeDetail.contains(pos)) {
 					Common::Point inventoryClick(-1, -1);
 					if (showRunePuzzle(data, flags, false, &inventoryClick)) {
 						draw();
@@ -6590,7 +6705,11 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 					}
 				}
 			} else if (event.type == Common::EVENT_WHEELDOWN || event.type == Common::EVENT_WHEELUP) {
-				select(selected + (event.type == Common::EVENT_WHEELUP ? -1 : 1));
+				const int direction = event.type == Common::EVENT_WHEELUP ? -1 : 1;
+				if (canDrag && previewArea.contains(pos))
+					scrollPreview(cropY + direction * 24);
+				else
+					select(selected + direction);
 			} else if (event.type == Common::EVENT_KEYDOWN) {
 				const auto key = event.kbd.keycode;
 				if (key == Common::KEYCODE_ESCAPE)
@@ -6602,6 +6721,15 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 				}
 			}
 		}
+		const auto pointer = _eventMan->getMousePos();
+		const int page = pageHotspot(pointer);
+		if (page >= 0 && !dragged)
+			mouse.select(script.getHotspotCursor(picture->events[page]));
+		else if (useButton.contains(pointer) || exitButton.contains(pointer) || hitItem(pointer) >= 0 ||
+		         previous.contains(pointer) || next.contains(pointer) || scrollDirection(pointer) || runeDetail.contains(pointer))
+			mouse.select(9);
+		else
+			mouse.showDefault();
 		mouse.advance(_system->getMillis());
 		_system->updateScreen();
 		_system->delayMillis(10);
@@ -20641,6 +20769,14 @@ bool BlackDahliaEngine::runExtendedDiagnostics(Common::FSDirectory &data, int bo
 			_flags.clear();
 			chooseInventoryItem(data, _flags);
 		}
+	} else if (bootMode == 174) {
+		_flags[101] = _flags[105] = _flags[122] = _flags[123] = _flags[125] = true;
+		Common::String expected;
+		if (chooseInventoryItem(data, _flags) || !readGameText(data, 321, expected) ||
+		    _notebook.size() != 1 || _notebook.front() != expected)
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare i documenti alti dell'inventario.");
+		else
+			debug(1, "Black Dahlia: verified the original inventory note without duplicates");
 	} else if (bootMode == 140) {
 		AgesPanorama pool, cassandra, casefile;
 		if (loadGameState(66).getCode() != Common::kNoError || !consumeLoadedGame(data, pool) ||

@@ -36,6 +36,7 @@ fixtures.add_argument("--menu-save", type=pathlib.Path, help="test the original 
 fixtures.add_argument("--dialogue", action="store_true", help="test the original dialogue scroll arrows")
 fixtures.add_argument("--subtitles", action="store_true", help="test the subtitles of the original library interview")
 fixtures.add_argument("--inventory-scroll", action="store_true", help="test the original inventory list and scroll buttons")
+fixtures.add_argument("--inventory-pages", action="store_true", help="test the tall inventory pages and their original hot spots")
 fixtures.add_argument("--rune-mesh", action="store_true", help="test the 3D rune board inside the original inventory")
 fixtures.add_argument("--rune-solution", type=pathlib.Path, help="replay the P2 drags recorded in a mode 75 log")
 fixtures.add_argument("--window-shutter", action="store_true", help="test the original P29 shutter drag")
@@ -84,6 +85,9 @@ elif args.subtitles:
     ready = "showing original movie subtitles"
 elif args.inventory_scroll or args.rune_mesh or args.rune_solution:
     startup = "--boot-param=139"
+    ready = "opened the original INVENTOR.PCX inventory"
+elif args.inventory_pages:
+    startup = "--boot-param=174"
     ready = "opened the original INVENTOR.PCX inventory"
 elif args.window_shutter:
     startup = "--boot-param=143"
@@ -424,6 +428,57 @@ try:
         assert p.wait(timeout=55) == 0
         assert "verified AGES command 59, JP5T3E and the solved crate hotspot" in content()
         print("Original P59 pointer, both inspections and full mouse solution verified.")
+    elif args.inventory_pages:
+        image_area = (*position(10, 10), *position(450, 445))
+
+        def image():
+            return capture().crop(image_area)
+
+        def drag_page(start_y, end_y):
+            move(475, start_y)
+            u.mouse_event(0x0002, 0, 0, 0, 0)
+            move(475, end_y)
+            u.mouse_event(0x0004, 0, 0, 0, 0)
+            time.sleep(0.25)
+
+        click(240, 190)
+        wait_for(lambda: "opened original inventory page inv1c.pcx at row 0" in content())
+        verify((160, 140), (350, 240))
+        move(475, 420)
+        first = image()
+        drag_page(420, 20)
+        bottom = image()
+        assert ImageChops.difference(first, bottom).getbbox(), "The document did not scroll"
+        drag_page(420, 20)
+        assert not ImageChops.difference(bottom, image()).getbbox(), "The document scrolled beyond the last row"
+        drag_page(20, 420)
+        assert not ImageChops.difference(first, image()).getbbox(), "The document did not return to the first row"
+        click(240, 190)
+        wait_for(lambda: "opened original inventory page inv1a.pcx at row 0" in content())
+        click(240, 190)
+        wait_for(lambda: content().count("opened original inventory page inv1b.pcx") == 2)
+        click(240, 190)
+        wait_for(lambda: content().count("opened original inventory page inv1c.pcx") == 2)
+        click(529, 42)
+        wait_for(lambda: "opened original inventory page inv5a.pcx at row 0" in content())
+        click(240, 190)
+        wait_for(lambda: "opened original inventory page inv5b.pcx at row 0" in content())
+        verify((160, 140), (350, 240))
+        click(240, 190)
+        wait_for(lambda: content().count("opened original inventory page inv5a.pcx") == 2)
+        for item, row in ((22, 56), (23, 70), (25, 84)):
+            front = f"opened original inventory page inv{item}a.pcx at row 0"
+            back = f"opened original inventory page inv{item}b.pcx at row 0"
+            click(529, row)
+            wait_for(lambda: front in content())
+            click(240, 190)
+            wait_for(lambda: back in content())
+            click(240, 190)
+            wait_for(lambda: content().count(front) == 2)
+        click(567, 451)
+        assert p.wait(timeout=8) == 0
+        assert "verified the original inventory note without duplicates" in content()
+        print("Original inventory pages scrolled and turned with the mouse.")
     elif args.rune_solution:
         steps = re.findall(r"P2 step (\d+) at \((\d+),(\d+)\) to \((\d+),(\d+)\) after (\d+) turns",
                            args.rune_solution.read_text(errors="replace"))

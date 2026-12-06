@@ -177,3 +177,5 @@
 - Per la soluzione di P2 col mouse passa `--rune-solution PERCORSO/mode-75.log` a tools/test-document-cursor.py. Rigenera il log con il modo 75 della stessa build per usare le coordinate dei 24 tasselli e alloggiamenti della proiezione corrente.
 
 - I modi 164 e 165 riprendono da blackdahlia.053 con -SaveFixture. Il 164 verifica telefono, espresso e indagine sulle spedizioni e scrive .052. Il 165 prosegue con museo, Ike, polizia e Lizzie fino a CD6A e scrive .051. Usa almeno 1100 secondi per includere tutti i dialoghi e i filmati del modo 165.
+
+- Dopo modifiche alle pagine dell'inventario, esegui tools/test-document-cursor.py con --inventory-pages su Windows. Il modo interattivo 174 verifica il trascinamento lungo i documenti originali, il puntatore, i trasferimenti fra pagine e la nota di INV1C. Abbinalo ai modi 12, 24, 34 e 39.

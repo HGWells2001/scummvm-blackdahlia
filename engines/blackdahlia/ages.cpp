@@ -764,6 +764,8 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 				pending.actions.push_back({AgesEntryAction::kSetActivePlay, {}, first});
 			} else if (name.equalsIgnoreCase("NEXTNODE") && record[5] == 1 && record[8] == 1) {
 				pending.actions.push_back({AgesEntryAction::kSetNextNode, {}, first, READ_LE_UINT16(record + 9), {}, false, READ_LE_UINT16(record + 12)});
+			} else if (name.equalsIgnoreCase("drag") && record[5] == 1 && first <= 1 && block.kind == kFixedViewBlock) {
+				pending.actions.push_back({AgesEntryAction::kSetDrag, {}, first});
 			} else if (name.equalsIgnoreCase("show") && record[5] == 1 && first <= 1) {
 				pending.actions.push_back({AgesEntryAction::kSetViewVisibility, {}, first});
 			} else if (name.equalsIgnoreCase("CENTERING") && record[5] == 1 && record[8] == 1) {
