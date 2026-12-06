@@ -171,6 +171,7 @@ struct ViewInteractionState {
 	int pendingMenu = -1;
 	bool watchWinch = false;
 	bool storyEnded = false;
+	bool mapRequested = false;
 	uint32 winchHoverStart = 0;
 	Audio::SoundHandle sound;
 };
@@ -410,6 +411,7 @@ private:
 	                    uint16 resultFlag, bool verifyOnly = false);
 	bool showWindowShutter(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
 	                       uint16 window, uint16 resultFlag, bool verifyOnly);
+	bool verifySantiniShutters(Common::FSDirectory &data, const AgesPanorama *arrival = nullptr);
 	bool runExtendedDiagnostics(Common::FSDirectory &data, int bootMode, Common::Error &result);
 	bool verifyC29Sullivan(Common::FSDirectory &data, AgesPanorama *departure = nullptr);
 	bool verifyC31Casefile(Common::FSDirectory &data, const AgesPanorama *arrival = nullptr, AgesPanorama *departure = nullptr);
@@ -3915,7 +3917,7 @@ static Common::String inventorySignal(Common::FSDirectory &data, uint16 flag, co
 bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
                                          const AgesBlock &document, bool verifyOnly, uint depth,
                                          const Common::Point *retainedFrame, AgesEntryResult *transfer,
-                                         uint16 testMenuChoice) {
+	                                         uint16 testMenuChoice) {
 	AgesFlags flags = _flags;
 	AgesSceneFlags scenes = _sceneFlags;
 	const bool seatingChart = document.name.equalsIgnoreCase("t02_room_assign");
@@ -3958,6 +3960,8 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 	const bool observatoryMap = document.name.equalsIgnoreCase("L17_wall_map");
 	const bool burningHouse = isBurningHouseDetail(document);
 	const bool airBaseTrunk = document.name.equalsIgnoreCase("trunk");
+	const bool santiniBaseboard = document.name.equalsIgnoreCase("baseboard");
+	const bool santiniHole = document.name.equalsIgnoreCase("hole");
 	uint16 freightHintFlag = 0;
 	const Common::Point trayOrigin(96, 204);
 	Common::Array<Graphics::ManagedSurface> trayFrames, trayMasks;
@@ -4199,6 +4203,11 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 			case AgesEntryAction::kCloseDetail:
 				closed = true;
 				break;
+			case AgesEntryAction::kOpenWorldMap:
+				if (!santiniHole || !transfer)
+					return false;
+				transfer->actions.push_back(action);
+				break;
 			case AgesEntryAction::kOverlayWallMap:
 				if (!observatoryMap || !overlayObservatoryMap(data, section, *page.surfacePtr(), origin, verifyOnly))
 					return false;
@@ -4315,7 +4324,9 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 				_flags = Common::move(pending);
 				_sceneFlags = Common::move(pendingScenes);
 				const Common::Point testPoint(kWidth / 2, kHeight / 2);
-				ok = child && showScriptDetail(data, section, script, *child, verifyOnly ? &testPoint : nullptr, depth + 1);
+				ok = child && (santiniBaseboard && child->name.equalsIgnoreCase("hole") ?
+				               showPagedDocument(data, section, script, *child, verifyOnly, depth + 1, nullptr, transfer) :
+				               showScriptDetail(data, section, script, *child, verifyOnly ? &testPoint : nullptr, depth + 1));
 				pending = Common::move(_flags);
 				pendingScenes = Common::move(_sceneFlags);
 				_flags = Common::move(originalFlags);
@@ -4378,6 +4389,15 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 		});
 		if (exit == document.events.end() || !execute(exit - document.events.begin()) || !closed)
 			return false;
+	} else if (verifyOnly && santiniBaseboard) {
+		if (!execute(1) || !closed || !flags.getValOrDefault(132) || !transfer || transfer->actions.empty())
+			return false;
+	} else if (verifyOnly && santiniHole) {
+		if (!execute(2) || closed || !flags.getValOrDefault(130) ||
+		    !execute(3) || !closed || !flags.getValOrDefault(132) || flags.getValOrDefault(53) ||
+		    !scenes.getValOrDefault("jp333b2") || !transfer || transfer->actions.size() != 1)
+			return false;
+		debug(1, "Black Dahlia: verified the letter, envelope and original map request in C33A");
 	} else if (verifyOnly && laterCasefile) {
 		uint tabs = 0;
 		uint exit = document.events.size();
@@ -4864,7 +4884,7 @@ static bool isPanoramaDocumentCall(const AgesScript &script, const AgesCall &cal
 	                  detail->name.equalsIgnoreCase("mug_book") || detail->name.equalsIgnoreCase("phone") ||
 	                  detail->name.equalsIgnoreCase("holy_card") || detail->name.equalsIgnoreCase("counter") ||
 	                  detail->name.equalsIgnoreCase("newspaper") || detail->name.equalsIgnoreCase("dresser_lock") ||
-	                  detail->name.equalsIgnoreCase("floorboard") ||
+	                  detail->name.equalsIgnoreCase("floorboard") || detail->name.equalsIgnoreCase("baseboard") ||
 	                  detail->name.equalsIgnoreCase("ashes") || detail->name.equalsIgnoreCase("cart_closeup") ||
 	                  detail->name.equalsIgnoreCase("vase_mid") || detail->name.equalsIgnoreCase("armoir") ||
 	                  detail->name.equalsIgnoreCase("safe") || detail->name.equalsIgnoreCase("seal_puzzle") ||
@@ -4921,6 +4941,13 @@ static bool supportsScriptTransfer(const AgesEntryResult &result) {
 static bool supportsMovieTransfer(const AgesEntryResult &result) {
 	if (!result.view || !result.script.empty())
 		return false;
+	if (result.view->kind == 3 && (result.view->media.equalsIgnoreCase("c33s1a.pcx") ||
+	                              result.view->media.equalsIgnoreCase("c33s1b.pcx"))) {
+		using Action = AgesEntryAction;
+		const auto &actions = result.actions;
+		return (actions.size() == 3 && actions[0].kind == Action::kPlaySample &&
+		        actions[1].kind == Action::kBlackPalette && actions[2].kind == Action::kClearScreen);
+	}
 	if (result.view->kind == 2 && result.view->name.equalsIgnoreCase("window_of_opportunity")) {
 		using Action = AgesEntryAction;
 		return Common::find_if(result.actions.begin(), result.actions.end(), [](const AgesEntryAction &action) {
@@ -5572,16 +5599,16 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 				if (!showTelescopeDials(data, section, testDetail))
 					return false;
 				break;
+			case AgesEntryAction::kTelescopeView:
+				if (!showTelescopeView(data, section, flags, action.first, testDetail))
+					return false;
+				break;
 			case AgesEntryAction::kPipeValves:
 				if (!showPipeValves(data, section, flags, action.first, testDetail))
 					return false;
 				break;
 			case AgesEntryAction::kWindowShutters:
 				if (!showWindowShutter(data, section, flags, action.first, action.second, testDetail))
-					return false;
-				break;
-			case AgesEntryAction::kTelescopeView:
-				if (!showTelescopeView(data, section, flags, action.first, testDetail))
 					return false;
 				break;
 			case AgesEntryAction::kEmergencySave:
@@ -5693,6 +5720,11 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 				return false;
 			destination = {scriptPath, media, step.view->offset, horizontalOffset, state.brightness};
 			destination.verticalOffset = verticalOffset;
+			if (verticalOffset < 0 && (step.view->media.equalsIgnoreCase("c33s1a.pcx") ||
+			                           step.view->media.equalsIgnoreCase("c33s1b.pcx"))) {
+				destination.horizontalOffset = state.horizontalOffset;
+				destination.verticalOffset = state.verticalOffset;
+			}
 			if (step.view->media.equalsIgnoreCase("l08s2.smk")) {
 				// Alice's panorama supplies its entrance camera in the target INIT.
 				AgesEntryResult init;
@@ -5763,13 +5795,16 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 		                    ((treasureRoom && (child->name.equalsIgnoreCase("treasure") ||
 		                                       child->name.equalsIgnoreCase("dahlia_treasure"))) ||
 		                     (warehouse && child->name.equalsIgnoreCase("unzoom_ship_log")));
-		const bool opened = retain || isBurningHouseDetail(*child) || child->name.equalsIgnoreCase("trunk") ?
+		const bool opened = retain || isBurningHouseDetail(*child) || child->name.equalsIgnoreCase("trunk") ||
+		                            child->name.equalsIgnoreCase("baseboard") ?
 		                            showPagedDocument(data, section, script, *child, verify, 0, retain ? &movieOrigin : nullptr, &transfer) :
 		                            showScriptDetail(data, section, script, *child, verify ? &testPoint : nullptr);
 		if (opened && !transfer.script.empty()) {
 			nextScript = transfer.script;
 			nextEntry = transfer.entry;
 		}
+		if (opened && !transfer.actions.empty() && transfer.actions.front().kind == AgesEntryAction::kOpenWorldMap)
+			state.mapRequested = true;
 		flags = Common::move(_flags);
 		scenes = Common::move(_sceneFlags);
 		_flags = Common::move(originalFlags);
@@ -12839,6 +12874,56 @@ bool BlackDahliaEngine::showPipeValves(Common::FSDirectory &data, const Common::
 	return !shouldQuit();
 }
 
+bool BlackDahliaEngine::verifySantiniShutters(Common::FSDirectory &data, const AgesPanorama *arrival) {
+	const auto section = readDiscSection(data, 5);
+	const Common::Path path("BDAHLIA/SCRIPT/C33A.AEX");
+	AgesScript script;
+	if (section.empty() || !loadAgesScript(data, path, script))
+		return false;
+	AgesPanorama light{path, section.appendComponent("C33S1B.PCX"), 0x1584, 540, 100};
+	light.verticalOffset = 132;
+	if (arrival)
+		light = *arrival;
+	AgesPanorama dark, returned;
+	const auto interact = [&](const AgesPanorama &source, uint16 eventOffset, AgesPanorama &destination) {
+		const auto *room = findView(script, &source, source.media);
+		ViewInteractionState state;
+		bool display = true;
+		if (!room || !enterOfficeView(data, section, script, *room, state, display))
+			return false;
+		const auto event = Common::find_if(room->events.begin(), room->events.end(), [eventOffset](const AgesEvent &candidate) {
+			return candidate.offset == eventOffset;
+		});
+		if (event == room->events.end())
+			return false;
+		state.horizontalOffset = source.horizontalOffset;
+		state.verticalOffset = source.verticalOffset;
+		const uint index = event - room->events.begin();
+		registerViewHotspot(script, *room, index, state);
+		const bool handled = supportsViewHotspot(script, *room, index) &&
+		                     runViewCalls(data, section, script, *room, index, state, {}, true, path, &destination);
+		_mixer->stopHandle(state.sound);
+		return handled && (eventOffset != 0x15c8 || state.mapRequested);
+	};
+	if (!interact(light, 0x1718, dark) || dark.blockOffset != 0x1f18 ||
+	    dark.horizontalOffset != light.horizontalOffset || dark.verticalOffset != light.verticalOffset)
+		return false;
+	AgesPanorama noTransfer;
+	if (!interact(dark, 0x1ff2, noTransfer) || !noTransfer.script.empty() ||
+	    !_flags.getValOrDefault(229) || !_flags.getValOrDefault(129) || !_sceneFlags.getValOrDefault("jp333a"))
+		return false;
+	if (!interact(dark, 0x20a7, returned) || returned.blockOffset != light.blockOffset ||
+	    returned.horizontalOffset != light.horizontalOffset || returned.verticalOffset != light.verticalOffset)
+		return false;
+	debug(1, "Black Dahlia: verified the light switch, shutter clue and return in C33A");
+	if (!arrival) {
+		_flags[53] = true;
+		_sceneFlags["as3d4a"] = true; // D04A's fourth rock reveals the baseboard.
+	}
+	return interact(returned, 0x15c8, noTransfer) && !_flags.getValOrDefault(53) &&
+	       _flags.getValOrDefault(130) && _flags.getValOrDefault(132) && _sceneFlags.getValOrDefault("jp333b2");
+}
+
 bool BlackDahliaEngine::verifyC29Sullivan(Common::FSDirectory &data, AgesPanorama *departure) {
 	const auto section = readDiscSection(data, 5);
 	const Common::Point police(74, 160);
@@ -18198,6 +18283,11 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 								_mixer->stopHandle(interaction.sound);
 								return true;
 							}
+							if (handled && interaction.mapRequested) {
+								interaction.mapRequested = false;
+								if (openMap())
+									return true;
+							}
 							if (!handled && !shouldQuit()) {
 								GUI::MessageDialog error("Impossibile completare l'interazione.");
 								error.runModal();
@@ -19309,6 +19399,9 @@ bool BlackDahliaEngine::runExtendedDiagnostics(Common::FSDirectory &data, int bo
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare le imposte di C33A.");
 		else
 			debug(1, "Black Dahlia: verified the original P29 window clue");
+	} else if (bootMode == 144) {
+		if (!verifySantiniShutters(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare luci e imposte di C33A.");
 	} else if (bootMode == 146 || bootMode == 147) {
 		const auto section = readDiscSection(data, 6);
 		bool verified = !section.empty();
