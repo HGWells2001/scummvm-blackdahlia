@@ -171,3 +171,5 @@
 - Dopo modifiche a P2 esegui i modi 20, 74 e 75. Il modo 74 richiede almeno 420 secondi per includere CIN414A. Usa anche tools/test-document-cursor.py con --rune-mesh per provare cursore, rotazione e trascinamento all'interno di INVENTOR.PCX. tools/inspect-rune-mesh.py valida RUNES.PL in sola lettura.
 
 - I modi 162 e 163 riprendono da blackdahlia.055. La cabina, il rientro dal conduttore, la soluzione di P59 e il passaggio ad Alice producono .054 e .053. Usa almeno 1000 secondi per includere tutti i filmati del modo 163.
+
+- Il modo 173 apre la cassa P59 per il test Windows tools/test-document-cursor.py con --winslow-crate. La prova usa i 19 clic e passa dalle due viste interne prima di verificare JP5T3E. Dopo modifiche a P59 esegui anche il modo 92.

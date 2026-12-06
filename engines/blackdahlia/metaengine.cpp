@@ -84,6 +84,9 @@ enum class ToolbarChoice {
 };
 static constexpr uint kToolbarActions = uint(ToolbarChoice::kCancel);
 static const char *const kDefaultToolbarKeys[kToolbarActions] = {"o", "i", "w", "n", "", "r", "s", "x"};
+static constexpr int kRuneUnsetPitch = -32768;
+static constexpr int kRunePitchLimit = 184;
+static constexpr int kRuneYawPeriod = 1440;
 
 static Common::String toolbarKeySetting(uint index) {
 	return Common::String::format("blackdahlia_hotkey_%u", index + 1);
@@ -131,6 +134,7 @@ struct SavedGame {
 	Common::Array<byte> caneFrames;
 	Common::Array<TelegramPiece> telegramPieces;
 	Common::Point telescopeSetting;
+	Common::Point runeAngles{kRuneUnsetPitch, 0};
 	Common::Array<Common::Point> runePositions;
 	Common::Array<int8> runeSlots;
 	uint32 suitcaseRemaining = 0;
@@ -401,7 +405,7 @@ private:
 	                       uint16 solvedFlag, bool verifyOnly);
 	bool visitLosAngelesWindow(Common::FSDirectory &data, const AgesPanorama &current, const AgesScript &script,
 	                           const AgesBlock &view, AgesPanorama &next, uint16 testEvent = 0);
-	bool verifyWinslowCrate(Common::FSDirectory &data, const AgesPanorama *arrival = nullptr);
+	bool verifyWinslowCrate(Common::FSDirectory &data, const AgesPanorama *arrival = nullptr, bool live = false);
 	bool showWinslowCrate(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
 	                      uint16 resultFlag, bool verifyOnly);
 	bool verifyTrainAndLosAngelesMaps(Common::FSDirectory &data);
@@ -533,6 +537,7 @@ private:
 	Common::Array<TelegramPiece> _telegramPieces;
 	Common::Array<byte> _menuResume;
 	Common::Point _telescopeSetting;
+	Common::Point _runeAngles{kRuneUnsetPitch, 0};
 	Common::Array<Common::Point> _runePositions;
 	Common::Array<int8> _runeSlots;
 	uint32 _suitcaseStarted = 0;
@@ -1371,7 +1376,7 @@ static const AgesBlock *findView(const AgesScript &script, const AgesPanorama *p
 }
 
 static constexpr uint32 kSaveMagic = MKTAG('B', 'D', 'S', 'V');
-static constexpr uint16 kSaveVersion = 13;
+static constexpr uint16 kSaveVersion = 14;
 
 static bool writeSaveString(Common::WriteStream &stream, const Common::String &value) {
 	if (value.size() > 0xffff)
@@ -1460,6 +1465,8 @@ Common::Error BlackDahliaEngine::saveGameStream(Common::WriteStream *stream, boo
 		stream->writeByte(piece.index);
 	}
 	stream->writeUint16LE(_helpText);
+	stream->writeSint16LE(_runeAngles.x);
+	stream->writeSint16LE(_runeAngles.y);
 	return stream->err() ? Common::kWritingFailed : Common::kNoError;
 }
 
@@ -1630,6 +1637,13 @@ Common::Error BlackDahliaEngine::loadGameStream(Common::SeekableReadStream *stre
 		if (!saved->helpText || saved->helpText == 0xffff)
 			return Common::kReadingFailed;
 	}
+	if (version >= 14) {
+		saved->runeAngles.x = stream->readSint16LE();
+		saved->runeAngles.y = stream->readSint16LE();
+		if ((saved->runeAngles.x != kRuneUnsetPitch && ABS(saved->runeAngles.x) > kRunePitchLimit) ||
+		    saved->runeAngles.y < 0 || saved->runeAngles.y >= kRuneYawPeriod)
+			return Common::kReadingFailed;
+	}
 	if (stream->err() || stream->eos())
 		return Common::kReadingFailed;
 
@@ -1684,6 +1698,7 @@ bool BlackDahliaEngine::consumeLoadedGame(Common::FSDirectory &data, AgesPanoram
 	_caneFrames = Common::move(saved->caneFrames);
 	_telegramPieces = Common::move(saved->telegramPieces);
 	_telescopeSetting = saved->telescopeSetting;
+	_runeAngles = saved->runeAngles;
 	_runeSlots = Common::move(saved->runeSlots);
 	_suitcaseStarted = _system->getMillis();
 	_suitcaseDelay = saved->suitcaseRemaining;
@@ -5339,7 +5354,7 @@ bool BlackDahliaEngine::showRunePuzzle(Common::FSDirectory &data, AgesFlags &fla
 	}
 	const int32 initialPitch = layout.readSint32LE();
 	const int32 initialYaw = layout.readSint32LE();
-	if (initialPitch < -360 || initialPitch > 360 || initialYaw < -720 || initialYaw > 720)
+	if (ABS(int64(initialPitch)) > kRunePitchLimit || ABS(int64(initialYaw)) > kRuneYawPeriod / 2)
 		return false;
 	const Common::Rect area(500, 450);
 	const Common::Point center(area.width() / 2, area.height() / 2);
@@ -5432,9 +5447,10 @@ bool BlackDahliaEngine::showRunePuzzle(Common::FSDirectory &data, AgesFlags &fla
 		}
 		return object >= 0 && object < 24 ? _runeSlots[object] : -1;
 	};
-	const float angleUnit = float(M_PI / 720);
-	float pitch = initialPitch * angleUnit;
-	float yaw = initialYaw * angleUnit;
+	const float angleUnit = float(2 * M_PI / kRuneYawPeriod);
+	const auto wrapYaw = [](int angle) { return ((angle % kRuneYawPeriod) + kRuneYawPeriod) % kRuneYawPeriod; };
+	const Common::Point initialAngles(initialPitch, wrapYaw(initialYaw));
+	Common::Point angles = _runeAngles.x == kRuneUnsetPitch ? initialAngles : _runeAngles;
 	const float freeDepth = gemDepth + 8000;
 	const float unitsPerPixel = 135;
 	Common::Array<RuneRotation> looseRotations;
@@ -5486,7 +5502,7 @@ bool BlackDahliaEngine::showRunePuzzle(Common::FSDirectory &data, AgesFlags &fla
 	const auto renderPuzzle = [&](bool showCarried = true) {
 		display.copyFrom(*background.getSurface());
 		raster.clear();
-		const RuneRotation model(pitch, yaw);
+		const RuneRotation model(angles.x * angleUnit, angles.y * angleUnit);
 		const RuneVector zero{};
 		for (uint part = 0; part < gem.parts.size(); ++part)
 			render(gem.parts[part], zero, gemPosition, model, gemDepth, 24 + part);
@@ -5501,7 +5517,7 @@ bool BlackDahliaEngine::showRunePuzzle(Common::FSDirectory &data, AgesFlags &fla
 			} else {
 				const int angle = _runeSlots[i] % 8 - i % 8;
 				const float offset = angle * float(M_PI / 4);
-				render(part, part.center, gemPosition, RuneRotation(pitch, yaw + offset), gemDepth, i);
+				render(part, part.center, gemPosition, RuneRotation(angles.x * angleUnit, angles.y * angleUnit + offset), gemDepth, i);
 			}
 		}
 		if (dragged >= 0 && showCarried)
@@ -5527,7 +5543,7 @@ bool BlackDahliaEngine::showRunePuzzle(Common::FSDirectory &data, AgesFlags &fla
 		// All notches must be reachable through the same depth-tested hit map used by the mouse.
 		bool visible[24] = {};
 		for (int angle = 0; angle < 8; ++angle) {
-			yaw = initialYaw * angleUnit + angle * float(M_PI / 4);
+			angles.y = wrapYaw(initialAngles.y + angle * kRuneYawPeriod / 8);
 			renderPuzzle();
 			for (int y = gemPosition.y - 60; y <= gemPosition.y + 60; ++y) {
 				for (int x = gemPosition.x - 60; x <= gemPosition.x + 60; ++x) {
@@ -5547,6 +5563,7 @@ bool BlackDahliaEngine::showRunePuzzle(Common::FSDirectory &data, AgesFlags &fla
 		}
 		if (!place(0, gemPosition, 2) || solved() || !place(0, gemPosition, 3) || !solved())
 			return false;
+		_runeAngles = angles;
 		flags[220] = true;
 		debug(1, "Black Dahlia: verified original P2 meshes, picking and placement");
 		return true;
@@ -5609,8 +5626,9 @@ bool BlackDahliaEngine::showRunePuzzle(Common::FSDirectory &data, AgesFlags &fla
 			case Common::EVENT_MOUSEMOVE:
 				if (rotating) {
 					const auto delta = event.mouse - pointer;
-					yaw -= delta.x * angleUnit * 4;
-					pitch = CLIP(pitch + delta.y * angleUnit * 4, -float(M_PI / 2), float(M_PI / 2));
+					// The native handler at 0x438402 uses four quarter-degrees per pixel.
+					angles.x = CLIP(angles.x + delta.x * 4, -kRunePitchLimit, kRunePitchLimit);
+					angles.y = wrapYaw(angles.y + delta.y * 4);
 				}
 				pointer = event.mouse;
 				changed |= dragged >= 0 || rotating;
@@ -5659,15 +5677,14 @@ bool BlackDahliaEngine::showRunePuzzle(Common::FSDirectory &data, AgesFlags &fla
 					for (auto &slot : _runeSlots)
 						slot = -1;
 					_runePositions = start;
-					pitch = initialPitch * angleUnit;
-					yaw = initialYaw * angleUnit;
+					angles = initialAngles;
 					dragged = -1;
 					changed = true;
 				}
 				break;
 			case Common::EVENT_WHEELUP:
 			case Common::EVENT_WHEELDOWN:
-				yaw += event.type == Common::EVENT_WHEELUP ? float(M_PI / 4) : -float(M_PI / 4);
+				angles.y = wrapYaw(angles.y + (event.type == Common::EVENT_WHEELUP ? kRuneYawPeriod / 8 : -kRuneYawPeriod / 8));
 				changed = true;
 				break;
 			default:
@@ -5690,6 +5707,7 @@ bool BlackDahliaEngine::showRunePuzzle(Common::FSDirectory &data, AgesFlags &fla
 	_system->getPaletteManager()->setPalette(callerColors, 0, 256);
 	_system->copyRectToScreen(caller.getPixels(), caller.pitch, 0, 0, caller.w, caller.h);
 	_system->updateScreen();
+	_runeAngles = angles;
 	flags[220] = solved();
 	return !shouldQuit();
 }
@@ -9450,19 +9468,24 @@ bool BlackDahliaEngine::showWinslowCrate(Common::FSDirectory &data, const Common
 		for (uint i = 0; i < ARRAYSIZE(sequence); ++i) {
 			const int target = sequence[i];
 			const auto area = bounds(target);
-			bool reachable = false;
-			for (int y = area.top; y < area.bottom && !reachable; ++y) {
+			const int centerX = (area.left + area.right) / 2;
+			const int centerY = (area.top + area.bottom) / 2;
+			int distance = kWidth + kHeight;
+			Common::Point reachable(-1, -1);
+			for (int y = area.top; y < area.bottom; ++y) {
 				for (int x = area.left; x < area.right; ++x) {
-					if (hit(Common::Point(x, y)) == target) {
-						reachable = true;
-						break;
+					const int candidate = ABS(centerX - x) + ABS(centerY - y);
+					if (candidate < distance && hit(Common::Point(x, y)) == target) {
+						reachable = {int16(x), int16(y)};
+						distance = candidate;
 					}
 				}
 			}
-			if (!reachable || !click(target) || crate.solved() != (i + 1 == ARRAYSIZE(sequence))) {
-				warning("Black Dahlia: P59 verification failed at hotspot %d (step %u, reachable %d)", target, i + 1, reachable);
+			if (reachable.x < 0 || !click(target) || crate.solved() != (i + 1 == ARRAYSIZE(sequence))) {
+				warning("Black Dahlia: P59 verification failed at hotspot %d (step %u, x %d)", target, i + 1, reachable.x);
 				return false;
 			}
+			debug(1, "Black Dahlia: P59 step %u at (%d,%d)", i + 1, reachable.x, reachable.y);
 			if (target == Crate::kLid) {
 				crate.inspectCompartments();
 				draw();
@@ -9474,6 +9497,7 @@ bool BlackDahliaEngine::showWinslowCrate(Common::FSDirectory &data, const Common
 		debug(1, "Black Dahlia: verified movable crate parts, both inspection views and P59 completion");
 		return true;
 	}
+	debug(1, "Black Dahlia: opened the original P59 crate");
 	while (!shouldQuit()) {
 		updateSceneMusic();
 		const auto pointer = _eventMan->getMousePos();
@@ -14647,12 +14671,14 @@ bool BlackDahliaEngine::verifyRuneChamber(Common::FSDirectory &data, const AgesP
 	const auto savedRunes = saveGameState(74, "Rune bag regression");
 	_saveAvailable = false;
 	const auto placed = _runeSlots;
+	const auto angle = _runeAngles;
 	_runeSlots.clear();
 	_runePositions.clear();
+	_runeAngles = {kRuneUnsetPitch, 0};
 	AgesPanorama restored;
 	if (savedRunes.getCode() != Common::kNoError || loadGameState(74).getCode() != Common::kNoError ||
 	    !consumeLoadedGame(data, restored) || restored.blockOffset != current.blockOffset ||
-	    _runeSlots.size() != placed.size() || memcmp(_runeSlots.data(), placed.data(), placed.size()) != 0 ||
+	    _runeSlots.size() != placed.size() || memcmp(_runeSlots.data(), placed.data(), placed.size()) != 0 || _runeAngles != angle ||
 	    !_flags.getValOrDefault(220))
 		return false;
 	if (!click(0x17c1, destination) || _flags.getValOrDefault(104) || !_sceneFlags.getValOrDefault("e13d") ||
@@ -15515,7 +15541,7 @@ bool BlackDahliaEngine::verifyWarehouse(Common::FSDirectory &data) {
 	return true;
 }
 
-bool BlackDahliaEngine::verifyWinslowCrate(Common::FSDirectory &data, const AgesPanorama *arrival) {
+bool BlackDahliaEngine::verifyWinslowCrate(Common::FSDirectory &data, const AgesPanorama *arrival, bool live) {
 	const auto section = readDiscSection(data, 10);
 	AgesPanorama current, next;
 	if (arrival)
@@ -15543,7 +15569,7 @@ bool BlackDahliaEngine::verifyWinslowCrate(Common::FSDirectory &data, const Ages
 	}
 	state.enabled[crate] = true;
 	if (_flags.getValOrDefault(247) ||
-	    !runViewCalls(data, section, script, *room, crate, state, {}, true, current.script, &next) ||
+	    !runViewCalls(data, section, script, *room, crate, state, {}, !live, current.script, &next) ||
 	    !next.script.empty() || !_flags.getValOrDefault(247) || !_sceneFlags.getValOrDefault("jp5t3e") ||
 	    state.enabled.getValOrDefault(crate, true)) {
 		warning("Black Dahlia: crate command ended with flag %d, film %d and hotspot enabled %d",
@@ -18879,6 +18905,7 @@ void BlackDahliaEngine::resetStory() {
 	_caneFrames.clear();
 	_telegramPieces.clear();
 	_telescopeSetting = Common::Point();
+	_runeAngles = {kRuneUnsetPitch, 0};
 	_runeSlots.clear();
 	_runePositions.clear();
 	_suitcaseDelay = 0;
@@ -20979,8 +21006,8 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 91) {
 		if (!verifyWarehouse(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il magazzino di Los Angeles.");
-	} else if (bootMode == 92) {
-		if (!verifyWinslowCrate(data))
+	} else if (bootMode == 92 || bootMode == 173) {
+		if (!verifyWinslowCrate(data, nullptr, bootMode == 173))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare la cassa di Winslow.");
 	} else if (bootMode == 94) {
 		if (!verifyFreightOffice(data))

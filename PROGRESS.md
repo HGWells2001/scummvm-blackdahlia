@@ -994,3 +994,9 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - Le copie verificabili di .054 e .053 sono in D:/ScummVM-BlackDahlia-Build/checkpoints. Riprendere da .053 con il telefono dell'albergo e la spedizione del pacco dal deposito.
 
 - Build Release x64 del checkpoint scummvm-l20-2cbd5c194f874df59958be314ce7de89.exe. Rilevamento, modi 7, 20, 87 e 92 e avvio da salvataggio riusciti in %TEMP%/blackdahlia-tests-494e9728c2c442a998c9ef4f7cdeb27c.
+
+## Orientamento delle rune e collaudo con il mouse della cassa
+
+- P2 conserva gli angoli quando si chiude e si riapre nell'inventario. Il salvataggio v14 conserva gli angoli insieme alla posizione dei tasselli. Il caricamento v13 usa l'orientamento iniziale di RUNES.DAT. Il trascinamento segue i quattro quarti di grado per pixel e il limite di 184 quarti di grado del gestore italiano a 0x438402.
+- Il modo interattivo 173 usa il comando 59, le tre viste di P59 e gli stessi hit test del gioco. La prova Windows ha verificato il puntatore in due viste, l'ispezione degli scomparti e delle bottiglie e la soluzione tramite 19 clic fisici. Ha riprodotto JP5T3E e verificato la disattivazione della cassa.
+- Build Release x64 scummvm-l20-aa680c5e5f8c4926b1694f7c563c429f.exe. Rilevamento, modi 7, 20, 74, 75, 92 e avvio da salvataggio in %TEMP%/blackdahlia-tests-a127ec752fb64e0981f790067b6f15b5. Prove Windows P2, P59 e apertura dal menu di un v13 con successivo salvataggio e ripristino v14 in %TEMP%/blackdahlia-live-cursor-ym0lwwpc, %TEMP%/blackdahlia-live-cursor-3k0wu28o e %TEMP%/blackdahlia-live-cursor-5t6dwsdi.

@@ -40,6 +40,7 @@ fixtures.add_argument("--rune-mesh", action="store_true", help="test the 3D rune
 fixtures.add_argument("--window-shutter", action="store_true", help="test the original P29 shutter drag")
 fixtures.add_argument("--pipe-valves", action="store_true", help="test the original P32 valve drag and solution")
 fixtures.add_argument("--antechamber-bars", action="store_true", help="test the original P34 lever clicks and bars")
+fixtures.add_argument("--winslow-crate", action="store_true", help="test all 19 clicks and both inspection views of P59")
 fixtures.add_argument("--text-prompt", choices=("phone", "conductor"), help="test the original typed response")
 args = parser.parse_args()
 if args.telegram_save and (args.fullscreen or args.backend != "opengl"):
@@ -92,6 +93,9 @@ elif args.pipe_valves:
 elif args.antechamber_bars:
     startup = "--boot-param=150"
     ready = "opened original P34 antechamber bars"
+elif args.winslow_crate:
+    startup = "--boot-param=173"
+    ready = "opened the original P59 crate"
 elif args.text_prompt:
     style = 2 if args.text_prompt == "phone" else 1
     startup = "--boot-param=166" if style == 2 else "--boot-param=167"
@@ -393,6 +397,32 @@ try:
         assert p.wait(timeout=8) == 0
         assert "solved original P34 antechamber bars" in content()
         print("Original P34 tested with the mouse, including the moving bars and full solution.")
+    elif args.winslow_crate:
+        # Mode 92 finds a covered pixel in each original hotspot mask in this sequence.
+        sequence = ((475, 81), (481, 128), (536, 359), (569, 103), (516, 114),
+                    (228, 128), (555, 218), (548, 267), (577, 106), (540, 237),
+                    (525, 364), (481, 128), (526, 347), (105, 242), (481, 128),
+                    (117, 246), (537, 251), (527, 89), (498, 266))
+        verify(sequence[0], sequence[2])
+        inspected = (*position(145, 75), *position(450, 365))
+        for index, point in enumerate(sequence):
+            if index == 5:
+                move(580, 394)
+                exterior = capture().crop(inspected)
+            click(*point)
+            if index == 5:
+                move(580, 394)
+                inside = capture().crop(inspected)
+                assert ImageChops.difference(exterior, inside).getbbox(), "The lid did not open"
+                verify((260, 145), (380, 260))
+                click(320, 220)
+                move(580, 394)
+                assert ImageChops.difference(inside, capture().crop(inspected)).getbbox(), "The bottles did not appear"
+                key(0x1B)
+                assert not ImageChops.difference(exterior, capture().crop(inspected)).getbbox(), "The crate exterior was not restored"
+        assert p.wait(timeout=55) == 0
+        assert "verified AGES command 59, JP5T3E and the solved crate hotspot" in content()
+        print("Original P59 pointer, both inspections and full mouse solution verified.")
     elif args.inventory_scroll or args.rune_mesh:
         click(571, 413)
         wait_for(lambda: "played the original inventory rejection sound" in content())
@@ -439,6 +469,15 @@ try:
             click(550, 384)
             move(455, 420)
             assert not ImageChops.difference(before_puzzle, capture().crop(rows)).getbbox(), "The arrow did not restore the rows"
+            openings = content().count("opened the original inventory rune puzzle")
+            returns = content().count("returned to inventory from the rune puzzle")
+            click(245, 180)
+            wait_for(lambda: content().count("opened the original inventory rune puzzle") == openings + 1)
+            move(550, 384)
+            assert not ImageChops.difference(dropped.crop(board), capture().crop(board)).getbbox(), "Reopening changed the rune board"
+            key(0x1B)
+            wait_for(lambda: content().count("returned to inventory from the rune puzzle") == returns + 1)
+            move(455, 420)
         first_items = capture().crop(rows)
         click(585, 384)
         move(455, 420)
