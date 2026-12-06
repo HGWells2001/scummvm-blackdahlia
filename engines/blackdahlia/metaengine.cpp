@@ -2,6 +2,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+#include "blackdahlia/rune_mesh.h"
 #include "blackdahlia/ages.h"
 #include "blackdahlia/iavf.h"
 #include "blackdahlia/panmouse.h"
@@ -5329,30 +5330,60 @@ bool BlackDahliaEngine::showRunePuzzle(Common::FSDirectory &data, AgesFlags &fla
 	Common::File layout;
 	if (!backgroundFile || !background.loadStream(*backgroundFile) || background.getSurface()->w != 500 ||
 	    background.getSurface()->h != 450 || !layout.open(Common::Path("RUNES.DAT"), *assets) ||
-	    layout.size() != 308 || layout.readUint32LE() != 100 || layout.readUint32LE() != 100) {
+	    layout.size() != 308) {
 		warning("Black Dahlia: could not read the P2 background or layout");
 		return false;
 	}
-	const Common::Point center(kWidth / 2, kHeight / 2);
-	const Common::Point origin(center.x - 250, center.y - 225);
-	const Common::Rect area(origin.x, origin.y, origin.x + 500, origin.y + 450);
+	const int32 initialPitch = layout.readSint32LE();
+	const int32 initialYaw = layout.readSint32LE();
+	if (initialPitch < -360 || initialPitch > 360 || initialYaw < -720 || initialYaw > 720)
+		return false;
+	const Common::Rect area(500, 450);
+	const Common::Point center(area.width() / 2, area.height() / 2);
+	const Common::Point savedCenter(kWidth / 2, kHeight / 2);
+	const Common::Point savedOffset = savedCenter - center;
 	static const char *const tiers[] = {"TOP", "MID", "BOT"};
-	Graphics::ManagedSurface textures[24];
+	Graphics::ManagedSurface textures[26];
+	RuneMesh pieces[24], gem, tip;
 	Common::Array<Common::Point> start;
-	for (uint i = 0; i < ARRAYSIZE(textures); ++i) {
+	const auto loadMesh = [&](RuneMesh &mesh, const Common::String &name) {
+		Common::ScopedPtr<Common::SeekableReadStream> file(openPuzzleMember(*assets, package, name));
+		return file && mesh.load(*file);
+	};
+	const auto loadTexture = [&](Graphics::ManagedSurface &texture, const Common::String &name) {
+		Common::ScopedPtr<Common::SeekableReadStream> file(openPuzzleMember(*assets, package, name));
+		return file && loadRuneTexture(*file, texture);
+	};
+	Common::Array<Common::String> textureNames;
+	for (uint i = 0; i < ARRAYSIZE(pieces); ++i) {
 		const int32 x = layout.readSint32LE();
 		const int32 y = layout.readSint32LE();
 		const int32 z = layout.readSint32LE();
 		if (x < -70000 || x > 70000 || y < -60000 || y > 60000 || z)
 			return false;
-		start.push_back(Common::Point(center.x + x / 300, center.y - y / 300));
-		Common::ScopedPtr<Common::SeekableReadStream> texture(openPuzzleMember(
-			*assets, package, Common::String::format("%s%u.MCG", tiers[i / 8], i % 8 + 1)));
-		if (!texture || !loadRuneTexture(*texture, textures[i])) {
-			warning("Black Dahlia: could not decode P2 rune %u", i);
+		// The saved coordinates are relative to the 640x480 screen center in earlier saves.
+		start.push_back(Common::Point(savedCenter.x + x / 300, savedCenter.y - y / 300));
+		const char *tier = tiers[i / 8];
+		const uint number = i % 8 + 1;
+		const auto texture = Common::String::format("%s%u", tier, number);
+		textureNames.push_back(texture);
+		if (!loadMesh(pieces[i], Common::String::format("%s%02u.GS", tier, number)) ||
+		    pieces[i].parts.size() != 1 || !loadTexture(textures[i], texture + ".MCG")) {
+			warning("Black Dahlia: could not read P2 rune %u", i);
 			return false;
 		}
 	}
+	textureNames.push_back("TOP");
+	textureNames.push_back("TIP");
+	if (!loadMesh(gem, "GEM.GS") || gem.parts.size() != 25 || !loadMesh(tip, "TOP.GS") ||
+	    !loadTexture(textures[24], "TOP.MCG") || !loadTexture(textures[25], "TIP.MCG"))
+		return false;
+	const int32 gemX = layout.readSint32LE();
+	const int32 gemY = layout.readSint32LE();
+	const int32 gemDepth = layout.readSint32LE();
+	if (gemX < -70000 || gemX > 70000 || gemY < -60000 || gemY > 60000 || gemDepth < -70000 || gemDepth > 70000)
+		return false;
+	const Common::Point gemPosition(center.x + gemX / 300, center.y - gemY / 300);
 	if (_runeSlots.empty()) {
 		_runeSlots.resize(start.size(), -1);
 		_runePositions = start;
@@ -5367,97 +5398,203 @@ bool BlackDahliaEngine::showRunePuzzle(Common::FSDirectory &data, AgesFlags &fla
 		}
 		return true;
 	};
-	uint rotation = 0;
-	const auto socket = [&](uint slot) {
-		static const int radii[] = {101, 65, 30};
-		const double angle = ((slot + rotation) % 8) * (M_PI / 4.0);
-		return Common::Point(center.x + int(sin(angle) * radii[slot / 8]), center.y - int(cos(angle) * radii[slot / 8]));
-	};
-	const auto position = [&](uint piece) {
-		return _runeSlots[piece] < 0 ? _runePositions[piece] : socket(_runeSlots[piece]);
-	};
-	const auto boundsAt = [](const Common::Point &p, int width, int height) {
-		return Common::Rect(p.x - width / 2, p.y - height / 2, p.x + width / 2, p.y + height / 2);
-	};
-	const auto place = [&](uint piece, const Common::Point &point) {
-		const uint row = piece / 8 * 8;
-		for (uint slot = row; slot < row + 8; ++slot) {
-			if (!boundsAt(socket(slot), 28, 28).contains(point))
-				continue;
+	const auto place = [&](uint piece, const Common::Point &point, int slot) {
+		if (!area.contains(point))
+			return false;
+		if (slot >= 0 && uint(slot) / 8 == piece / 8) {
 			for (uint other = 0; other < _runeSlots.size(); ++other) {
-				if (other != piece && _runeSlots[other] == int(slot)) {
+				if (other != piece && _runeSlots[other] == slot) {
 					_runeSlots[other] = _runeSlots[piece];
 					if (_runeSlots[other] < 0)
 						_runePositions[other] = _runePositions[piece];
 				}
 			}
 			_runeSlots[piece] = slot;
-			return true;
+		} else {
+			_runeSlots[piece] = -1;
+			_runePositions[piece] = point + savedOffset;
 		}
-		if (!area.contains(point))
-			return false;
-		_runeSlots[piece] = -1;
-		_runePositions[piece] = point;
 		return true;
 	};
-	if (verifyOnly) {
-		for (uint i = 0; i < _runeSlots.size(); ++i) {
-			if (!place(i, socket(i / 8 * 8 + (11 - i % 8) % 8)) || solved() != (i == 23)) {
-				warning("Black Dahlia: unexpected P2 solution state after placing rune %u", i);
-				return false;
+	Graphics::ManagedSurface display(area.width(), area.height(), Graphics::PixelFormat::createFormatCLUT8());
+	RuneRasterizer raster(*display.surfacePtr(), area);
+	const auto &palette = background.getPalette();
+	// These dark stone colors are part of the original TIP.MCG palette.
+	static const byte stoneColors[] = {205, 192, 186};
+	const auto slotAt = [&](const Common::Point &pos) {
+		const int object = raster.objectAt(pos);
+		if (object >= 24 && object < 48) {
+			const int facet = object - 24;
+			return (2 - facet / 8) * 8 + 7 - facet % 8;
+		}
+		return object >= 0 && object < 24 ? _runeSlots[object] : -1;
+	};
+	const float angleUnit = float(M_PI / 720);
+	float pitch = initialPitch * angleUnit;
+	float yaw = initialYaw * angleUnit;
+	const float freeDepth = gemDepth + 8000;
+	const float unitsPerPixel = 135;
+	Common::Array<RuneRotation> looseRotations;
+	for (uint i = 0; i < ARRAYSIZE(pieces); ++i) {
+		const auto &part = pieces[i].parts.front();
+		const auto &mark = textureNames[i];
+		RuneVector normal{};
+		for (const auto &face : part.faces) {
+			const uint texture = part.materials[face.material].texture;
+			if (texture && part.textures[texture - 1].equalsIgnoreCase(mark)) {
+				const auto &direction = part.normals[face.normal];
+				normal = {normal.x + direction.x, normal.y + direction.y, normal.z + direction.z};
 			}
 		}
-		if (!place(0, socket(2)) || solved() || !place(0, socket(3)) || !solved()) {
-			warning("Black Dahlia: P2 did not reject and restore the exchanged runes");
-			return false;
+		looseRotations.push_back(RuneRotation(std::atan2(normal.y, std::sqrt(normal.x * normal.x + normal.z * normal.z)),
+		                                    std::atan2(-normal.x, normal.z)));
+	}
+	int dragged = -1;
+	bool rotating = false;
+	Common::Point pointer = _eventMan->getMousePos();
+	const auto render = [&](const RunePart &part, const RuneVector &translation, const Common::Point &origin,
+	                        const RuneRotation &rotation, float layer, int8 object) {
+		for (const auto &face : part.faces) {
+			const auto &material = part.materials[face.material];
+			const auto &mapping = part.mappings[material.mapping];
+			const Graphics::Surface *texture = nullptr;
+			if (material.texture && (object < 24 || object == 48)) {
+				const auto &name = part.textures[material.texture - 1];
+				for (uint i = 0; i < textureNames.size(); ++i) {
+					if (textureNames[i].equalsIgnoreCase(name)) {
+						texture = textures[i].surfacePtr();
+						break;
+					}
+				}
+			}
+			const auto light = rotation.apply(part.normals[face.normal]);
+			const int shade = CLIP(int((light.x + light.y + light.z * 0.5f) / 12000) + 1, 0, 2);
+			const byte color = stoneColors[shade];
+			RuneVertexOnScreen projected[3];
+			for (uint corner = 0; corner < 3; ++corner) {
+				const auto &local = part.vertices[face.vertices[corner]];
+				const auto camera = rotation.apply({local.x + translation.x, local.y + translation.y, local.z + translation.z});
+				projected[corner] = {origin.x + camera.x / unitsPerPixel, origin.y - camera.y / unitsPerPixel,
+				                     camera.z + layer, mapping.u(local), mapping.v(local)};
+			}
+			raster.draw(projected, texture, color, object);
 		}
+	};
+	const auto renderPuzzle = [&](bool showCarried = true) {
+		display.copyFrom(*background.getSurface());
+		raster.clear();
+		const RuneRotation model(pitch, yaw);
+		const RuneVector zero{};
+		for (uint part = 0; part < gem.parts.size(); ++part)
+			render(gem.parts[part], zero, gemPosition, model, gemDepth, 24 + part);
+		for (const auto &part : tip.parts)
+			render(part, part.center, gemPosition, model, gemDepth, 48);
+		for (uint i = 0; i < ARRAYSIZE(pieces); ++i) {
+			if (int(i) == dragged)
+				continue;
+			const auto &part = pieces[i].parts.front();
+			if (_runeSlots[i] < 0) {
+				render(part, zero, _runePositions[i] - savedOffset, looseRotations[i], freeDepth, i);
+			} else {
+				const int angle = _runeSlots[i] % 8 - i % 8;
+				const float offset = angle * float(M_PI / 4);
+				render(part, part.center, gemPosition, RuneRotation(pitch, yaw + offset), gemDepth, i);
+			}
+		}
+		if (dragged >= 0 && showCarried)
+			render(pieces[dragged].parts.front(), zero, pointer, looseRotations[dragged], freeDepth + 100000, dragged);
+	};
+	renderPuzzle();
+	if (verifyOnly) {
+		uint count = 0;
+		for (uint i = 0; i < ARRAYSIZE(pieces); ++i) {
+			const auto p = start[i] - savedOffset;
+			for (int y = p.y - 20; y <= p.y + 20; ++y) {
+				for (int x = p.x - 20; x <= p.x + 20; ++x) {
+					if (raster.objectAt(Common::Point(x, y)) == int(i)) {
+						++count;
+						y = p.y + 21;
+						break;
+					}
+				}
+			}
+		}
+		if (count < 20)
+			return false;
+		// All notches must be reachable through the same depth-tested hit map used by the mouse.
+		bool visible[24] = {};
+		for (int angle = 0; angle < 8; ++angle) {
+			yaw = initialYaw * angleUnit + angle * float(M_PI / 4);
+			renderPuzzle();
+			for (int y = gemPosition.y - 60; y <= gemPosition.y + 60; ++y) {
+				for (int x = gemPosition.x - 60; x <= gemPosition.x + 60; ++x) {
+					const int slot = slotAt({int16(x), int16(y)});
+					if (slot >= 0)
+						visible[slot] = true;
+				}
+			}
+		}
+		for (bool found : visible) {
+			if (!found)
+				return false;
+		}
+		for (uint i = 0; i < _runeSlots.size(); ++i) {
+			if (!place(i, gemPosition, i / 8 * 8 + (11 - i % 8) % 8) || solved() != (i == 23))
+				return false;
+		}
+		if (!place(0, gemPosition, 2) || solved() || !place(0, gemPosition, 3) || !solved())
+			return false;
 		flags[220] = true;
+		debug(1, "Black Dahlia: verified original P2 meshes, picking and placement");
 		return true;
 	}
-	const byte metal = background.getPalette().findBestColor(170, 143, 89);
-	const byte socketColor = background.getPalette().findBestColor(95, 78, 42);
-	const byte bright = background.getPalette().findBestColor(237, 193, 91);
-	const byte transparency = background.getPalette().findBestColor(0, 255, 0);
-	Graphics::ManagedSurface display(kWidth, kHeight, Graphics::PixelFormat::createFormatCLUT8());
 	ScriptMouse mouse(data);
 	if (!mouse.showDefault())
 		return false;
-	_system->getPaletteManager()->setPalette(background.getPalette());
-	int dragged = -1;
-	Common::Point pointer = _eventMan->getMousePos();
 	const auto findRune = [&](const Common::Point &point) {
-		for (int i = ARRAYSIZE(textures) - 1; i >= 0; --i) {
-			if (boundsAt(position(i), 28, 28).contains(point))
-				return i;
-		}
-		return -1;
+		const int index = raster.objectAt(point);
+		return index >= 0 && index < 24 ? index : -1;
 	};
-	const auto redraw = [&]() {
-		display.clear(0);
-		display.transBlitFrom(*background.getSurface(), origin, transparency);
-		for (uint i = 0; i < ARRAYSIZE(textures); ++i) {
-			const auto point = socket(i);
-			const auto next = socket(i / 8 * 8 + (i + 1) % 8);
-			display.drawLine(point.x, point.y, next.x, next.y, metal);
-			if (i >= 8) {
-				const auto outer = socket(i - 8);
-				display.drawLine(point.x, point.y, outer.x, outer.y, metal);
+	auto *screen = _system->lockScreen();
+	if (!screen)
+		return false;
+	Graphics::ManagedSurface caller;
+	caller.copyFrom(*screen);
+	_system->unlockScreen();
+	if (caller.format.bytesPerPixel != 1)
+		return false;
+	byte callerColors[768];
+	_system->getPaletteManager()->grabPalette(callerColors, 0, 256);
+	const Graphics::Palette oldPalette(callerColors, 256);
+	// Preserve the inventory list and buttons beside the original 500x450 puzzle view.
+	byte remap[256];
+	for (int i = 0; i < 256; ++i) {
+		byte r, g, b;
+		oldPalette.get(i, r, g, b);
+		remap[i] = palette.findBestColor(r, g, b);
+	}
+	Graphics::ManagedSurface frame;
+	frame.copyFrom(caller);
+	for (int y = 0; y < frame.h; ++y) {
+		auto *row = static_cast<byte *>(frame.getBasePtr(0, y));
+		for (int x = 0; x < frame.w; ++x)
+			row[x] = remap[row[x]];
+	}
+	const auto show = [&]() {
+		for (int y = 0; y < area.height(); ++y) {
+			auto *row = static_cast<byte *>(display.getBasePtr(0, y));
+			const auto *below = static_cast<const byte *>(frame.getBasePtr(0, y));
+			for (int x = 0; x < area.width(); ++x) {
+				if (row[x] == 4)
+					row[x] = below[x];
 			}
 		}
-		for (uint i = 0; i < ARRAYSIZE(textures); ++i)
-			display.frameRect(boundsAt(socket(i), 24, 24), dragged >= 0 && uint(dragged) / 8 == i / 8 ? bright : socketColor);
-		for (uint i = 0; i < ARRAYSIZE(textures); ++i) {
-			if (int(i) != dragged)
-				display.transBlitFrom(textures[i], Common::Rect(textures[i].w, textures[i].h), boundsAt(position(i), 30, 30), transparency);
-		}
-		if (dragged >= 0) {
-			const auto &piece = textures[dragged];
-			display.transBlitFrom(piece, Common::Rect(piece.w, piece.h), boundsAt(pointer, 30, 30), transparency);
-		}
-		_system->copyRectToScreen(display.getPixels(), display.pitch, 0, 0, kWidth, kHeight);
+		_system->copyRectToScreen(display.getPixels(), display.pitch, 0, 0, area.width(), area.height());
 	};
-	redraw();
-	debug(1, "Black Dahlia: opened the original inventory rune puzzle");
+	_system->getPaletteManager()->setPalette(palette);
+	_system->copyRectToScreen(frame.getPixels(), frame.pitch, 0, 0, frame.w, frame.h);
+	show();
+	debug(1, "Black Dahlia: opened the original inventory rune puzzle with GS models");
 	bool close = false;
 	Audio::SoundHandle sound;
 	while (!close && !shouldQuit()) {
@@ -5467,24 +5604,38 @@ bool BlackDahliaEngine::showRunePuzzle(Common::FSDirectory &data, AgesFlags &fla
 		while (_eventMan->pollEvent(event)) {
 			switch (event.type) {
 			case Common::EVENT_MOUSEMOVE:
+				if (rotating) {
+					const auto delta = event.mouse - pointer;
+					yaw -= delta.x * angleUnit * 4;
+					pitch = CLIP(pitch + delta.y * angleUnit * 4, -float(M_PI / 2), float(M_PI / 2));
+				}
 				pointer = event.mouse;
-				changed |= dragged >= 0;
+				changed |= dragged >= 0 || rotating;
 				break;
 			case Common::EVENT_LBUTTONDOWN:
 				dragged = findRune(event.mouse);
+				rotating = dragged < 0 && raster.objectAt(event.mouse) >= 24;
 				pointer = event.mouse;
 				changed = true;
 				break;
 			case Common::EVENT_LBUTTONUP:
-				if (dragged >= 0 && place(dragged, event.mouse)) {
-					const Common::Path effect(_runeSlots[dragged] >= 0 ? "GEM1.WAV" : "GEM2.WAV");
-					auto *stream = assets->createReadStreamForMember(effect);
-					auto *sample = stream ? Audio::makeWAVStream(stream, DisposeAfterUse::YES) : nullptr;
-					_mixer->stopHandle(sound);
-					if (sample)
-						_mixer->playStream(Audio::Mixer::kSFXSoundType, &sound, sample);
-				}
-				dragged = -1;
+				if (dragged >= 0) {
+					// Hit-test the gemstone without the carried tile in front of it.
+					const int piece = dragged;
+					renderPuzzle(false);
+					const int slot = slotAt(event.mouse);
+					dragged = -1;
+					if (place(piece, event.mouse, slot)) {
+						const Common::Path effect(_runeSlots[piece] >= 0 ? "GEM1.WAV" : "GEM2.WAV");
+						auto *stream = assets->createReadStreamForMember(effect);
+						auto *sample = stream ? Audio::makeWAVStream(stream, DisposeAfterUse::YES) : nullptr;
+						_mixer->stopHandle(sound);
+						if (sample)
+							_mixer->playStream(Audio::Mixer::kSFXSoundType, &sound, sample);
+					}
+				} else if (!rotating && !area.contains(event.mouse))
+					close = true;
+				rotating = false;
 				changed = true;
 				break;
 			case Common::EVENT_RBUTTONUP:
@@ -5497,30 +5648,37 @@ bool BlackDahliaEngine::showRunePuzzle(Common::FSDirectory &data, AgesFlags &fla
 					for (auto &slot : _runeSlots)
 						slot = -1;
 					_runePositions = start;
+					pitch = initialPitch * angleUnit;
+					yaw = initialYaw * angleUnit;
 					dragged = -1;
 					changed = true;
 				}
 				break;
 			case Common::EVENT_WHEELUP:
 			case Common::EVENT_WHEELDOWN:
-				rotation = (rotation + (event.type == Common::EVENT_WHEELUP ? 1 : 7)) % 8;
+				yaw += event.type == Common::EVENT_WHEELUP ? float(M_PI / 4) : -float(M_PI / 4);
 				changed = true;
 				break;
 			default:
 				break;
 			}
 		}
-		if (dragged >= 0 || findRune(pointer) >= 0)
+		if (dragged >= 0 || rotating || raster.objectAt(pointer) >= 0)
 			mouse.select(9);
 		else
 			mouse.showDefault();
 		mouse.advance(_system->getMillis());
-		if (changed)
-			redraw();
+		if (changed) {
+			renderPuzzle();
+			show();
+		}
 		_system->updateScreen();
 		_system->delayMillis(10);
 	}
 	_mixer->stopHandle(sound);
+	_system->getPaletteManager()->setPalette(callerColors, 0, 256);
+	_system->copyRectToScreen(caller.getPixels(), caller.pitch, 0, 0, caller.w, caller.h);
+	_system->updateScreen();
 	flags[220] = solved();
 	return !shouldQuit();
 }

@@ -973,3 +973,11 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - Log in %TEMP%/blackdahlia-tests-89f9aead40704df1b40ea84a9a99ae33, build Release x64 scummvm-l20-3715c436c4cc49018ff1c21b2d4f1311.exe. Le copie di .057, .056 e .055 in D:/ScummVM-BlackDahlia-Build/checkpoints hanno hash verificati. Riprendere da .055 con la cabina di Winslow, il secondo colloquio e la cassa del treno.
 
 - La build Release x64 del checkpoint scummvm-l20-a545a786f87b4d129a89c920c0675d79.exe ha superato rilevamento, modi 7, 20, 81, 84 e avvio da salvataggio. Log in %TEMP%/blackdahlia-tests-5020e8b892aa4b5f90d17a20b883d2fd.
+
+## Geometrie del sacco di rune nell'inventario
+
+- P2 usa BG.PCX, RUNES.DAT, GEM.GS, TOP.GS, i 24 tasselli GS e le texture MCG di RUNES.PL. Il gioco legge questi file direttamente dai dati installati. Il bordo del telo si sovrappone all'inventario originale e i pulsanti restano visibili.
+- Per il PE italiano SHA-256 df9a2634e3f6403d37a019a28b2a16ea53e66fbbdbd1fb647fb29cde810c9c43, il lettore PHSG versione −4 è a 0x46b940, il gestore TRAP a 0x46ba24, i gradienti U e V a 0x46aba3 e 0x46ac81 e l'area da 500 × 450 a 0x437f44. tools/inspect-rune-mesh.py verifica i riferimenti di 26 modelli senza estrarre le risorse. Il rasterizzatore ricava le aree interattive dalle stesse facce che disegna.
+- Il modo 75 verifica le posizioni iniziali, la possibilità di raggiungere tutti i 24 alloggiamenti ruotando la gemma, la soluzione sfalsata e il caso con due tasselli scambiati. La prova Windows --rune-mesh verifica il puntatore in due punti, la rotazione della gemma, il trascinamento e il ritorno alla lista originale. La proiezione e l'illuminazione sono approssimate. Restano il confronto fra i fotogrammi dei due motori e il collaudo con il mouse dell'intera combinazione.
+
+- La build Release x64 del checkpoint scummvm-l20-b9f41b5dfebd42ab82eb272cc235f181.exe ha superato rilevamento, modi 7, 20, 74, 75 e avvio da salvataggio. Il modo 74 ha preso il pugnale e riprodotto CIN414A fino a E14. Log in %TEMP%/blackdahlia-tests-400e8769b50d4d3abb63e4b90303f945. Prove reali per P2, i dettagli del fascicolo di Finster, la quarta scelta del dialogo di Merylo e i menu di gioco in %TEMP%/blackdahlia-live-cursor-kzcf1_n0, %TEMP%/blackdahlia-live-cursor-n0vl9b5n, %TEMP%/blackdahlia-live-cursor-uttf040s e %TEMP%/blackdahlia-live-cursor-_di4meiw.

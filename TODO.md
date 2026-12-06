@@ -57,7 +57,7 @@
 
 - [ ] Confrontare i cilindri P44 con il gioco originale. Il modo 73 verifica il percorso da E07 a E11, le quattro facce e la persistenza prima del trasferimento a E13. Restano le altre destinazioni della cripta e il finale.
 
-- [ ] Confrontare P2 e gli inserti di E13 con il gioco originale. P2 ha una vista bidimensionale con texture originali e regola ciclica verificata. Restano le geometrie tridimensionali, il percorso continuo dal recupero del sacco e tutti gli indizi nella cripta.
+- [ ] Confrontare P2 e gli inserti di E13 con il gioco originale. P2 usa le geometrie e le texture originali di RUNES.PL. Il modo 75 verifica la regola ciclica e la raggiungibilità dei 24 alloggiamenti. Restano il confronto della proiezione e dell’illuminazione col PE italiano, la soluzione completa col mouse e il confronto degli altri indizi nella cripta.
 
 - [ ] Verificare le sequenze alternative, le anteprime dei pezzi e la resa di P59. Il modo 92 completa la cassa con i 19 clic verificati sul PE italiano. Il modo 93 prosegue verso Los Angeles con il flag 247 ottenuto dalla cassa. Il modo 86 verifica la sconfitta alla quarta apertura di una porta errata in T04D. Estendere il collaudo alle altre carrozze.
 - [ ] Collaudare T01 → T03 → T02 → T03 in una partita continua, compresi il ritorno dal conduttore per prendere lo spago e le altre risposte digitabili. I modi 81–83 dividono la sequenza e verificano l'ingresso nell'ufficio vuoto e il ramo a tempo.

@@ -167,3 +167,5 @@
 - Dopo modifiche alla cabina C06B esegui il modo 23 e il test interattivo --text-prompt phone. Il test copre le fasce dello schermo, il puntatore sulla cabina e il clic originale di accesso al telefono.
 
 - I modi 159–161 collegano E14 alla chiesa, alla base aerea, ai sei vagoni e all'ufficio del conduttore. Copia blackdahlia.058 con -SaveFixture e lancia i modi in ordine. Il modo 159 richiede almeno 1000 secondi per includere i filmati della chiesa e della base.
+
+- Dopo modifiche a P2 esegui i modi 20, 74 e 75. Il modo 74 richiede almeno 420 secondi per includere CIN414A. Usa anche tools/test-document-cursor.py con --rune-mesh per provare cursore, rotazione e trascinamento all'interno di INVENTOR.PCX. tools/inspect-rune-mesh.py valida RUNES.PL in sola lettura.

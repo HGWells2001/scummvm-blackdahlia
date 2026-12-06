@@ -36,6 +36,7 @@ fixtures.add_argument("--menu-save", type=pathlib.Path, help="test the original 
 fixtures.add_argument("--dialogue", action="store_true", help="test the original dialogue scroll arrows")
 fixtures.add_argument("--subtitles", action="store_true", help="test the subtitles of the original library interview")
 fixtures.add_argument("--inventory-scroll", action="store_true", help="test the original inventory list and scroll buttons")
+fixtures.add_argument("--rune-mesh", action="store_true", help="test the 3D rune board inside the original inventory")
 fixtures.add_argument("--window-shutter", action="store_true", help="test the original P29 shutter drag")
 fixtures.add_argument("--pipe-valves", action="store_true", help="test the original P32 valve drag and solution")
 fixtures.add_argument("--antechamber-bars", action="store_true", help="test the original P34 lever clicks and bars")
@@ -79,7 +80,7 @@ elif args.dialogue:
 elif args.subtitles:
     startup = "--boot-param=127"
     ready = "showing original movie subtitles"
-elif args.inventory_scroll:
+elif args.inventory_scroll or args.rune_mesh:
     startup = "--boot-param=139"
     ready = "opened the original INVENTOR.PCX inventory"
 elif args.window_shutter:
@@ -392,12 +393,38 @@ try:
         assert p.wait(timeout=8) == 0
         assert "solved original P34 antechamber bars" in content()
         print("Original P34 tested with the mouse, including the moving bars and full solution.")
-    elif args.inventory_scroll:
+    elif args.inventory_scroll or args.rune_mesh:
         click(571, 413)
         wait_for(lambda: "played the original inventory rejection sound" in content())
         click(523, 83)
         click(245, 180)
         wait_for(lambda: "opened the original inventory rune puzzle" in content())
+        if args.rune_mesh:
+            verify((395, 65), (470, 200))
+            move(550, 384)
+            initial = capture()
+            board = (*position(0, 0), *position(500, 450))
+            assert (0, 255, 0) not in initial.crop(board).getdata(), "A P2 transparency key was drawn as green"
+            initial.save(work / "rune-board.png")
+            model = (*position(210, 115), *position(290, 200))
+            move(250, 156)
+            u.mouse_event(0x0002, 0, 0, 0, 0)
+            move(290, 169)
+            u.mouse_event(0x0004, 0, 0, 0, 0)
+            move(550, 384)
+            rotated = capture()
+            assert ImageChops.difference(initial.crop(model), rotated.crop(model)).getbbox(), "The gem did not turn"
+            rotated.save(work / "rune-board-rotated.png")
+            move(419, 92)
+            u.mouse_event(0x0002, 0, 0, 0, 0)
+            move(400, 180)
+            u.mouse_event(0x0004, 0, 0, 0, 0)
+            move(550, 384)
+            dropped = capture()
+            for point in ((419, 92), (400, 180)):
+                x, y = point
+                area = (*position(x - 15, y - 15), *position(x + 15, y + 15))
+                assert ImageChops.difference(rotated.crop(area), dropped.crop(area)).getbbox(), (point, "The rune did not move")
         key(0x1B)
         wait_for(lambda: "returned to inventory from the rune puzzle" in content())
         rows = (*position(502, 20), *position(635, 356))
