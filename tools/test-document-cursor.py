@@ -248,6 +248,19 @@ try:
         toolbar(320, 225)
         wait_for(lambda: "opened the original NOTEBOOK.PCX with 1 notes" in content())
         key(0x1B)
+        toolbar(320, 243)
+        help_info = wait_for(lambda: re.search(r"opened original contextual help (\d+) \((\d+) lines\)", content()))
+        help_lines = int(help_info.group(2))
+        help_height = 22 + min(help_lines, 10) * 14
+        help_top = (480 - help_height) // 2
+        if help_lines > 10:
+            help_area = (*position(130, help_top + 18), *position(490, help_top + help_height - 4))
+            move(320, 140)
+            help_first = capture().crop(help_area)
+            click(510, help_top + help_height - 10)
+            move(320, 140)
+            assert ImageChops.difference(help_first, capture().crop(help_area)).getbbox(), "Help did not scroll"
+        click(512, help_top + 8)
         toolbar(320, 279)
         wait_for(lambda: "opened the original SAVE.PCX save screen" in content())
         click(340, 55)
@@ -264,7 +277,7 @@ try:
         wait_for(lambda: content().count(ready) == 4)
         click(555, 420)
         assert p.wait(timeout=8) == 0
-        print("Original options, notebook, toolbar, save, restore, continue and exit verified.")
+        print("Original options, notebook, help, toolbar, save, restore, continue and exit verified.")
     else:
         verify((290, 85), (350, 105))
         verify((305, 230), (400, 260))

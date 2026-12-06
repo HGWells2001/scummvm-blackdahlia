@@ -53,6 +53,7 @@ namespace BlackDahlia {
 
 static const int kWidth = 640;
 static const int kHeight = 480;
+static constexpr uint16 kDefaultHelpText = 400;
 static const uint kLightTablePieces = 61;
 static const byte kDoorInitial[] = {0, 1, 2, 3, 4, 5, 6, 7, 4, 7, 0, 8, 1, 9, 2, 6};
 static constexpr uint kDoorSymbolKinds = 10;
@@ -113,6 +114,7 @@ struct SavedGame {
 	AgesFlags flags;
 	AgesSceneFlags scenes;
 	Common::Array<Common::String> notebook;
+	uint16 helpText = kDefaultHelpText;
 	Common::Path music;
 	Common::Path ambient;
 	byte ambientVolume = 100;
@@ -425,6 +427,7 @@ private:
 	bool verifyOfficeDetails(Common::FSDirectory &data);
 	bool verifyNotebook(Common::FSDirectory &data);
 	void showNotebook(Common::FSDirectory &data);
+	void showOriginalHelp(Common::FSDirectory &data);
 	bool showPagedDocument(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
 	                       const AgesBlock &document, bool verifyOnly, uint depth = 0,
 	                       const Common::Point *retainedFrame = nullptr, AgesEntryResult *transfer = nullptr,
@@ -469,6 +472,7 @@ private:
 	AgesFlags _flags;
 	AgesSceneFlags _sceneFlags;
 	Common::Array<Common::String> _notebook;
+	uint16 _helpText = kDefaultHelpText;
 	Common::Array<Common::Point> _lightTablePieces;
 	Common::Array<byte> _doorSymbols;
 	Common::Array<byte> _templeFrames;
@@ -1321,7 +1325,7 @@ static const AgesBlock *findView(const AgesScript &script, const AgesPanorama *p
 }
 
 static constexpr uint32 kSaveMagic = MKTAG('B', 'D', 'S', 'V');
-static constexpr uint16 kSaveVersion = 12;
+static constexpr uint16 kSaveVersion = 13;
 
 static bool writeSaveString(Common::WriteStream &stream, const Common::String &value) {
 	if (value.size() > 0xffff)
@@ -1409,6 +1413,7 @@ Common::Error BlackDahliaEngine::saveGameStream(Common::WriteStream *stream, boo
 		stream->writeSint16LE(piece.position.y);
 		stream->writeByte(piece.index);
 	}
+	stream->writeUint16LE(_helpText);
 	return stream->err() ? Common::kWritingFailed : Common::kNoError;
 }
 
@@ -1574,6 +1579,11 @@ Common::Error BlackDahliaEngine::loadGameStream(Common::SeekableReadStream *stre
 			saved->telegramPieces.push_back(piece);
 		}
 	}
+	if (version >= 13) {
+		saved->helpText = stream->readUint16LE();
+		if (!saved->helpText || saved->helpText == 0xffff)
+			return Common::kReadingFailed;
+	}
 	if (stream->err() || stream->eos())
 		return Common::kReadingFailed;
 
@@ -1621,6 +1631,7 @@ bool BlackDahliaEngine::consumeLoadedGame(Common::FSDirectory &data, AgesPanoram
 	_flags = Common::move(saved->flags);
 	_sceneFlags = Common::move(saved->scenes);
 	_notebook = Common::move(saved->notebook);
+	_helpText = saved->helpText;
 	_lightTablePieces = Common::move(saved->lightTablePieces);
 	_doorSymbols = Common::move(saved->doorSymbols);
 	_templeFrames = Common::move(saved->templeFrames);
@@ -1659,6 +1670,7 @@ bool BlackDahliaEngine::verifySaves(Common::FSDirectory &data) {
 	_flags[102] = false;
 	_sceneFlags["JP102PH"] = true;
 	_notebook.push_back("Voce di collaudo");
+	_helpText = 424;
 	_lightTablePieces.resize(kLightTablePieces);
 	_lightTablePieces[12] = Common::Point(397, 209);
 	_doorSymbols.assign(kDoorInitial, kDoorInitial + ARRAYSIZE(kDoorInitial));
@@ -1678,6 +1690,7 @@ bool BlackDahliaEngine::verifySaves(Common::FSDirectory &data) {
 	_flags.clear();
 	_sceneFlags.clear();
 	_notebook.clear();
+	_helpText = kDefaultHelpText;
 	_lightTablePieces.clear();
 	_doorSymbols.clear();
 	_sceneMusicPath = Common::Path();
@@ -1692,7 +1705,7 @@ bool BlackDahliaEngine::verifySaves(Common::FSDirectory &data) {
 	    saved.blockOffset != 0x14f9 || saved.horizontalOffset != 2230 || saved.verticalOffset != 137 || saved.brightness != 75 ||
 	    saved.initDisplay ||
 	    !_flags.getValOrDefault(100) || _flags.getValOrDefault(102, true) || !_sceneFlags.getValOrDefault("jp102ph") ||
-	    _notebook.size() != 1 || _notebook[0] != "Voce di collaudo" || _sceneMusicPath.empty() ||
+	    _notebook.size() != 1 || _notebook[0] != "Voce di collaudo" || _helpText != 424 || _sceneMusicPath.empty() ||
 	    _lightTablePieces.size() != kLightTablePieces || _lightTablePieces[12] != Common::Point(397, 209) ||
 	    _doorSymbols.size() != ARRAYSIZE(kDoorInitial) || _doorSymbols[0] != 1 || _doorSymbols[1] != 0 ||
 	    !_mixer->isSoundHandleActive(_sceneAmbient) || _mixer->getChannelVolume(_sceneAmbient) != Audio::Mixer::kMaxChannelVolume / 2 ||
@@ -3466,6 +3479,27 @@ private:
 	byte _transparent = 0;
 };
 
+static Graphics::Palette prepareDialogPalette(Graphics::ManagedSurface &backdrop, const byte *sceneColors,
+                                               byte *interfaceColors) {
+	const int firstInterfaceColor = 248;
+	const Graphics::Palette sceneRange(sceneColors, firstInterfaceColor);
+	byte sceneIndices[256];
+	for (int i = 0; i < firstInterfaceColor; ++i)
+		sceneIndices[i] = i;
+	for (int i = firstInterfaceColor; i < 256; ++i) {
+		const byte *rgb = sceneColors + i * 3;
+		sceneIndices[i] = memcmp(rgb, interfaceColors + i * 3, 3) == 0 ? i :
+		                  sceneRange.findBestColor(rgb[0], rgb[1], rgb[2]);
+	}
+	for (int y = 0; y < backdrop.h; ++y) {
+		auto *row = static_cast<byte *>(backdrop.getBasePtr(0, y));
+		for (int x = 0; x < backdrop.w; ++x)
+			row[x] = sceneIndices[row[x]];
+	}
+	memcpy(interfaceColors, sceneColors, firstInterfaceColor * 3);
+	return Graphics::Palette(interfaceColors, 256);
+}
+
 uint16 BlackDahliaEngine::chooseDialogue(Common::FSDirectory &data, const Common::Array<AgesMenuChoice> &choices,
                                         uint16 style, uint16 testChoice) {
 	if (choices.empty())
@@ -3510,25 +3544,9 @@ uint16 BlackDahliaEngine::chooseDialogue(Common::FSDirectory &data, const Common
 	    !loadPaddedPbm(paletteFile, paletteTile, interfaceColors))
 		return 0;
 	// DBMENU installs the reserved UI colors even for the unframed dialogue styles.
-	const int firstInterfaceColor = 248;
-	const Graphics::Palette sceneRange(sceneColors, firstInterfaceColor);
 	Graphics::ManagedSurface backdrop;
 	backdrop.copyFrom(background);
-	byte sceneIndices[256];
-	for (int i = 0; i < firstInterfaceColor; ++i)
-		sceneIndices[i] = i;
-	for (int i = firstInterfaceColor; i < 256; ++i) {
-		const byte *rgb = sceneColors + i * 3;
-		sceneIndices[i] = memcmp(rgb, interfaceColors + i * 3, 3) == 0 ? i :
-		                  sceneRange.findBestColor(rgb[0], rgb[1], rgb[2]);
-	}
-	for (int y = 0; y < backdrop.h; ++y) {
-		auto *row = static_cast<byte *>(backdrop.getBasePtr(0, y));
-		for (int x = 0; x < backdrop.w; ++x)
-			row[x] = sceneIndices[row[x]];
-	}
-	memcpy(interfaceColors, sceneColors, firstInterfaceColor * 3);
-	const Graphics::Palette palette(interfaceColors, 256);
+	const auto palette = prepareDialogPalette(backdrop, sceneColors, interfaceColors);
 	Graphics::ManagedSurface arrows[4];
 	const byte arrowKey = 4;
 	if (scrollButtons) {
@@ -5252,6 +5270,7 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 				enabled[action.first] = action.second != 0;
 				break;
 			case AgesEntryAction::kSetHelp:
+				_helpText = action.first ? action.first : kDefaultHelpText;
 				break;
 			case AgesEntryAction::kSetCentering:
 				if (!state.panorama.empty())
@@ -6167,6 +6186,9 @@ bool BlackDahliaEngine::enterOfficeView(Common::FSDirectory &data, const Common:
 		case AgesEntryAction::kEmergencySave:
 			// The interactive host makes the view saveable when its first frame is shown.
 			break;
+		case AgesEntryAction::kSetHelp:
+			_helpText = action.first ? action.first : kDefaultHelpText;
+			break;
 		case AgesEntryAction::kSetMapPause:
 		case AgesEntryAction::kSetMapUpdate:
 		case AgesEntryAction::kSetToolbar:
@@ -6700,6 +6722,172 @@ void BlackDahliaEngine::showNotebook(Common::FSDirectory &data) {
 	_system->updateScreen();
 }
 
+void BlackDahliaEngine::showOriginalHelp(Common::FSDirectory &data) {
+	Common::String title, body;
+	const Common::Path path("BDAHLIA/INTERFAC");
+	InterfaceFont font;
+	if (!readGameText(data, _helpText, title) || !readGameText(data, _helpText + 1, body) ||
+	    !font.load(data, path.appendComponent("SMALL.FNT")))
+		return;
+
+	Graphics::ManagedSurface assets[17], background, backdrop, frame;
+	byte originalColors[256 * 3];
+	for (uint i = 0; i < ARRAYSIZE(assets); ++i) {
+		Common::File file;
+		if (!file.open(path.appendComponent(Common::String::format("DBMENU%u.BBM", i)), data) ||
+		    !loadPaddedPbm(file, assets[i], i == 0 ? originalColors : nullptr))
+			return;
+	}
+	ScriptMouse mouse(data);
+	if (!mouse.showDefault())
+		return;
+	auto *screen = _system->lockScreen();
+	if (!screen)
+		return;
+	background.copyFrom(*screen);
+	_system->unlockScreen();
+	if (background.format.bytesPerPixel != 1)
+		return;
+
+	byte sceneColors[256 * 3], interfaceColors[256 * 3];
+	_system->getPaletteManager()->grabPalette(sceneColors, 0, 256);
+	memcpy(interfaceColors, originalColors, sizeof(interfaceColors));
+	backdrop.copyFrom(background);
+	const auto palette = prepareDialogPalette(backdrop, sceneColors, interfaceColors);
+	for (auto &asset : assets)
+		remapInterfaceBitmap(asset, originalColors, palette, 255);
+
+	const int width = 400;
+	const int lineHeight = 14;
+	const int tile = 16;
+	const int heading = 16;
+	const int padding = 6;
+	const int scrollWidth = 19;
+	Common::Array<Common::U32String> lines;
+	Common::String text;
+	for (char ch : body)
+		if (ch != '\r')
+			text += ch;
+	const Common::U32String paragraph(text, Common::kWindows1252);
+	int textWidth = width - 2 * padding;
+	font.wordWrapText(paragraph, textWidth, lines);
+	if (lines.size() > 10) {
+		lines.clear();
+		textWidth -= scrollWidth;
+		font.wordWrapText(paragraph, textWidth, lines);
+	}
+	if (lines.empty())
+		return;
+	const int visible = MIN<int>(10, lines.size());
+	const int limit = lines.size() - visible;
+	const int height = heading + visible * lineHeight + 4 + 2;
+	const int left = (kWidth - width) / 2;
+	const int top = (kHeight - height) / 2;
+	const Common::Rect bounds(left, top, left + width, top + height);
+	const Common::Rect close(bounds.right - 13, top + 3, bounds.right - 2, top + 14);
+	const Common::Rect up(bounds.right - 16, top + heading + 2, bounds.right - 3, top + heading + 15);
+	const Common::Rect down(bounds.right - 16, bounds.bottom - 16, bounds.right - 3, bounds.bottom - 3);
+	const Common::Rect track = limit ? Common::Rect(up.left, up.bottom, up.right, down.top) : Common::Rect();
+	const byte ink = palette.findBestColor(originalColors[12], originalColors[13], originalColors[14]);
+	const byte titleInk = palette.findBestColor(originalColors[27], originalColors[28], originalColors[29]);
+	const int trackLength = MAX(0, track.height() - assets[13].h);
+	int first = 0;
+	Common::Point pointer = _eventMan->getMousePos();
+	const auto draw = [&]() {
+		frame.copyFrom(backdrop);
+		for (int y = top; y < bounds.bottom; y += tile) {
+			const int row = y == top ? 0 : y + tile >= bounds.bottom ? 2 : 1;
+			for (int x = left; x < bounds.right; x += tile) {
+				const int column = x == left ? 0 : x + tile >= bounds.right ? 2 : 1;
+				frame.transBlitFrom(assets[3 * row + column], Common::Point(x, MIN(y, bounds.bottom - tile)), 255);
+			}
+		}
+		font.drawString(frame.surfacePtr(), Common::U32String(title, Common::kWindows1252), left + padding, top + 2,
+		                width - 2 * padding - close.width() - 3, titleInk);
+		frame.transBlitFrom(assets[close.contains(pointer) ? 16 : 15], Common::Point(close.left, close.top), 255);
+		if (limit) {
+			for (int y = track.top; y < track.bottom; y += assets[14].h)
+				frame.transBlitFrom(assets[14], Common::Point(track.left, MIN(y, track.bottom - assets[14].h)), 255);
+			const int thumb = track.top + first * trackLength / limit;
+			frame.transBlitFrom(assets[13], Common::Point(track.left, thumb), 255);
+			frame.transBlitFrom(assets[up.contains(pointer) ? 11 : 9], Common::Point(up.left, up.top), 255);
+			frame.transBlitFrom(assets[down.contains(pointer) ? 12 : 10], Common::Point(down.left, down.top), 255);
+		}
+		for (int i = 0; i < visible; ++i)
+			font.drawString(frame.surfacePtr(), lines[first + i], left + padding, top + heading + 2 + i * lineHeight,
+			                textWidth, ink);
+		_system->copyRectToScreen(frame.getPixels(), frame.pitch, 0, 0, frame.w, frame.h);
+		_system->updateScreen();
+	};
+	_system->getPaletteManager()->setPalette(palette);
+	draw();
+	debug(1, "Black Dahlia: opened original contextual help %u (%u lines)", _helpText, lines.size());
+	bool closed = false, dragging = false;
+	while (!closed && !shouldQuit()) {
+		updateSceneMusic();
+		Common::Event event;
+		while (!closed && _eventMan->pollEvent(event)) {
+			int scroll = 0;
+			switch (event.type) {
+			case Common::EVENT_MOUSEMOVE:
+				pointer = event.mouse;
+				if (close.contains(pointer) || (limit && (up.contains(pointer) || down.contains(pointer) || track.contains(pointer))))
+					mouse.select(9);
+				else
+					mouse.showDefault();
+				if (dragging && trackLength)
+					first = CLIP((pointer.y - track.top - assets[13].h / 2) * limit / trackLength, 0, limit);
+				draw();
+				break;
+			case Common::EVENT_LBUTTONDOWN:
+				dragging = limit && track.contains(event.mouse);
+				if (dragging && trackLength) {
+					first = CLIP((event.mouse.y - track.top - assets[13].h / 2) * limit / trackLength, 0, limit);
+					draw();
+				}
+				break;
+			case Common::EVENT_LBUTTONUP:
+				if (!dragging) {
+					closed = close.contains(event.mouse);
+					scroll = up.contains(event.mouse) ? -1 : down.contains(event.mouse) ? 1 : 0;
+				}
+				dragging = false;
+				break;
+			case Common::EVENT_FOCUS_LOST:
+				dragging = false;
+				break;
+			case Common::EVENT_RBUTTONUP:
+				closed = true;
+				break;
+			case Common::EVENT_WHEELDOWN:
+			case Common::EVENT_WHEELUP:
+				scroll = event.type == Common::EVENT_WHEELUP ? -1 : 1;
+				break;
+			case Common::EVENT_KEYDOWN:
+				closed = event.kbd.keycode == Common::KEYCODE_ESCAPE;
+				scroll = event.kbd.keycode == Common::KEYCODE_UP ? -1 :
+				         event.kbd.keycode == Common::KEYCODE_DOWN ? 1 :
+				         event.kbd.keycode == Common::KEYCODE_PAGEUP ? -visible :
+				         event.kbd.keycode == Common::KEYCODE_PAGEDOWN ? visible : 0;
+				break;
+			default:
+				break;
+			}
+			const int next = CLIP(first + scroll, 0, limit);
+			if (next != first) {
+				first = next;
+				draw();
+			}
+		}
+		mouse.advance(_system->getMillis());
+		_system->updateScreen();
+		_system->delayMillis(10);
+	}
+	_system->getPaletteManager()->setPalette(sceneColors, 0, 256);
+	_system->copyRectToScreen(background.getPixels(), background.pitch, 0, 0, background.w, background.h);
+	_system->updateScreen();
+}
+
 bool BlackDahliaEngine::showWorldMap(Common::FSDirectory &data, const Common::String &current,
                                     Common::String &selected, const Common::Point *testClick, Common::String *entry) {
 	// The detected Windows edition stores map records at 0x496718, 372 bytes each.
@@ -6805,6 +6993,8 @@ bool BlackDahliaEngine::showWorldMap(Common::FSDirectory &data, const Common::St
 		}
 		_flags = Common::move(flags);
 		_sceneFlags = Common::move(scenes);
+		if (result.actions.size() > 1)
+			_helpText = kDefaultHelpText;
 		return true;
 	};
 
@@ -7203,13 +7393,14 @@ bool BlackDahliaEngine::verifyThirdCityMaps(Common::FSDirectory &data) {
 	if (!showWorldMap(data, "c30b", selected, &museum) || !selected.equalsIgnoreCase("c32b.aex"))
 		return false;
 	_flags[256] = true;
+	_helpText = 424;
 	if (!showWorldMap(data, "d02a", selected, &museum, &entry) || !selected.equalsIgnoreCase("c30a.aex") ||
-	    !entry.equalsIgnoreCase("exit_dreams"))
+	    !entry.equalsIgnoreCase("exit_dreams") || _helpText != 424)
 		return false;
 	_flags[256] = false;
 	_flags[257] = true;
 	if (!showWorldMap(data, "d04b", selected, &museum, &entry) || !selected.equalsIgnoreCase("c30b.aex") ||
-	    !entry.equalsIgnoreCase("exit_dreams"))
+	    !entry.equalsIgnoreCase("exit_dreams") || _helpText != kDefaultHelpText)
 		return false;
 	debug(1, "Black Dahlia: verified both CD3 maps and the two scripted dream destinations");
 	return true;
@@ -11537,7 +11728,7 @@ bool BlackDahliaEngine::verifyCassandraTrance(Common::FSDirectory &data, bool so
 	if (!supportsViewHotspot(script, *room, index) ||
 	    !runViewCalls(data, section, script, *room, index, state, {0x25e9}, true, path, &dream) ||
 	    !_flags.getValOrDefault(256) || !dream.script.baseName().equalsIgnoreCase("d02a.aex") ||
-	    !dream.media.baseName().equalsIgnoreCase("d02s1.smk"))
+	    !dream.media.baseName().equalsIgnoreCase("d02s1.smk") || _helpText != 424)
 		return false;
 	debug(1, "Black Dahlia: verified Cassandra's first trance and the D02A entrance");
 	if (!solve)
@@ -11575,7 +11766,7 @@ bool BlackDahliaEngine::verifyCassandraTrance(Common::FSDirectory &data, bool so
 	const bool opened = supportsViewHotspot(dreamScript, *doorView, doorIndex) &&
 	                    runViewCalls(data, section, dreamScript, *doorView, doorIndex, door, {}, true, dream.script, &next);
 	_mixer->stopHandle(door.sound);
-	if (!opened || !_flags.getValOrDefault(228) || !next.script.baseName().equalsIgnoreCase("d03a.aex"))
+	if (!opened || !_flags.getValOrDefault(228) || !next.script.baseName().equalsIgnoreCase("d03a.aex") || _helpText != 438)
 		return false;
 	AgesScript planets;
 	if (!loadAgesScript(data, next.script, planets))
@@ -11588,7 +11779,8 @@ bool BlackDahliaEngine::verifyCassandraTrance(Common::FSDirectory &data, bool so
 	const auto *planet = findView(planets, &saturn, saturn.media);
 	AgesPanorama returned;
 	if (!planet || !visitDreamMovie(data, saturn, planets, *planet, returned, 0x116e) ||
-	    !returned.script.baseName().equalsIgnoreCase("c30a.aex") || _flags.getValOrDefault(256))
+	    !returned.script.baseName().equalsIgnoreCase("c30a.aex") || _flags.getValOrDefault(256) ||
+	    _helpText != kDefaultHelpText)
 		return false;
 	debug(1, "Black Dahlia: verified the D02A door, D03A planet transfer and return to Cassandra");
 	return true;
@@ -16010,6 +16202,8 @@ bool BlackDahliaEngine::runScriptChain(Common::FSDirectory &data, Common::String
 					_system->updateScreen();
 					break;
 				case AgesEntryAction::kSetHelp:
+					_helpText = action.first ? action.first : kDefaultHelpText;
+					break;
 				case AgesEntryAction::kSetToolbar:
 				case AgesEntryAction::kSetMapPause:
 				case AgesEntryAction::kSetMapUpdate:
@@ -16152,6 +16346,7 @@ void BlackDahliaEngine::resetStory() {
 	_saveAvailable = false;
 	_loadedGame.reset();
 	_notebook.clear();
+	_helpText = kDefaultHelpText;
 	_lightTablePieces.clear();
 	_doorSymbols.clear();
 	_templeFrames.clear();
@@ -16642,6 +16837,8 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 						returnToMenu();
 						break;
 					case ToolbarChoice::kHelp:
+						showOriginalHelp(data);
+						break;
 					case ToolbarChoice::kCancel:
 						break;
 					}
