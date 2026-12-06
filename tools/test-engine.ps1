@@ -74,5 +74,36 @@ foreach ($mode in $Modes) {
         if (!$loaded) { throw "Saved startup failed. Logs: $testDirectory" }
         Write-Output 'Saved startup passed.'
     }
+    if ($mode -eq 111) {
+        $fireLog = Join-Path $testDirectory 'saved-fire.log'
+        $started = [DateTime]::UtcNow
+        $resumed = Start-Process -FilePath $Engine -ArgumentList @(
+            "--path=`"$GameData`"", '--gfx-mode=opengl', '--debuglevel=1', '--no-console',
+            "--config=`"$config`"", "--savepath=`"$testDirectory`"",
+            "--logfile=`"$fireLog`"", '-x76', 'blackdahlia'
+        ) -WindowStyle Hidden -PassThru
+        try {
+            $deadline = $started.AddSeconds($TimeoutSeconds)
+            $expired = $false
+            while (!$resumed.HasExited -and [DateTime]::UtcNow -lt $deadline) {
+                if ((Test-Path -LiteralPath $fireLog) -and
+                    (Select-String -LiteralPath $fireLog -Pattern 'movie l20lose.ssk displayed .* completed' -Quiet)) {
+                    $expired = $true
+                    break
+                }
+                Start-Sleep -Milliseconds 500
+            }
+            if (!$expired -or ([DateTime]::UtcNow - $started).TotalSeconds -lt 120 -or
+                !(Select-String -LiteralPath $fireLog -SimpleMatch 'L20.AEX -> p6a/l20s2.smk' -Quiet)) {
+                throw "Saved fire timer did not reach the L20 loss sequence. Logs: $testDirectory"
+            }
+        } finally {
+            if (!$resumed.HasExited) {
+                $resumed.Kill()
+                $resumed.WaitForExit()
+            }
+        }
+        Write-Output 'Saved startup and real-time L20 fire expiry passed.'
+    }
 }
 Write-Output "Logs: $testDirectory"
