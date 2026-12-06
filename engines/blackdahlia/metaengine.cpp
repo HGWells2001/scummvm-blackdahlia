@@ -314,8 +314,8 @@ private:
 	bool verifySeal(Common::FSDirectory &data, const AgesPanorama *arrival = nullptr);
 	bool verifyCD2C(Common::FSDirectory &data, const AgesPanorama *arrival = nullptr, AgesPanorama *departure = nullptr);
 	bool verifyContinuousCD2C(Common::FSDirectory &data, const AgesPanorama &party);
-	bool verifyC22C(Common::FSDirectory &data);
-	bool verifyMuseum(Common::FSDirectory &data);
+	bool verifyC22C(Common::FSDirectory &data, const AgesPanorama *arrival = nullptr, AgesPanorama *departure = nullptr);
+	bool verifyMuseum(Common::FSDirectory &data, const AgesPanorama *arrival = nullptr, AgesPanorama *departure = nullptr);
 	bool verifyCassandraBook(Common::FSDirectory &data);
 	bool showTowerButtons(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
 	                      uint16 resultFlag, bool verifyOnly);
@@ -11878,12 +11878,14 @@ bool BlackDahliaEngine::verifyDelayedViewEvents(Common::FSDirectory &data) {
 	return true;
 }
 
-bool BlackDahliaEngine::verifyMuseum(Common::FSDirectory &data) {
+bool BlackDahliaEngine::verifyMuseum(Common::FSDirectory &data, const AgesPanorama *arrival, AgesPanorama *departure) {
 	const auto section = readDiscSection(data, 4);
 	AgesPanorama entrance, second, next;
 	Common::Array<Audio::SoundHandle> samples;
-	const bool entered = !section.empty() &&
-	                     runScriptChain(data, "c23c", {}, "c22c", section, _flags, _sceneFlags, entrance, samples);
+	if (arrival)
+		entrance = *arrival;
+	const bool entered = !section.empty() && (arrival ||
+	                     runScriptChain(data, "c23c", {}, "c22c", section, _flags, _sceneFlags, entrance, samples));
 	for (auto &sample : samples)
 		_mixer->stopHandle(sample);
 	AgesScript script;
@@ -11917,7 +11919,13 @@ bool BlackDahliaEngine::verifyMuseum(Common::FSDirectory &data) {
 	if (!readGameText(data, 323, expectedNote))
 		return false;
 	const uint index = puzzle - room->events.begin();
-	state.enabled[index] = true;
+	if (arrival) {
+		if (!enterOfficeView(data, section, script, *room, state, display))
+			return false;
+		registerViewHotspot(script, *room, index, state);
+	} else {
+		state.enabled[index] = true;
+	}
 	if (!supportsViewHotspot(script, *room, index) ||
 	    !runViewCalls(data, section, script, *room, index, state, {}, true, entrance.script, &next) ||
 	    !_flags.getValOrDefault(115) || !_flags.getValOrDefault(136) || !_flags.getValOrDefault(5) ||
@@ -11927,6 +11935,8 @@ bool BlackDahliaEngine::verifyMuseum(Common::FSDirectory &data) {
 		return false;
 	}
 	_mixer->stopHandle(state.sound);
+	if (departure)
+		*departure = next;
 	debug(1, "Black Dahlia: verified the museum route, P21 and the exit to %s", next.script.baseName().c_str());
 	return true;
 }
@@ -15856,15 +15866,18 @@ bool BlackDahliaEngine::verifyFinalEncounter(Common::FSDirectory &data, int outc
 	                                                         outcome, playAll);
 }
 
-bool BlackDahliaEngine::verifyC22C(Common::FSDirectory &data) {
+bool BlackDahliaEngine::verifyC22C(Common::FSDirectory &data, const AgesPanorama *arrival, AgesPanorama *departure) {
 	const auto section = readDiscSection(data, 4);
 	const Common::Path scriptPath("BDAHLIA/SCRIPT/C22C.AEX");
 	AgesScript script;
-	_sceneFlags["cin222a"] = true; // Mode 45 plays the full first visit.
 	AgesPanorama entrance, second, third, next;
 	Common::Array<Audio::SoundHandle> samples;
-	const bool entered = !section.empty() &&
-	                     runScriptChain(data, "c22c", {}, "cd2c", section, _flags, _sceneFlags, entrance, samples);
+	if (arrival)
+		entrance = *arrival;
+	else
+		_sceneFlags["cin222a"] = true; // Mode 45 plays the full first visit.
+	const bool entered = !section.empty() && (arrival ||
+	                     runScriptChain(data, "c22c", {}, "cd2c", section, _flags, _sceneFlags, entrance, samples));
 	for (auto &sample : samples)
 		_mixer->stopHandle(sample);
 	if (!entered || entrance.blockOffset != 0x09f9 || !loadAgesScript(data, scriptPath, script))
@@ -15919,7 +15932,10 @@ bool BlackDahliaEngine::verifyC22C(Common::FSDirectory &data) {
 		warning("Black Dahlia: could not place the dish in C22C");
 		return false;
 	}
-	roomState.enabled[1] = true;
+	if (arrival)
+		registerViewHotspot(script, *room, 1, roomState);
+	else
+		roomState.enabled[1] = true;
 	if (!supportsViewHotspot(script, *room, 1) ||
 	    !runViewCalls(data, section, script, *room, 1, roomState, {}, false, scriptPath, &next) ||
 	    !next.script.baseName().equalsIgnoreCase("c23c.aex") || !_flags.getValOrDefault(48) ||
@@ -15928,6 +15944,8 @@ bool BlackDahliaEngine::verifyC22C(Common::FSDirectory &data) {
 		return false;
 	}
 	_mixer->stopHandle(roomState.sound);
+	if (departure)
+		*departure = next;
 	debug(1, "Black Dahlia: verified the C22C listening apparatus and transfer to C23C");
 	return true;
 }
@@ -18794,6 +18812,18 @@ Common::Error BlackDahliaEngine::run() {
 		if (loadGameState(69).getCode() != Common::kNoError || !consumeLoadedGame(data, party) ||
 		    !verifyContinuousCD2C(data, party))
 			result = Common::Error(Common::kUnknownError, "Impossibile proseguire da C24B a CD2C.");
+	} else if (bootMode == 137) {
+		AgesPanorama country, museum, cassandra;
+		if (loadGameState(68).getCode() != Common::kNoError || !consumeLoadedGame(data, country) ||
+		    !_flags.getValOrDefault(4) || !verifyC22C(data, &country, &museum) ||
+		    !verifyMuseum(data, &museum, &cassandra)) {
+			result = Common::Error(Common::kUnknownError, "Impossibile proseguire da CD2C a CD3A.");
+		} else {
+			_savePanorama = cassandra;
+			_saveAvailable = true;
+			result = saveGameState(67, "CD3A");
+			_saveAvailable = false;
+		}
 	} else if (bootMode == 139) {
 		for (uint16 item = 100; item < 160; ++item)
 			_flags[item] = true;
