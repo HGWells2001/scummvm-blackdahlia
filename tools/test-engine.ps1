@@ -80,6 +80,9 @@ foreach ($mode in $Modes) {
     if ($mode -eq 179 -and !(Select-String -LiteralPath $log -Pattern 'IAVF .*JPSPINEE\.TSH completed' -Quiet)) {
         throw "The panorama spin movie did not finish after button release. Logs: $testDirectory"
     }
+    if ($mode -eq 185 -and @(Select-String -LiteralPath $log -SimpleMatch 'verified both documents inside the office cabinet').Count -ne 4) {
+        throw "The cabinet and its documents did not open twice in both office variants. Logs: $testDirectory"
+    }
     Write-Output "Mode $mode passed."
     if ($mode -eq 20) {
         $startupLog = Join-Path $testDirectory 'saved-startup.log'

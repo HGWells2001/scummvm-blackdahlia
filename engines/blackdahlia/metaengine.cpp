@@ -304,7 +304,8 @@ private:
 	MainMenuChoice runMainMenu(Common::FSDirectory &data, const Common::Point *testClick = nullptr);
 	int runSaveMenu(Common::FSDirectory &data, Common::String *description = nullptr);
 	void showOriginalOptions(Common::FSDirectory &data);
-	ToolbarChoice runOriginalToolbar(Common::FSDirectory &data, const Common::Point &position);
+	ToolbarChoice runOriginalToolbar(Common::FSDirectory &data, const Common::Point &position, bool detail = false);
+	bool requestDetailInventory(Common::FSDirectory &data, const Common::Event &event);
 	void showSceneDetails(Common::FSDirectory &data, const Common::Array<Common::Path> &details);
 	bool playSceneMovie(Common::FSDirectory &data, const Common::Path &path, Common::Point *lastOrigin = nullptr,
 	                    const Common::String &subtitle = {}, const InventoryMovieFrame *inventoryFrame = nullptr);
@@ -3329,6 +3330,13 @@ static bool isBurningHouseDetail(const AgesBlock &detail) {
 	       (detail.kind == 2 && detail.offset == 0x1c0a && detail.name.equalsIgnoreCase("cabinet3"));
 }
 
+static bool isOfficeCabinetDetail(const AgesBlock &detail) {
+	return detail.kind == 0 && (detail.name.equalsIgnoreCase("c02_cabinet") ||
+	                            detail.name.equalsIgnoreCase("inside_cabinet") ||
+	                            detail.name.equalsIgnoreCase("straus_letter") ||
+	                            detail.name.equalsIgnoreCase("sullivan_memo"));
+}
+
 bool BlackDahliaEngine::showScriptDetail(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
                                         const AgesBlock &detail, const Common::Point *testClick, uint depth, int testEvent) {
 	if (depth >= 16)
@@ -3358,7 +3366,7 @@ bool BlackDahliaEngine::showScriptDetail(Common::FSDirectory &data, const Common
 	if (isConductorDeskDetail(detail) || isWinslowCabinDetail(detail) || isLosAngelesPhone(detail) ||
 	    isFreightOfficeDetail(detail) || isLosAngelesMuseumDetail(detail) || isLosAngelesPassDetail(detail) ||
 	    isLosAngelesRoomDetail(detail) || isLosAngelesLockerDetail(detail) || isLosAngelesStudioDetail(detail) ||
-	    isLosAngelesEvidenceDetail(detail) || isBurningHouseDetail(detail) ||
+	    isLosAngelesEvidenceDetail(detail) || isBurningHouseDetail(detail) || isOfficeCabinetDetail(detail) ||
 	    detail.media.equalsIgnoreCase("l02z1.pcx") ||
 	    detail.kind == 2 || (detail.kind == 0 && (detail.name.equalsIgnoreCase("police_report") ||
 	                                          detail.name.equalsIgnoreCase("holy_card") ||
@@ -4241,6 +4249,8 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 	const bool requisition = document.name.equalsIgnoreCase("l16_requisition");
 	const bool phoneCode = isLosAngelesPhone(document);
 	const bool inventoryDetail = section == Common::Path("BDAHLIA/INVENTOR");
+	const bool cabinet = document.name.equalsIgnoreCase("c02_cabinet");
+	const bool cabinetInterior = document.name.equalsIgnoreCase("inside_cabinet");
 	if (seatingChart || baggageList || requisition || document.media.equalsIgnoreCase("l17z1a.pcx"))
 		scenes[document.name] = true;
 	Common::Array<Common::String> notes;
@@ -4276,6 +4286,7 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 	const bool armoireHandle = document.name.equalsIgnoreCase("armoir_handle");
 	const bool runeBagDetail = document.name.equalsIgnoreCase("e13z7");
 	const bool observatoryMap = document.name.equalsIgnoreCase("L17_wall_map");
+	const bool acceptsInventory = cabinet || armoireHandle || runeBagDetail || observatoryMap;
 	const bool burningHouse = isBurningHouseDetail(document);
 	const bool airBaseTrunk = document.name.equalsIgnoreCase("trunk");
 	const bool santiniBaseboard = document.name.equalsIgnoreCase("baseboard");
@@ -4512,7 +4523,10 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 			case AgesEntryAction::kPlaySpeech: {
 				if (!isLocalName(action.media, ".wav"))
 					return false;
-				auto *stream = data.createReadStreamForMember(section.appendComponent(action.media));
+				auto path = section.appendComponent(action.media);
+				if (!data.hasFile(path))
+					path = resolveDiscFile(data, section, listDiscSections(data), action.media, false);
+				auto *stream = path.empty() ? nullptr : data.createReadStreamForMember(path);
 				auto *sound = stream ? Audio::makeWAVStream(stream, DisposeAfterUse::YES) : nullptr;
 				if (!sound)
 					return false;
@@ -4573,7 +4587,7 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 		return false;
 	if (document.kind == 0 || phoneCode || document.name.equalsIgnoreCase("todo_list_drawer")) {
 		AgesEntryResult background;
-		if (document.name.equalsIgnoreCase("wolf_tooth") || document.name.equalsIgnoreCase("armoir_inside") ||
+		if (cabinetInterior || document.name.equalsIgnoreCase("wolf_tooth") || document.name.equalsIgnoreCase("armoir_inside") ||
 		    document.name.equalsIgnoreCase("t02z1a") || isWinslowCabinDetail(document) || phoneCode || airBaseTrunk ||
 		    ((burningHouse || isFreightOfficeDetail(document) || isLosAngelesMuseumDetail(document) ||
 		      isLosAngelesRoomDetail(document) || isLosAngelesEvidenceDetail(document)) &&
@@ -4582,6 +4596,8 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 			Common::Point topLeft(-1, -1);
 			if (opening.empty() || !playSceneMovie(data, opening, &topLeft) || !grabOpening(topLeft))
 				return false;
+			if (cabinetInterior)
+				scenes[document.name] = true;
 		} else {
 			background.actions.push_back({AgesEntryAction::kRestoreDetail,
 			                              document.kind == 0 ? document.media : Common::String("C02Z11D.PCX")});
@@ -5136,7 +5152,15 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 	} else if (verifyOnly && (baggageList || document.name.equalsIgnoreCase("train_map2") || document.name.equalsIgnoreCase("get_string"))) {
 		if (!execute(right) || !closed)
 			return false;
-	} else if (verifyOnly && isSinglePageDocument(document)) {
+	} else if (verifyOnly && cabinet) {
+		if (execute(0, 100) || !execute(1) || closed || !execute(0, 126) || !closed ||
+		    !flags.getValOrDefault(186) || !scenes.getValOrDefault("inside_cabinet"))
+			return false;
+	} else if (verifyOnly && cabinetInterior) {
+		if (!execute(1) || closed || !execute(2) || closed || !execute(0) || !closed)
+			return false;
+		debug(1, "Black Dahlia: verified both documents inside the office cabinet");
+	} else if (verifyOnly && (isSinglePageDocument(document) || isOfficeCabinetDetail(document))) {
 		if (page.empty() || !execute(right) || !closed)
 			return false;
 		debug(1, "Black Dahlia: verified the scripted detail and exit for %s", document.name.c_str());
@@ -5196,10 +5220,9 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 						trayDragX = -1;
 					continue;
 				}
-				if ((armoireHandle || runeBagDetail || observatoryMap) && event.type == Common::EVENT_KEYDOWN && !event.kbdRepeat &&
-				    event.kbd.keycode == Common::KEYCODE_i) {
+				if (acceptsInventory && requestDetailInventory(data, event)) {
 					updateLabel(-1);
-					const uint16 item = chooseInventoryItem(data, flags);
+					const uint16 item = chooseInventoryItem(data, flags, cabinet ? document.name : Common::String());
 					const bool handled = !item || (runeBagDetail && item == 104 && !flags.getValOrDefault(220) ?
 					                               showRunePuzzle(data, flags, false) : execute(0, item));
 					if (!handled && !shouldQuit())
@@ -5241,6 +5264,7 @@ static bool isPanoramaDocumentCall(const AgesScript &script, const AgesCall &cal
 	                  detail->name.equalsIgnoreCase("mug_book") || detail->name.equalsIgnoreCase("phone") ||
 	                  detail->name.equalsIgnoreCase("holy_card") || detail->name.equalsIgnoreCase("counter") ||
 	                  detail->name.equalsIgnoreCase("newspaper") || detail->name.equalsIgnoreCase("dresser_lock") ||
+	                  isOfficeCabinetDetail(*detail) ||
 	                  detail->name.equalsIgnoreCase("floorboard") || detail->name.equalsIgnoreCase("baseboard") ||
 	                  detail->name.equalsIgnoreCase("ashes") || detail->name.equalsIgnoreCase("cart_closeup") ||
 	                  detail->name.equalsIgnoreCase("vase_mid") || detail->name.equalsIgnoreCase("armoir") ||
@@ -12028,8 +12052,8 @@ bool BlackDahliaEngine::showDresserLock(Common::FSDirectory &data, const Common:
 						return true;
 				}
 			}
-			if (event.type == Common::EVENT_KEYDOWN && !event.kbdRepeat && event.kbd.keycode == Common::KEYCODE_i) {
-				const uint16 item = chooseInventoryItem(data, _flags);
+			if (requestDetailInventory(data, event)) {
+				const uint16 item = chooseInventoryItem(data, _flags, detail.name);
 				if (item && use(item))
 					return true;
 				if (item && !shouldQuit())
@@ -21125,7 +21149,18 @@ int BlackDahliaEngine::runSaveMenu(Common::FSDirectory &data, Common::String *de
 	return result;
 }
 
-ToolbarChoice BlackDahliaEngine::runOriginalToolbar(Common::FSDirectory &data, const Common::Point &position) {
+bool BlackDahliaEngine::requestDetailInventory(Common::FSDirectory &data, const Common::Event &event) {
+	if (event.type == Common::EVENT_KEYDOWN && !event.kbdRepeat) {
+		const auto &binding = _toolbarKeys[uint(ToolbarChoice::kInventory)];
+		return binding.type == Common::kHardwareInputTypeKeyboard &&
+		       binding.key == Common::KeyboardHardwareInputSet::normalizeKeyState(event.kbd);
+	}
+	if (event.type == Common::EVENT_RBUTTONUP)
+		return runOriginalToolbar(data, event.mouse, true) == ToolbarChoice::kInventory;
+	return false;
+}
+
+ToolbarChoice BlackDahliaEngine::runOriginalToolbar(Common::FSDirectory &data, const Common::Point &position, bool detail) {
 	const Common::Path path("BDAHLIA/INTERFAC/TOOLBAR");
 	Graphics::ManagedSurface assets[kToolbarActions + 1], caller, frame;
 	byte colors[256 * 3];
@@ -21154,7 +21189,8 @@ ToolbarChoice BlackDahliaEngine::runOriginalToolbar(Common::FSDirectory &data, c
 	const int rowHeight = 18;
 	const Common::Rect buttons(first.x, first.y, first.x + assets[1].w, first.y + kToolbarActions * rowHeight);
 	const auto hit = [&](const Common::Point &pos) {
-		return buttons.contains(pos) ? (pos.y - first.y) / rowHeight : -1;
+		const int row = buttons.contains(pos) ? (pos.y - first.y) / rowHeight : -1;
+		return !detail || row == int(ToolbarChoice::kInventory) ? row : -1;
 	};
 	int hover = -1;
 	int pressed = -1;
@@ -21423,6 +21459,36 @@ bool BlackDahliaEngine::runExtendedDiagnostics(Common::FSDirectory &data, int bo
 			_flags.clear();
 			chooseInventoryItem(data, _flags);
 		}
+	} else if (bootMode == 184 || bootMode == 185) {
+		const auto openOfficeCabinet = [&](const char *name, const Common::Path &section, bool verify) {
+			const AgesPanorama office{Common::Path("BDAHLIA/SCRIPT").appendComponent(name),
+			                          section.appendComponent("C02S1.PCX"), 0x14f9, 1740};
+			_flags[100] = _flags[103] = _flags[126] = true;
+			_flags[186] = false;
+			_sceneFlags["inside_cabinet"] = false;
+			if (!verify)
+				return previewScene(data, 0, &office) && _flags.getValOrDefault(186) &&
+				       _sceneFlags.getValOrDefault("inside_cabinet");
+			AgesScript script;
+			if (!loadAgesScript(data, office.script, script))
+				return false;
+			const auto *room = findView(script, &office, office.media);
+			if (!room)
+				return false;
+			const auto cabinet = Common::find_if(room->events.begin(), room->events.end(),
+			    [](const AgesEvent &event) { return event.offset == 0x19b2; });
+			if (cabinet == room->events.end())
+				return false;
+			const uint index = cabinet - room->events.begin();
+			ViewInteractionState state;
+			registerViewHotspot(script, *room, index, state);
+			return runViewCalls(data, section, script, *room, index, state, {}, true) && _flags.getValOrDefault(186) &&
+			       _sceneFlags.getValOrDefault("inside_cabinet") &&
+			       runViewCalls(data, section, script, *room, index, state, {}, true);
+		};
+		if (!openOfficeCabinet("C02A.AEX", Common::Path("P1A"), bootMode == 185) ||
+		    (bootMode == 185 && !openOfficeCabinet("C02B.AEX", Common::Path("P1B"), true)))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare lo sportello dell'ufficio e la sicura.");
 	} else if (bootMode == 183) {
 		_flags[100] = true;
 		if (chooseInventoryItem(data, _flags) || !_flags.getValOrDefault(126))

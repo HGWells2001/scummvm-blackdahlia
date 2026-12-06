@@ -41,6 +41,7 @@ fixtures.add_argument("--subtitles", action="store_true", help="test the subtitl
 fixtures.add_argument("--inventory-scroll", action="store_true", help="test the original inventory list and scroll buttons")
 fixtures.add_argument("--inventory-pages", action="store_true", help="test the tall inventory pages and their original hot spots")
 fixtures.add_argument("--inventory-revolver", action="store_true", help="test all grip frames and retrieve the original inventory key")
+fixtures.add_argument("--office-cabinet", action="store_true", help="use the revolver safety on the original office cabinet")
 fixtures.add_argument("--rune-mesh", action="store_true", help="test the 3D rune board inside the original inventory")
 fixtures.add_argument("--rune-solution", type=pathlib.Path, help="replay the P2 drags recorded in a mode 75 log")
 fixtures.add_argument("--window-shutter", action="store_true", help="test the original P29 shutter drag")
@@ -62,10 +63,12 @@ if args.fullscreen and args.backend.startswith("opengl"):
         parser.error("Full-screen OpenGL capture requires DXcam 0.3 or later")
 work = pathlib.Path(tempfile.mkdtemp(prefix="blackdahlia-live-cursor-"))
 ini, log = work / "scummvm.ini", work / "cursor.log"
+shortcut = "blackdahlia_hotkey_2=k\n" if args.office_cabinet else ""
 ini.write_text(
     f"[scummvm]\nfullscreen={str(args.fullscreen).lower()}\n"
     f"gfx_mode={args.backend}\n"
     f"subtitles={str(args.subtitles).lower()}\n"
+    f"{shortcut}"
     "enable_unsupported_game_warning=false\n"
     "last_window_width=960\nlast_window_height=720\n"
     "\n[blackdahlia]\nengineid=blackdahlia\ngameid=blackdahlia\n"
@@ -103,6 +106,9 @@ elif args.inventory_pages:
 elif args.inventory_revolver:
     startup = "--boot-param=183"
     ready = "opened the original INVENTOR.PCX inventory"
+elif args.office_cabinet:
+    startup = "--boot-param=184"
+    ready = "loaded 3 original mouse cursors"
 elif args.window_shutter:
     startup = "--boot-param=143"
     ready = "opened original P29 shutter 9"
@@ -607,6 +613,37 @@ try:
         assert p.wait(timeout=45) == 0
         assert "verified the four original window views and entry to L12" in content()
         print("Original L11 viewport, cursor, scroll limits and all four window views verified.")
+    elif args.office_cabinet:
+        click(320, 310)
+        wait_for(lambda: "loaded detail c02z8d.pcx" in content())
+        click(342, 184)
+        key(ord("K"))
+        wait_for(lambda: "opened the original INVENTOR.PCX inventory" in content())
+        click(571, 413)
+        wait_for(lambda: "played the original inventory rejection sound" in content())
+        key(0x1B)
+        toolbar(320, 190)
+        wait_for(lambda: content().count("opened the original INVENTOR.PCX inventory") == 2)
+        click(529, 55)
+        wait_for(lambda: "opened original inventory page inv26.pcx" in content())
+        click(571, 413)
+        wait_for(lambda: "movie c02z8.ssk displayed" in content())
+        click(140, 176)
+        wait_for(lambda: "loaded detail c02z8b.pcx" in content())
+        time.sleep(1.3)
+        key(0x1B)
+        wait_for(lambda: "loaded detail c02z8a.pcx" in content())
+        click(280, 260)
+        wait_for(lambda: "loaded detail c02z8c.pcx" in content())
+        key(0x1B)
+        wait_for(lambda: content().count("loaded detail c02z8a.pcx") == 2)
+        key(0x1B)
+        click(320, 310)
+        wait_for(lambda: content().count("movie c02z8.ssk displayed") == 2)
+        key(0x1B)
+        key(0x1B)
+        assert p.wait(timeout=8) == 0
+        print("Original cabinet lock, remapped inventory key, right-click toolbar, both documents and reopening verified.")
     elif args.inventory_revolver:
         objects = pathlib.Path(args.data) / "BDAHLIA" / "INVENTOR"
         package = (objects / "PUZZLE" / "PINV0" / "PUZZLE.PL").read_bytes()

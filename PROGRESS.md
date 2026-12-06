@@ -1094,3 +1094,10 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - La prova Windows del modo 183 ha confrontato tutti e sei i fotogrammi e le pagine INV0A e INV0B con i PCX originali entro la quantizzazione RGB565. Ha verificato la presa, il rilascio anticipato, l'apertura completa e la raccolta della chiave. Log in %TEMP%/blackdahlia-live-cursor-q6ehj4ir.
 - Le prove Windows dell'inventario hanno verificato anche le pagine, il puntatore, i pulsanti di scorrimento, la selezione degli oggetti e il rientro. Log in %TEMP%/blackdahlia-live-cursor-uzs218n1 e %TEMP%/blackdahlia-live-cursor-3eqgkt9u.
 - Build Windows Release x64, rilevamento automatico e modi 7, 34, 39 e 178 riusciti. Log in %TEMP%/blackdahlia-tests-26b12bb042f44087bf4280ab8997e422 e %TEMP%/blackdahlia-tests-eda1ed109c144c7ca20bf2163e53ce38.
+
+## Sicura e sportello dell'ufficio
+
+- C02A e C02B eseguono il segnale di inventario della sicura nel dettaglio originale dello sportello. Una volta aperto, lo stato AGES permette di rientrare dal panorama e di consultare di nuovo i due documenti.
+- La prova Windows del modo 184 verifica il rifiuto del revolver, l'uso della sicura dalla barra, l'apertura dell'inventario con il tasto rimappato, entrambi i documenti e la riapertura. Il modo 185 verifica entrambe le versioni dello sportello e ripete l'accesso a entrambi i documenti. Log in %TEMP%/blackdahlia-live-cursor-ph4umyks e %TEMP%/blackdahlia-tests-4de7e36208e3422997f790730c6b3508.
+- L'audit dei 18 blocchi con segnali di inventario è documentato in docs/ages-expressions.md. Riprendere da E08MID1 e E10Z3 per le due sequenze opzionali ancora incomplete.
+- Build Windows Release x64, rilevamento e modi 7, 16, 34, 39, 103, 108 e 185 riusciti. Log in %TEMP%/blackdahlia-tests-4de7e36208e3422997f790730c6b3508, %TEMP%/blackdahlia-tests-806a866251e643c6a188ba959c84195c, %TEMP%/blackdahlia-tests-3bcaa5a82dc7450c8b8c560a61683c28 e %TEMP%/blackdahlia-tests-7c76b93124064a5c92e092cda12db9e4.
