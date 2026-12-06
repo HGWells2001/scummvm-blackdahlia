@@ -60,6 +60,15 @@ static constexpr uint kTelegramPieces = 22;
 static constexpr int kTelegramWidth = 800;
 static constexpr int kTelegramHeight = 600;
 
+enum class MainMenuChoice {
+	kNewGame,
+	kContinue,
+	kRestore,
+	kOptions,
+	kIntroduction,
+	kExit
+};
+
 struct TelegramPiece {
 	Common::Point position;
 	byte index;
@@ -214,7 +223,7 @@ public:
 	Common::Error run() override;
 	Common::Error loadGameStream(Common::SeekableReadStream *stream) override;
 	Common::Error saveGameStream(Common::WriteStream *stream, bool isAutosave) override;
-	bool canLoadGameStateCurrently(Common::U32String *msg) override { return _saveAvailable || _loadingFromMenu; }
+	bool canLoadGameStateCurrently(Common::U32String *msg) override { return _saveAvailable; }
 	bool canSaveGameStateCurrently(Common::U32String *msg) override { return _saveAvailable; }
 
 private:
@@ -222,8 +231,9 @@ private:
 	void present(Video::SmackerDecoder &decoder, const Graphics::Surface &frame);
 	void presentPanorama(const Graphics::Surface &frame, int offset, const Common::Array<PanoramaHotspot> *regions = nullptr,
 	                     int verticalOffset = -1);
-	void drawMenuBackground(Common::FSDirectory &data);
-	int runMainMenu(Common::FSDirectory &data);
+	MainMenuChoice runMainMenu(Common::FSDirectory &data, const Common::Point *testClick = nullptr);
+	int runRestoreMenu(Common::FSDirectory &data);
+	void showOriginalOptions(Common::FSDirectory &data);
 	void showSceneDetails(Common::FSDirectory &data, const Common::Array<Common::Path> &details);
 	bool playSceneMovie(Common::FSDirectory &data, const Common::Path &path, Common::Point *lastOrigin = nullptr);
 	bool playTransitionMovies(Common::FSDirectory &data, const Common::Array<Common::Path> &movies);
@@ -449,6 +459,7 @@ private:
 	Common::Array<byte> _templeFrames;
 	Common::Array<byte> _caneFrames;
 	Common::Array<TelegramPiece> _telegramPieces;
+	Common::Array<byte> _menuResume;
 	Common::Point _telescopeSetting;
 	Common::Array<Common::Point> _runePositions;
 	Common::Array<int8> _runeSlots;
@@ -462,7 +473,6 @@ private:
 	Common::ScopedPtr<SavedGame> _loadedGame;
 	bool _playingStory = false;
 	bool _saveAvailable = false;
-	bool _loadingFromMenu = false;
 	Video::SmackerDecoder _sceneMusic;
 	Common::Path _sceneMusicPath;
 	uint32 _sceneMusicFadeStart = 0;
@@ -7398,7 +7408,8 @@ bool BlackDahliaEngine::verifyPhotoHandoff(Common::FSDirectory &data) {
 
 
 
-static bool loadPaddedPbm(Common::SeekableReadStream &stream, Graphics::ManagedSurface &sprite, byte *palette = nullptr) {
+static bool loadPaddedPbm(Common::SeekableReadStream &stream, Graphics::ManagedSurface &sprite,
+                          byte *palette = nullptr, uint16 transparent = 255) {
 	if (stream.size() < 12 || stream.readUint32BE() != MKTAG('F', 'O', 'R', 'M') ||
 	    stream.readUint32BE() != stream.size() - 8 || stream.readUint32BE() != MKTAG('P', 'B', 'M', ' '))
 		return false;
@@ -7420,7 +7431,7 @@ static bool loadPaddedPbm(Common::SeekableReadStream &stream, Graphics::ManagedS
 			const byte compression = stream.readByte();
 			stream.skip(1);
 			if (!width || !height || width > kWidth || height > kHeight ||
-			    planes != 8 || masking != 2 || compression > 1 || stream.readUint16BE() != 255)
+			    planes != 8 || masking != 2 || compression > 1 || stream.readUint16BE() != transparent)
 				return false;
 			compressed = compression != 0;
 		} else if (type == MKTAG('C', 'M', 'A', 'P') && palette && length == 256 * 3) {
@@ -16051,8 +16062,18 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 					if (!stillImage)
 						decoder.pauseVideo(false);
 				}
-				if (event.kbd.keycode == Common::KEYCODE_ESCAPE || event.kbd.keycode == Common::KEYCODE_BACKSPACE)
+				if (event.kbd.keycode == Common::KEYCODE_ESCAPE || event.kbd.keycode == Common::KEYCODE_BACKSPACE) {
+					if (_playingStory && panorama && panorama->blockOffset && frame) {
+						Common::MemoryWriteStreamDynamic snapshot(DisposeAfterUse::YES);
+						_saveAvailable = true;
+						if (saveGameStream(&snapshot, false).getCode() == Common::kNoError) {
+							_menuResume.resize(snapshot.size());
+							memcpy(_menuResume.data(), snapshot.getData(), snapshot.size());
+						}
+						_saveAvailable = false;
+					}
 					done = true;
+				}
 				else if (event.kbd.keycode == Common::KEYCODE_LEFT)
 					pan -= 48;
 				else if (event.kbd.keycode == Common::KEYCODE_RIGHT)
@@ -16447,37 +16468,292 @@ bool BlackDahliaEngine::playIavf(Common::FSDirectory &data, const Common::Path &
 	return true;
 }
 
-void BlackDahliaEngine::drawMenuBackground(Common::FSDirectory &data) {
-	_system->fillScreen(0);
-	Common::File *clip = new Common::File();
-	if (!clip->open("BDAHLIA/INTERFAC/MAINMENU/MAINMENU.SMK", data)) {
-		delete clip;
-		return;
+MainMenuChoice BlackDahliaEngine::runMainMenu(Common::FSDirectory &data, const Common::Point *testClick) {
+	const Common::Path path("BDAHLIA/INTERFAC/MAINMENU");
+	const Common::Point origin(20, 15);
+	// Positions from the Italian PE table at 0x496378, relative to MAINMENU.SMK.
+	const Common::Point positions[] = {{337, 201}, {288, 239}, {279, 277}, {429, 315}, {335, 353}, {508, 391}};
+	Graphics::ManagedSurface buttons[ARRAYSIZE(positions)];
+	for (uint i = 0; i < ARRAYSIZE(buttons); ++i) {
+		Common::File file;
+		if (!file.open(path.appendComponent(Common::String::format("MENU%u.BBM", i)), data) ||
+		    !loadPaddedPbm(file, buttons[i], nullptr, 254))
+			return MainMenuChoice::kExit;
 	}
-
 	Video::SmackerDecoder decoder;
-	if (!decoder.loadStream(clip))
-		return;
-	if (const Graphics::Surface *frame = decoder.decodeNextFrame())
-		present(decoder, *frame);
+	if (!openSmacker(data, path.appendComponent("MAINMENU.SMK"), decoder) ||
+	    decoder.getWidth() + origin.x > kWidth || decoder.getHeight() + origin.y > kHeight)
+		return MainMenuChoice::kExit;
+	ScriptMouse mouse(data);
+	if (!mouse.showDefault())
+		return MainMenuChoice::kExit;
+	const auto hit = [&](const Common::Point &pos) -> int {
+		for (uint i = 0; i < ARRAYSIZE(buttons); ++i) {
+			const auto &button = buttons[i];
+			if (Common::Rect(button.w, button.h).contains(pos - origin - positions[i]))
+				return i;
+		}
+		return -1;
+	};
+	Graphics::ManagedSurface image;
+	int selected = -1;
+	int pressed = -1;
+	_system->fillScreen(0);
+	decoder.start();
+	const Graphics::Surface *frame = decoder.decodeNextFrame();
+	if (!frame)
+		return MainMenuChoice::kExit;
+	debug(1, "Black Dahlia: opened the original MAINMENU.SMK and its six hotspots");
+	if (testClick) {
+		Common::Event event;
+		event.mouse = *testClick;
+		event.type = Common::EVENT_MOUSEMOVE;
+		_eventMan->pushEvent(event);
+		event.type = Common::EVENT_LBUTTONDOWN;
+		_eventMan->pushEvent(event);
+		event.type = Common::EVENT_LBUTTONUP;
+		_eventMan->pushEvent(event);
+	}
+	bool dirty = true;
+	while (!shouldQuit()) {
+		if (dirty) {
+			image.copyFrom(*frame);
+			if (selected >= 0)
+				image.transBlitFrom(buttons[selected], positions[selected], 254);
+			_system->getPaletteManager()->setPalette(decoder.getPalette(), 0, 256);
+			_system->copyRectToScreen(image.getPixels(), image.pitch, origin.x, origin.y, image.w, image.h);
+			dirty = false;
+		}
+		mouse.advance(_system->getMillis());
+		_system->updateScreen();
+		Common::Event event;
+		while (_eventMan->pollEvent(event)) {
+			if (event.type == Common::EVENT_MOUSEMOVE) {
+				const int hover = hit(event.mouse);
+				if (hover != selected) {
+					selected = hover;
+					if (selected >= 0)
+						mouse.select(9);
+					else
+						mouse.showDefault();
+					dirty = true;
+				}
+			} else if (event.type == Common::EVENT_LBUTTONDOWN) {
+				pressed = hit(event.mouse);
+			} else if (event.type == Common::EVENT_LBUTTONUP) {
+				if (pressed >= 0 && hit(event.mouse) == pressed)
+					return MainMenuChoice(pressed);
+				pressed = -1;
+			} else if (event.type == Common::EVENT_FOCUS_LOST) {
+				pressed = -1;
+			} else if (event.type == Common::EVENT_KEYDOWN) {
+				const auto key = event.kbd.keycode;
+				if (key == Common::KEYCODE_ESCAPE)
+					return MainMenuChoice::kExit;
+				if ((key == Common::KEYCODE_RETURN || key == Common::KEYCODE_KP_ENTER) && selected >= 0)
+					return MainMenuChoice(selected);
+				if (key == Common::KEYCODE_UP || key == Common::KEYCODE_DOWN) {
+					const int count = ARRAYSIZE(buttons);
+					selected = selected < 0 ? (key == Common::KEYCODE_UP ? count - 1 : 0) :
+					           (selected + (key == Common::KEYCODE_UP ? -1 : 1) + count) % count;
+					dirty = true;
+				}
+			}
+		}
+		if (testClick)
+			return MainMenuChoice::kExit;
+		if (decoder.endOfVideo()) {
+			if (!decoder.rewind())
+				return MainMenuChoice::kExit;
+			decoder.start();
+		}
+		if (decoder.needsUpdate()) {
+			if (const auto *next = decoder.decodeNextFrame()) {
+				frame = next;
+				dirty = true;
+			}
+		}
+		_system->delayMillis(10);
+	}
+	return MainMenuChoice::kExit;
 }
 
-int BlackDahliaEngine::runMainMenu(Common::FSDirectory &data) {
-	drawMenuBackground(data);
+int BlackDahliaEngine::runRestoreMenu(Common::FSDirectory &data) {
+	Image::PCXDecoder background;
+	if (!loadSceneImage(data, Common::Path("BDAHLIA/INTERFAC/SAVE/SAVE.PCX"), background) ||
+	    background.getSurface()->w != kWidth || background.getSurface()->h != kHeight)
+		return -1;
+	ScriptMouse mouse(data);
+	if (!mouse.showDefault())
+		return -1;
+	const auto saves = getMetaEngine()->listSaves(_targetName.c_str());
+	const auto &palette = background.getPalette();
+	const auto *font = FontMan.getFontByUsage(Graphics::FontManager::kBigGUIFont);
+	const byte ink = palette.findBestColor(245, 238, 210);
+	const byte paperInk = palette.findBestColor(50, 37, 27);
+	const uint pageSize = 9;
+	const uint lastPage = saves.empty() ? 0 : (saves.size() - 1) / pageSize;
+	uint page = 0;
+	const Common::Rect pageMarker(83, 94, 108, 165);
+	const auto card = [](uint index) {
+		const int x = 136 + (index % 3) * 160;
+		const int y = 10 + (index / 3) * 156;
+		return Common::Rect(x, y, x + 140, y + 145);
+	};
+	Graphics::ManagedSurface frame;
+	const auto draw = [&]() {
+		frame.copyFrom(*background.getSurface());
+		font->drawString(frame.surfacePtr(), Common::String::format("%u", page + 1),
+		                 pageMarker.left, pageMarker.top + 27, pageMarker.width(), paperInk, Graphics::kTextAlignCenter);
+		for (uint i = 0; i < pageSize && page * pageSize + i < saves.size(); ++i) {
+			const auto box = card(i);
+			const auto &save = saves[page * pageSize + i];
+			const auto info = getMetaEngine()->querySaveMetaInfos(_targetName.c_str(), save.getSaveSlot());
+			const auto *thumbnail = info.getThumbnail();
+			if (thumbnail && thumbnail->w && thumbnail->h && thumbnail->format.bytesPerPixel > 1) {
+				for (int y = 0; y < 75; ++y) {
+					auto *row = static_cast<byte *>(frame.getBasePtr(box.left + 10, box.top + 9 + y));
+					for (int x = 0; x < 120; ++x) {
+						byte r, g, b;
+						const uint32 pixel = thumbnail->getPixel(x * thumbnail->w / 120, y * thumbnail->h / 75);
+						thumbnail->format.colorToRGB(pixel, r, g, b);
+						row[x] = palette.findBestColor(r, g, b);
+					}
+				}
+			}
+			font->drawString(frame.surfacePtr(), save.getDescription(), box.left + 4, box.top + 107,
+			                 box.width() - 8, ink, Graphics::kTextAlignCenter);
+		}
+		_system->getPaletteManager()->setPalette(palette);
+		_system->copyRectToScreen(frame.getPixels(), frame.pitch, 0, 0, frame.w, frame.h);
+		_system->updateScreen();
+	};
+	draw();
+	debug(1, "Black Dahlia: opened the original SAVE.PCX restore screen");
+	int pressed = -1;
+	const auto hit = [&](const Common::Point &pos) {
+		for (uint i = 0; i < pageSize && page * pageSize + i < saves.size(); ++i) {
+			if (card(i).contains(pos))
+				return int(i);
+		}
+		return -1;
+	};
+	while (!shouldQuit()) {
+		Common::Event event;
+		while (_eventMan->pollEvent(event)) {
+			if (event.type == Common::EVENT_RBUTTONUP ||
+			    (event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE))
+				return -1;
+			if (event.type == Common::EVENT_MOUSEMOVE) {
+				if (hit(event.mouse) >= 0 || (lastPage && pageMarker.contains(event.mouse)))
+					mouse.select(9);
+				else
+					mouse.showDefault();
+			} else if (event.type == Common::EVENT_LBUTTONDOWN) {
+				pressed = hit(event.mouse);
+			} else if (event.type == Common::EVENT_FOCUS_LOST) {
+				pressed = -1;
+			} else if (event.type == Common::EVENT_LBUTTONUP && pressed >= 0) {
+				if (hit(event.mouse) == pressed)
+					return saves[page * pageSize + pressed].getSaveSlot();
+				pressed = -1;
+			} else if (event.type == Common::EVENT_WHEELUP || event.type == Common::EVENT_WHEELDOWN ||
+			           (event.type == Common::EVENT_LBUTTONUP && pageMarker.contains(event.mouse))) {
+				int direction = event.type == Common::EVENT_WHEELUP || (event.type == Common::EVENT_LBUTTONUP &&
+				                event.mouse.y < pageMarker.top + pageMarker.height() / 2) ? -1 : 1;
+				const uint next = CLIP<int>(int(page) + direction, 0, lastPage);
+				if (next != page) {
+					page = next;
+					pressed = -1;
+					draw();
+				}
+			}
+		}
+		mouse.advance(_system->getMillis());
+		_system->updateScreen();
+		_system->delayMillis(10);
+	}
+	return -1;
+}
 
-	// The intro hides the mouse. Give the menu its own visible cursor layer
-	// before ScummVM opens the dialog and installs the active theme's cursor.
-	PanoramaMouse menuCursor(Common::Rect(0, 0, kWidth, kHeight));
-	menuCursor.load(data);
-	menuCursor.show(Common::Point(kWidth / 2, kHeight / 2));
-
-	Common::U32StringArray alternatives;
-	alternatives.push_back(Common::U32String("Esci"));
-	alternatives.push_back(Common::U32String("Panorami"));
-	alternatives.push_back(Common::U32String("Carica partita"));
-	GUI::MessageDialog dialog(Common::U32String("D: dettagli. V: filmati. N: viste collegate. H: aree di passaggio. B: vista precedente. Backspace: menu."),
-	                          Common::U32String("Nuova partita"), alternatives);
-	return dialog.runModal();
+void BlackDahliaEngine::showOriginalOptions(Common::FSDirectory &data) {
+	const Common::Path path("BDAHLIA/INTERFAC/OPTION");
+	Common::File backgroundFile, sliderFile;
+	Graphics::ManagedSurface panel, slider, background, frame;
+	byte sourcePalette[256 * 3];
+	if (!backgroundFile.open(path.appendComponent("OPTION1.BBM"), data) ||
+	    !loadPaddedPbm(backgroundFile, panel, sourcePalette) ||
+	    !sliderFile.open(path.appendComponent("OPTION2.BBM"), data) || !loadPaddedPbm(sliderFile, slider))
+		return;
+	auto *screen = _system->lockScreen();
+	if (!screen)
+		return;
+	background.copyFrom(*screen);
+	_system->unlockScreen();
+	byte colors[256 * 3];
+	_system->getPaletteManager()->grabPalette(colors, 0, 256);
+	const Graphics::Palette palette(colors, 256);
+	byte translation[256];
+	for (uint i = 0; i < 255; ++i)
+		translation[i] = palette.findBestColor(sourcePalette[3 * i], sourcePalette[3 * i + 1], sourcePalette[3 * i + 2]);
+	translation[255] = 255;
+	for (auto *surface : {&panel, &slider}) {
+		for (int y = 0; y < surface->h; ++y) {
+			auto *row = static_cast<byte *>(surface->getBasePtr(0, y));
+			for (int x = 0; x < surface->w; ++x)
+				row[x] = translation[row[x]];
+		}
+	}
+	const Common::Point origin((kWidth - panel.w) / 2, (kHeight - panel.h) / 2);
+	const Common::Rect volume(origin.x + 24, origin.y + 25, origin.x + 180, origin.y + 45);
+	const auto *font = FontMan.getFontByUsage(Graphics::FontManager::kBigGUIFont);
+	const byte ink = palette.findBestColor(250, 240, 218);
+	ScriptMouse mouse(data);
+	if (!mouse.showDefault())
+		return;
+	int music = CLIP<int>(ConfMan.getInt("music_volume"), 0, Audio::Mixer::kMaxMixerVolume);
+	const auto draw = [&]() {
+		frame.copyFrom(background);
+		frame.transBlitFrom(panel, origin, 255);
+		const int x = volume.left + music * (volume.width() - slider.w) / Audio::Mixer::kMaxMixerVolume;
+		frame.transBlitFrom(slider, Common::Point(x, volume.top), 255);
+		font->drawString(frame.surfacePtr(), "I", origin.x + 110, origin.y + 87, 67, ink);
+		font->drawString(frame.surfacePtr(), "J", origin.x + 110, origin.y + 123, 67, ink);
+		font->drawString(frame.surfacePtr(), "Esc", origin.x + 110, origin.y + 195, 67, ink);
+		_system->copyRectToScreen(frame.getPixels(), frame.pitch, 0, 0, frame.w, frame.h);
+		_system->updateScreen();
+	};
+	draw();
+	debug(1, "Black Dahlia: opened the original OPTION1.BBM screen");
+	bool dragging = false;
+	bool closed = false;
+	while (!closed && !shouldQuit()) {
+		Common::Event event;
+		while (!closed && _eventMan->pollEvent(event)) {
+			if ((event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE) ||
+			    event.type == Common::EVENT_RBUTTONUP) {
+				closed = true;
+			} else if (event.type == Common::EVENT_LBUTTONDOWN) {
+				dragging = volume.contains(event.mouse);
+			} else if (event.type == Common::EVENT_LBUTTONUP || event.type == Common::EVENT_FOCUS_LOST) {
+				closed = event.type == Common::EVENT_LBUTTONUP && !dragging &&
+				         !Common::Rect(origin.x, origin.y, origin.x + panel.w, origin.y + panel.h).contains(event.mouse);
+				dragging = false;
+			}
+			if (dragging && (event.type == Common::EVENT_MOUSEMOVE || event.type == Common::EVENT_LBUTTONDOWN)) {
+				music = CLIP<int>((event.mouse.x - volume.left) * Audio::Mixer::kMaxMixerVolume / (volume.width() - 1),
+				                  0, Audio::Mixer::kMaxMixerVolume);
+				ConfMan.setInt("music_volume", music);
+				syncSoundSettings();
+				draw();
+			}
+		}
+		mouse.advance(_system->getMillis());
+		_system->updateScreen();
+		_system->delayMillis(10);
+	}
+	_system->copyRectToScreen(background.getPixels(), background.pitch, 0, 0, background.w, background.h);
+	_system->updateScreen();
 }
 
 Common::Error BlackDahliaEngine::run() {
@@ -16723,6 +16999,10 @@ Common::Error BlackDahliaEngine::run() {
 		if (section.empty() || !map || !showPagedDocument(data, section, script, *map, true) ||
 		    !showPagedDocument(data, section, script, *map, true))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare la lente sulla mappa di L17.");
+	} else if (bootMode == 121) {
+		const Common::Point click(480, 345);
+		if (runMainMenu(data, &click) != MainMenuChoice::kOptions)
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare il menu originale.");
 	} else if (bootMode == 119) {
 		if (!verifyTelegram(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il telegramma P68.");
@@ -16804,22 +17084,37 @@ Common::Error BlackDahliaEngine::run() {
 				result = Common::Error(Common::kReadingFailed, "Impossibile caricare la partita.");
 		}
 		while (!shouldQuit() && result.getCode() == Common::kNoError) {
-			const int choice = runMainMenu(data);
-			if (shouldQuit() || (choice != GUI::kMessageOK && choice != GUI::kMessageAlt + 1 && choice != GUI::kMessageAlt + 2))
+			const auto choice = runMainMenu(data);
+			if (shouldQuit() || choice == MainMenuChoice::kExit)
 				break;
 			bool ok = true;
-			if (choice == GUI::kMessageOK) {
+			if (choice == MainMenuChoice::kNewGame) {
+				_menuResume.clear();
 				ok = startGame(data, false);
-			} else if (choice == GUI::kMessageAlt + 1) {
-				ok = browsePanoramas(data, false);
-			} else {
-				_loadingFromMenu = true;
-				const bool loaded = loadGameDialog();
-				_loadingFromMenu = false;
+			} else if (choice == MainMenuChoice::kIntroduction) {
+				ok = playSceneMovie(data, Common::Path("P1A/BDINTRO.TSH"));
+			} else if (choice == MainMenuChoice::kContinue) {
+				bool loaded;
+				if (_menuResume.empty()) {
+					loaded = loadGameState(getAutosaveSlot()).getCode() == Common::kNoError;
+				} else {
+					Common::MemoryReadStream snapshot(_menuResume.data(), _menuResume.size());
+					loaded = loadGameStream(&snapshot).getCode() == Common::kNoError;
+					_menuResume.clear();
+				}
 				if (loaded) {
 					AgesPanorama saved;
 					ok = consumeLoadedGame(data, saved) && playStory(data, saved, 0);
 				}
+			} else if (choice == MainMenuChoice::kRestore) {
+				const int slot = runRestoreMenu(data);
+				if (slot >= 0 && loadGameState(slot).getCode() == Common::kNoError) {
+					_menuResume.clear();
+					AgesPanorama saved;
+					ok = consumeLoadedGame(data, saved) && playStory(data, saved, 0);
+				}
+			} else if (choice == MainMenuChoice::kOptions) {
+				showOriginalOptions(data);
 			}
 			if (!ok) {
 				GUI::MessageDialog error("Impossibile aprire il panorama selezionato.");

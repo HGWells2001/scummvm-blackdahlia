@@ -17,7 +17,7 @@
 - [ ] Confrontare con P7 originale il trascinamento, le sovrapposizioni e la presentazione della foto. Il modo 25 verifica l'accesso, lo spostamento dei fogli, la raccolta e la riapertura della valigia.
 - [ ] Confrontare l'enigma P8 con l'originale. Il tavolo mostra i 61 frammenti mobili e le 30 maschere rosse, con coordinate condivise e persistenti. Verificare la resa cromatica, l'interazione con tutti i frammenti e il percorso naturale che sblocca il tavolo e usa l'indizio nella storia.
 - [ ] Integrare filmati, musica, audio di scena, effetti e le relative transizioni nella progressione.
-- [ ] Completare il menu e il flusso di gioco normale. I salvataggi ScummVM ripristinano stato AGES, panorama, taccuino, musica e ambiente. Verificare i comandi da interfaccia, il salvataggio d'emergenza e la persistenza delle future interazioni e dell'inventario.
+- [ ] Completare l'interfaccia usando le risorse originali. Menu principale, Opzioni e Ripristina leggono gli asset del gioco. Restano la rimappatura dei tasti, la scrittura dei salvataggi dalla pagina originale, l'inventario, il taccuino e la barra dei comandi.
 - [ ] Implementare e verificare vittoria, sconfitta e game over, inclusa la possibilità di riprendere.
 - [ ] Verificare il rilevamento e l'avvio sui layout originali disponibili senza preparazione manuale, incluse varianti e immagini disco ove presenti.
 - [ ] Ripetere un collaudo completo dall'apertura ai titoli di coda e documentare la copertura dei rami, delle soluzioni degli enigmi e dei salvataggi. Correggere ogni bug bloccante emerso.

@@ -27,7 +27,9 @@ parser.add_argument("exe")
 parser.add_argument("data")
 parser.add_argument("backend", nargs="?", default="opengl")
 parser.add_argument("--fullscreen", action="store_true")
-parser.add_argument("--telegram-save", type=pathlib.Path, help="test P68 from the mode 119 save")
+fixtures = parser.add_mutually_exclusive_group()
+fixtures.add_argument("--telegram-save", type=pathlib.Path, help="test P68 from the mode 119 save")
+fixtures.add_argument("--menu-save", type=pathlib.Path, help="test the original menu from the mode 20 save")
 args = parser.parse_args()
 if args.telegram_save and (args.fullscreen or args.backend != "opengl"):
     parser.error("The P68 inventory test uses a windowed OpenGL build")
@@ -53,6 +55,10 @@ if args.telegram_save:
     shutil.copyfile(args.telegram_save, work / "blackdahlia.076")
     startup = "-x76"
     ready = "loaded 3 original mouse cursors"
+elif args.menu_save:
+    shutil.copyfile(args.menu_save, work / "blackdahlia.077")
+    startup = "--boot-param=0"
+    ready = "opened the original MAINMENU.SMK"
 p = subprocess.Popen(
     [args.exe, f"--path={args.data}", f"--config={ini}", f"--savepath={work}",
      f"--logfile={log}", "--debuglevel=1",
@@ -144,14 +150,14 @@ try:
             assert delta.crop((x - 25, y - 25, x + 50, y + 50)).getbbox(), (point, "no local cursor change")
         print("Visible cursor moved", first, second, flush=True)
 
-    if args.telegram_save:
-        def key(code):
-            scan = u.MapVirtualKeyW(code, 0)
-            u.keybd_event(code, scan, 0, 0)
-            time.sleep(0.1)
-            u.keybd_event(code, scan, 2, 0)
-            time.sleep(0.35)
+    def key(code):
+        scan = u.MapVirtualKeyW(code, 0)
+        u.keybd_event(code, scan, 0, 0)
+        time.sleep(0.1)
+        u.keybd_event(code, scan, 2, 0)
+        time.sleep(0.35)
 
+    if args.telegram_save:
         def open_telegram():
             key(0x49)
             click(115, 77)
@@ -179,6 +185,31 @@ try:
         board = (*position(0, 0), *position(500, 450))
         assert not ImageChops.difference(after, reopened).crop(board).getbbox(), "P68 layout changed on reopen"
         print("P68 inventory selection, pointer movement, drag and reopen verified.")
+    elif args.menu_save:
+        click(480, 345)
+        wait_for(lambda: "opened the original OPTION1.BBM" in content())
+        move(430, 250)
+        before = capture()
+        click(276, 160)
+        move(430, 250)
+        after = capture()
+        slider = (*position(244, 151), *position(400, 171))
+        assert ImageChops.difference(before, after).crop(slider).getbbox(), "music slider stayed in place"
+        key(0x1B)
+        wait_for(lambda: content().count(ready) == 2)
+        click(350, 305)
+        wait_for(lambda: "opened the original SAVE.PCX" in content())
+        click(180, 55)
+        wait_for(lambda: content().count("loaded 3 original mouse cursors") == 1)
+        key(0x08)
+        wait_for(lambda: content().count(ready) == 3)
+        click(355, 269)
+        wait_for(lambda: content().count("loaded 3 original mouse cursors") == 2)
+        key(0x08)
+        wait_for(lambda: content().count(ready) == 4)
+        click(555, 420)
+        assert p.wait(timeout=8) == 0
+        print("Original options, restore, continue and exit verified.")
     else:
         verify((290, 85), (350, 105))
         verify((305, 230), (400, 260))
