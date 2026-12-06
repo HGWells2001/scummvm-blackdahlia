@@ -1,6 +1,6 @@
 # Stato del motore Black Dahlia
 
-Il motore riconosce i dati Windows esaminati. I collaudi coprono l'apertura continua fino a CD1B, diversi percorsi dei capitoli successivi, salvataggi e i rami del finale. Resta da verificare la partita completa dall'avvio ai titoli di coda.
+Il motore riconosce i dati Windows esaminati. Il percorso principale è stato collaudato con salvataggi collegati dall'apertura originale al filmato vincente CIN623. Il collaudo usa i gestori AGES in modalità diagnostica e combina prove interattive in punti specifici. Restano da verificare l'intera partita con input reale, i rami facoltativi e la fedeltà visiva e sonora all'eseguibile originale.
 
 ## Funzionalità disponibili
 
@@ -1028,3 +1028,11 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - Il profilo AGES 24 usa la larghezza angolare 2560 e la focale 400 per i panorami parziali di Cassandra, L05 e del treno. La camera, i salvataggi e i clic si fermano ai limiti della sorgente. tools/inspect-panorama-projection.py ha verificato il campionamento del PE italiano a tre altezze per quattro formati circolari, quattro ritagli e un caso sintetico con altezza dispari.
 - La finestra L11 entra ora nel gestore piatto durante la partita, con il riquadro di 600 × 300 in (20, 90) e la riga iniziale 262. Il modo interattivo 175 ha controllato le fasce, il trascinamento, il puntatore, i quattro passaggi con clic fisici e l'ingresso in L12. Log in %TEMP%/blackdahlia-live-cursor-7w6eleb_.
 - La build Release x64 di lavoro scummvm-l20-3375890acfcb4857a67822e92b4ef493.exe ha superato rilevamento, modi 7, 8, 10, 20, 28, 51 e avvio da salvataggio, con log in %TEMP%/blackdahlia-tests-262529321f474807949c5ed004aadc87. Il pacchetto del checkpoint ha ripetuto rilevamento, la prova dei limiti del modo 8 e le due prove col mouse. Log diagnostici in %TEMP%/blackdahlia-tests-99207d11b3034525a3f1ba57c7e4c759.
+
+## Partita continua da L08 al filmato finale
+
+- Il modo 168 riparte da blackdahlia.051. Sceglie gli argomenti annidati di Ike, percorre il corridoio e le quattro viste della finestra, prende la chiave e torna dalla scala antincendio. Raggiunge il panorama della stazione L14 e scrive .050.
+- Il modo 169 legge l'armadietto 37, ottiene lettera e ricevuta e torna all'albergo. Dopo CIN608B e i colloqui con Maxwell e Alice, due viaggi eseguono WMAP12 e consentono il ritiro del lasciapassare. Scrive .049. Il modo 170 riparte da .049, segue Wellington e Alice, completa gli indizi di L17 e L18 e risolve il bastone P67 e il telegramma P68. Scrive .048.
+- Il modo 171 risolve P73, conserva le impostazioni del telescopio, attraversa il trasferimento verso la casa, salva e ripristina il timer dell'incendio, prende la chiave e risolve P76. Scrive .047 in L22/N1. Il modo 172 carica quel salvataggio, riproduce 4906 fotogrammi della sequenza P77 fino al mirino, esegue il colpo vincente attraverso il controllo del bersaglio e riproduce tutti i 2331 fotogrammi di CIN623. Il log registra shoot_dahlia e win_the_game.
+- La sequenza 168–172 ha usato scummvm-l20-4e8536a62fb04b1db86bf46eb4767c01.exe. Log in %TEMP%/blackdahlia-tests-455289012c38434ea90581d380a924f6. Le copie di .050, .049, .048 e .047 in D:/ScummVM-BlackDahlia-Build/checkpoints sono state confrontate tramite hash. I salvataggi da .076 a .047 provengono dal percorso collegato iniziato con il modo 123 e le risorse dell'apertura originale.
+- La build Release x64 del checkpoint scummvm-l20-b9d5da8a6950420e99c5b4a99f944306.exe ha verificato il rilevamento, i modi 7, 20, 98, 102, 107, 109 e 113 e l'avvio da salvataggio. La build precedente scummvm-l20-6a62a40330874ccfaba887dd414569c0.exe ha completato il modo 9 con tutti i filmati introduttivi in %TEMP%/blackdahlia-tests-99207d11b3034525a3f1ba57c7e4c759.

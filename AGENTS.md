@@ -181,3 +181,5 @@
 - Dopo modifiche alle pagine dell'inventario, esegui tools/test-document-cursor.py con --inventory-pages su Windows. Il modo interattivo 174 verifica il trascinamento lungo i documenti originali, il puntatore, i trasferimenti fra pagine e la nota di INV1C. Abbinalo ai modi 12, 24, 34 e 39.
 
 - Dopo modifiche alla rotazione continua, esegui il modo 8 e tools/test-document-cursor.py con --panorama-spin. Il modo interattivo 176 riproduce JPSPINEE nelle due direzioni e verifica il movimento del puntatore al ritorno. Dopo modifiche a L11 esegui anche --fire-escape-window e il modo 102 o la sequenza continua 168. Usa tools/inspect-panorama-projection.py con il PE italiano per ripetere il confronto della tabella di campionamento.
+
+- I modi 168–172 riprendono da blackdahlia.051 con -SaveFixture e continuano fino a CIN623. Usano gli indizi ottenuti dal modo precedente. Il 169 richiede due viaggi dopo CIN608B per il lasciapassare. I modi 168, 169, 170 e 171 scrivono rispettivamente .050, .049, .048 e .047. Usa almeno 1250 secondi per includere i filmati lunghi di ciascun passaggio.

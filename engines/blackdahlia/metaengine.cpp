@@ -405,20 +405,27 @@ private:
 	bool verifyLosAngelesDeparture(Common::FSDirectory &data, const AgesPanorama *arrival = nullptr, AgesPanorama *departure = nullptr);
 	bool verifyLizzieIntroduction(Common::FSDirectory &data, AgesPanorama &arrival);
 	bool verifySecondLosAngelesMap(Common::FSDirectory &data);
-	bool verifyLosAngelesPass(Common::FSDirectory &data);
-	bool verifyLosAngelesHotelDialogue(Common::FSDirectory &data);
-	bool verifyLosAngelesAlley(Common::FSDirectory &data);
-	bool verifyLosAngelesRoom(Common::FSDirectory &data);
-	bool verifyLosAngelesLockers(Common::FSDirectory &data);
-	bool verifyLosAngelesMarket(Common::FSDirectory &data);
-	bool verifyLosAngelesStudio(Common::FSDirectory &data);
-	bool verifyLosAngelesEvidence(Common::FSDirectory &data);
-	bool verifyLosAngelesCane(Common::FSDirectory &data);
-	bool verifyTelegram(Common::FSDirectory &data);
-	bool verifyTelescopeDials(Common::FSDirectory &data, bool transfer);
-	bool verifyHouseFire(Common::FSDirectory &data, bool escape);
-	bool verifyCuckooClock(Common::FSDirectory &data);
-	bool verifyFinalEncounter(Common::FSDirectory &data, int outcome, bool playAll);
+	bool verifyLosAngelesPass(Common::FSDirectory &data, const AgesPanorama *arrival = nullptr);
+	bool verifyLosAngelesHotelDialogue(Common::FSDirectory &data, AgesPanorama *departure = nullptr, bool continuous = false);
+	bool verifyStationReturn(Common::FSDirectory &data, const AgesPanorama &aisle, AgesPanorama &reception);
+	bool verifyLosAngelesAlley(Common::FSDirectory &data, AgesPanorama *departure = nullptr, bool continuous = false);
+	bool verifyFireEscapeReturn(Common::FSDirectory &data, AgesPanorama &current, AgesPanorama &station);
+	bool verifyLosAngelesRoom(Common::FSDirectory &data, const AgesPanorama *arrival = nullptr,
+	                          AgesPanorama *departure = nullptr);
+	bool verifyLosAngelesLockers(Common::FSDirectory &data, const AgesPanorama *arrival = nullptr,
+	                             AgesPanorama *departure = nullptr);
+	bool verifyLosAngelesMarket(Common::FSDirectory &data, bool continuous = false);
+	bool verifyLosAngelesStudio(Common::FSDirectory &data, bool continuous = false);
+	bool verifyLosAngelesEvidence(Common::FSDirectory &data, AgesPanorama *departure = nullptr, bool continuous = false);
+	bool verifyLosAngelesCane(Common::FSDirectory &data, bool continuous = false);
+	bool verifyTelegram(Common::FSDirectory &data, bool continuous = false);
+	bool verifyTelescopeDials(Common::FSDirectory &data, bool transfer, const AgesPanorama *arrival = nullptr,
+	                          AgesPanorama *departure = nullptr);
+	bool verifyHouseFire(Common::FSDirectory &data, bool escape, const AgesPanorama *arrival = nullptr,
+	                    AgesPanorama *departure = nullptr);
+	bool verifyCuckooClock(Common::FSDirectory &data, const AgesPanorama *arrival = nullptr, AgesPanorama *departure = nullptr);
+	bool verifyFinalEncounter(Common::FSDirectory &data, int outcome, bool playAll,
+	                          const AgesPanorama *arrival = nullptr);
 	bool finishHouseFire(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
 	                     const Common::Path &scriptPath);
 	bool showLosAngelesCane(Common::FSDirectory &data, bool verifyOnly);
@@ -16061,7 +16068,7 @@ bool BlackDahliaEngine::verifySecondLosAngelesMap(Common::FSDirectory &data) {
 	return true;
 }
 
-bool BlackDahliaEngine::verifyLosAngelesPass(Common::FSDirectory &data) {
+bool BlackDahliaEngine::verifyLosAngelesPass(Common::FSDirectory &data, const AgesPanorama *arrival) {
 	const auto section = readDiscSection(data, 12);
 	const Common::Path path("BDAHLIA/SCRIPT/L08.AEX");
 	AgesScript script;
@@ -16074,22 +16081,28 @@ bool BlackDahliaEngine::verifyLosAngelesPass(Common::FSDirectory &data) {
 	if (room == script.blocks.end() || room->events.size() <= pass || room->events[pass].offset != 0x2692 ||
 	    !loadSceneImage(data, section.appendComponent(room->media), backdrop, true))
 		return false;
-	ViewInteractionState before, after;
-	before.panorama.copyFrom(*backdrop.getSurface());
-	after.panorama.copyFrom(before.panorama);
+	ViewInteractionState after;
+	after.panorama.copyFrom(*backdrop.getSurface());
 	bool display = true;
-	if (!enterOfficeView(data, section, script, *room, before, display) ||
-	    before.enabled.getValOrDefault(pass, true) || display)
-		return false;
-	_sceneFlags["cin608b"] = true; // Mode 97 reaches the CD6 hotel.
-	_flags[68] = true;
-	_flags[72] = true;
-	Common::String selected;
-	const Common::Point station(107, 89), otherHotel(444, 181);
-	if (!showWorldMap(data, "l08", selected, &station) || !selected.equalsIgnoreCase("l09.aex") ||
-	    !showWorldMap(data, "l09", selected, &otherHotel) || !selected.equalsIgnoreCase("l14.aex") ||
-	    !_flags.getValOrDefault(369) ||
-	    !enterOfficeView(data, section, script, *room, after, display) ||
+	if (arrival) {
+		if (!arrival->script.baseName().equalsIgnoreCase("l08.aex") || arrival->blockOffset != room->offset)
+			return false;
+	} else {
+		ViewInteractionState before;
+		before.panorama.copyFrom(after.panorama);
+		if (!enterOfficeView(data, section, script, *room, before, display) ||
+		    before.enabled.getValOrDefault(pass, true) || display)
+			return false;
+		_sceneFlags["cin608b"] = true; // Standalone fixture for the hotel request.
+		_flags[68] = true;
+		_flags[72] = true;
+		Common::String selected;
+		const Common::Point alley(107, 89), station(444, 181);
+		if (!showWorldMap(data, "l08", selected, &alley) || !selected.equalsIgnoreCase("l09.aex") ||
+		    !showWorldMap(data, "l09", selected, &station) || !selected.equalsIgnoreCase("l14.aex"))
+			return false;
+	}
+	if (!_flags.getValOrDefault(369) || !enterOfficeView(data, section, script, *room, after, display) ||
 	    !after.enabled.getValOrDefault(pass) || !supportsViewHotspot(script, *room, pass))
 		return false;
 	if (!runViewCalls(data, section, script, *room, pass, after, {}, true, path) ||
@@ -16100,13 +16113,14 @@ bool BlackDahliaEngine::verifyLosAngelesPass(Common::FSDirectory &data) {
 	return true;
 }
 
-bool BlackDahliaEngine::verifyLosAngelesHotelDialogue(Common::FSDirectory &data) {
+bool BlackDahliaEngine::verifyLosAngelesHotelDialogue(Common::FSDirectory &data, AgesPanorama *departure, bool continuous) {
 	const auto section = readDiscSection(data, 12);
-	_sceneFlags["jp612b"] = true; // Return from the event in L12.
+	if (!continuous)
+		_sceneFlags["jp612b"] = true; // Standalone fixture for the event in L12.
 	AgesPanorama current, next;
 	Common::Array<Audio::SoundHandle> samples;
 	AgesScript script;
-	if (!runScriptChain(data, "l08", {}, "l12", section, _flags, _sceneFlags, current, samples) ||
+	if (!runScriptChain(data, "l08", {}, continuous ? "l14" : "l12", section, _flags, _sceneFlags, current, samples) ||
 	    current.blockOffset != 0x273a || !loadAgesScript(data, current.script, script))
 		return false;
 	const auto *room = findView(script, &current, current.media);
@@ -16132,12 +16146,15 @@ bool BlackDahliaEngine::verifyLosAngelesHotelDialogue(Common::FSDirectory &data)
 	    next.blockOffset != 0x25fb || !_sceneFlags.getValOrDefault("ac608pa"))
 		return false;
 	debug(1, "Black Dahlia: verified Maxwell's active menu, both hotel dialogues and the return to reception");
+	if (departure)
+		*departure = next;
 	return true;
 }
 
-bool BlackDahliaEngine::verifyLosAngelesAlley(Common::FSDirectory &data) {
+bool BlackDahliaEngine::verifyLosAngelesAlley(Common::FSDirectory &data, AgesPanorama *departure, bool continuous) {
 	const auto section = readDiscSection(data, 12);
-	_flags[68] = true; // CD6A opens the alley on the map.
+	if (!continuous)
+		_flags[68] = true; // Standalone fixture for CD6A's map unlock.
 	Common::String selected;
 	const Common::Point alley(107, 89);
 	if (!showWorldMap(data, "l08", selected, &alley) || !selected.equalsIgnoreCase("l09.aex"))
@@ -16198,6 +16215,8 @@ bool BlackDahliaEngine::verifyLosAngelesAlley(Common::FSDirectory &data) {
 	    !next.script.baseName().equalsIgnoreCase("l10.aex") || next.blockOffset != 0x0883)
 		return false;
 	debug(1, "Black Dahlia: verified Ike's nested dialogue, alley walk and stairs to L10");
+	if (departure)
+		*departure = next;
 	return true;
 }
 
@@ -16356,13 +16375,17 @@ bool BlackDahliaEngine::visitLosAngelesWindow(Common::FSDirectory &data, const A
 	return false;
 }
 
-bool BlackDahliaEngine::verifyLosAngelesRoom(Common::FSDirectory &data) {
+bool BlackDahliaEngine::verifyLosAngelesRoom(Common::FSDirectory &data, const AgesPanorama *arrival,
+                                            AgesPanorama *departure) {
 	const auto section = readDiscSection(data, 12);
-	_sceneFlags["ib6a1b1"] = true; // Mode 101 obtains Ike's clue about the window.
 	AgesPanorama current, next;
+	if (arrival)
+		current = *arrival;
+	else
+		_sceneFlags["ib6a1b1"] = true; // Standalone fixture for Ike's clue about the window.
 	Common::Array<Audio::SoundHandle> samples;
 	AgesScript script;
-	if (!runScriptChain(data, "l10", {}, "l09", section, _flags, _sceneFlags, current, samples) ||
+	if ((!arrival && !runScriptChain(data, "l10", {}, "l09", section, _flags, _sceneFlags, current, samples)) ||
 	    current.blockOffset != 0x0883 || !loadAgesScript(data, current.script, script))
 		return false;
 	const auto resolveEvent = [](const AgesBlock &view, uint16 address) {
@@ -16442,21 +16465,94 @@ bool BlackDahliaEngine::verifyLosAngelesRoom(Common::FSDirectory &data) {
 	    !next.script.baseName().equalsIgnoreCase("l11.aex") || next.blockOffset != 0x07fa)
 		return false;
 	debug(1, "Black Dahlia: verified the hallway, fire escape, four window views and L12 key");
+	if (departure)
+		*departure = next;
 	return true;
 }
 
-bool BlackDahliaEngine::verifyLosAngelesLockers(Common::FSDirectory &data) {
+bool BlackDahliaEngine::verifyFireEscapeReturn(Common::FSDirectory &data, AgesPanorama &current,
+                                             AgesPanorama &station) {
 	const auto section = readDiscSection(data, 12);
-	_flags[72] = true; // CD6A opens the station on the map.
-	Common::String selected;
-	const Common::Point station(444, 181);
-	if (!showWorldMap(data, "l08", selected, &station) || !selected.equalsIgnoreCase("l14.aex"))
+	const auto transfer = [&](uint16 address, const char *destination, uint16 block) {
+		AgesScript script;
+		AgesPanorama next;
+		if (!loadAgesScript(data, current.script, script))
+			return false;
+		const auto *room = findView(script, &current, current.media);
+		ViewInteractionState state;
+		bool display = true;
+		if (!room || !enterOfficeView(data, section, script, *room, state, display))
+			return false;
+		const auto *event = Common::find_if(room->events.begin(), room->events.end(),
+		                                    [address](const AgesEvent &event) { return event.offset == address; });
+		if (event == room->events.end())
+			return false;
+		const uint index = event - room->events.begin();
+		registerViewHotspot(script, *room, index, state);
+		if (!runViewCalls(data, section, script, *room, index, state, {}, false, current.script, &next) ||
+		    !next.script.baseName().equalsIgnoreCase(destination) || next.blockOffset != block)
+			return false;
+		current = Common::move(next);
+		return true;
+	};
+	if (!current.script.baseName().equalsIgnoreCase("l11.aex") || current.blockOffset != 0x07fa ||
+	    !_flags.getValOrDefault(145) || !_sceneFlags.getValOrDefault("jp612b") ||
+	    !transfer(0x082d, "L10.AEX", 0x0aba))
 		return false;
-	AgesPanorama current, next;
+	AgesScript hall;
+	if (!loadAgesScript(data, current.script, hall))
+		return false;
+	for (const uint16 target : {0x098b, 0x0883}) {
+		const auto *room = findView(hall, &current, current.media);
+		Image::PCXDecoder backdrop;
+		ViewInteractionState state;
+		bool display = true;
+		if (!room || !loadSceneImage(data, current.media, backdrop, true))
+			return false;
+		state.panorama.copyFrom(*backdrop.getSurface());
+		_system->getPaletteManager()->setPalette(backdrop.getPalette());
+		if (!enterOfficeView(data, section, hall, *room, state, display))
+			return false;
+		Common::Array<Common::String> labels;
+		Common::Array<PanoramaHotspot> regions;
+		const auto route = linkedPanoramas(data, hall, &current, current.script, current.media, labels, regions, &_flags, &_sceneFlags);
+		const auto walk = Common::find_if(route.begin(), route.end(), [target](const PanoramaLink &link) {
+			return link.view.blockOffset == target;
+		});
+		AgesPanorama next;
+		if (walk == route.end() || !walkScriptView(data, section, hall, *room, *walk, state, next, backdrop.getSurface()))
+			return false;
+		current = Common::move(next);
+	}
+	const Common::Point marker(444, 181);
+	Common::String selected;
 	Common::Array<Audio::SoundHandle> samples;
+	if (!transfer(0x090b, "L09.AEX", 0x22a4) ||
+	    !showWorldMap(data, "l09", selected, &marker) || !selected.equalsIgnoreCase("l14.aex") ||
+	    !runScriptChain(data, selected, {}, "l09", section, _flags, _sceneFlags, station, samples) ||
+	    station.blockOffset != 0x10ce)
+		return false;
+	debug(1, "Black Dahlia: returned from the fire escape, used the original staircase and reached L14");
+	return true;
+}
+
+bool BlackDahliaEngine::verifyLosAngelesLockers(Common::FSDirectory &data, const AgesPanorama *arrival,
+                                               AgesPanorama *departure) {
+	const auto section = readDiscSection(data, 12);
+	AgesPanorama current, next;
+	if (arrival) {
+		current = *arrival;
+	} else {
+		_flags[72] = true; // Standalone fixture for CD6A's map unlock.
+		Common::String selected;
+		const Common::Point station(444, 181);
+		Common::Array<Audio::SoundHandle> samples;
+		if (!showWorldMap(data, "l08", selected, &station) || !selected.equalsIgnoreCase("l14.aex") ||
+		    !runScriptChain(data, selected, {}, "l08", section, _flags, _sceneFlags, current, samples))
+			return false;
+	}
 	AgesScript script;
-	if (!runScriptChain(data, selected, {}, "l08", section, _flags, _sceneFlags, current, samples) ||
-	    current.blockOffset != 0x10ce || !loadAgesScript(data, current.script, script))
+	if (current.blockOffset != 0x10ce || !loadAgesScript(data, current.script, script))
 		return false;
 	const auto *room = findView(script, &current, current.media);
 	Image::PCXDecoder backdrop;
@@ -16482,10 +16578,12 @@ bool BlackDahliaEngine::verifyLosAngelesLockers(Common::FSDirectory &data) {
 	if (event == room->events.end())
 		return false;
 	const uint index = event - room->events.begin();
-	if (!enterOfficeView(data, section, script, *room, locked, display) ||
-	    locked.enabled.getValOrDefault(index, true))
-		return false;
-	_flags[145] = true; // Mode 102 retrieves the key inside L12.
+	if (!arrival) {
+		if (!enterOfficeView(data, section, script, *room, locked, display) ||
+		    locked.enabled.getValOrDefault(index, true))
+			return false;
+		_flags[145] = true; // Standalone fixture for the key found inside L12.
+	}
 	if (!enterOfficeView(data, section, script, *room, unlocked, display) ||
 	    !unlocked.enabled.getValOrDefault(index, true) || !supportsViewHotspot(script, *room, index))
 		return false;
@@ -16493,24 +16591,74 @@ bool BlackDahliaEngine::verifyLosAngelesLockers(Common::FSDirectory &data) {
 	if (!runViewCalls(data, section, script, *room, index, unlocked, {}, true, current.script) ||
 	    !_flags.getValOrDefault(144) || !_flags.getValOrDefault(73))
 		return false;
-	const Common::Point market(334, 231);
-	if (!showWorldMap(data, "l14", selected, &market) || !selected.equalsIgnoreCase("l15.aex"))
-		return false;
-	debug(1, "Black Dahlia: verified locked access, both locker outcomes and the receipt unlocking L15");
+	if (departure) {
+		*departure = current;
+	} else {
+		Common::String selected;
+		const Common::Point market(334, 231);
+		if (!showWorldMap(data, "l14", selected, &market) || !selected.equalsIgnoreCase("l15.aex"))
+			return false;
+	}
+	debug(1, "Black Dahlia: verified both locker outcomes and the receipt unlocking L15");
 	return true;
 }
 
-bool BlackDahliaEngine::verifyLosAngelesMarket(Common::FSDirectory &data) {
+bool BlackDahliaEngine::verifyStationReturn(Common::FSDirectory &data, const AgesPanorama &aisle, AgesPanorama &reception) {
 	const auto section = readDiscSection(data, 12);
-	_flags[73] = true; // Mode 103 unlocks the market.
+	AgesScript script;
+	if (!aisle.script.baseName().equalsIgnoreCase("l14.aex") || aisle.blockOffset != 0x126d ||
+	    !loadAgesScript(data, aisle.script, script))
+		return false;
+	const auto *room = findView(script, &aisle, aisle.media);
+	Image::PCXDecoder backdrop;
+	ViewInteractionState state;
+	bool display = true;
+	if (!room || !loadSceneImage(data, aisle.media, backdrop, true))
+		return false;
+	state.panorama.copyFrom(*backdrop.getSurface());
+	_system->getPaletteManager()->setPalette(backdrop.getPalette());
+	if (!enterOfficeView(data, section, script, *room, state, display))
+		return false;
+	Common::Array<Common::String> labels;
+	Common::Array<PanoramaHotspot> regions;
+	const auto route = linkedPanoramas(data, script, &aisle, aisle.script, aisle.media, labels, regions, &_flags, &_sceneFlags);
+	const auto walk = Common::find_if(route.begin(), route.end(), [](const PanoramaLink &link) {
+		return link.view.blockOffset == 0x10ce;
+	});
+	AgesPanorama foyer;
+	const Common::Point hotel(213, 267), station(444, 181);
+	Common::String selected;
+	if (walk == route.end() || !walkScriptView(data, section, script, *room, *walk, state, foyer, backdrop.getSurface()) ||
+	    !showWorldMap(data, "l14", selected, &hotel) || !selected.equalsIgnoreCase("l08.aex") ||
+	    !verifyLosAngelesHotelDialogue(data, &reception, true))
+		return false;
+
+	// The hotel only starts preparing the pass after CIN608B on this visit.
+	Common::Array<Audio::SoundHandle> samples;
+	if (!showWorldMap(data, "l08", selected, &station) || !selected.equalsIgnoreCase("l14.aex") ||
+	    !_flags.getValOrDefault(367) ||
+	    !runScriptChain(data, selected, {}, "l08", section, _flags, _sceneFlags, foyer, samples) ||
+	    foyer.blockOffset != 0x10ce ||
+	    !showWorldMap(data, "l14", selected, &hotel) || !selected.equalsIgnoreCase("l08.aex") ||
+	    !runScriptChain(data, selected, {}, "l14", section, _flags, _sceneFlags, reception, samples) ||
+	    !verifyLosAngelesPass(data, &reception))
+		return false;
+	return true;
+}
+
+bool BlackDahliaEngine::verifyLosAngelesMarket(Common::FSDirectory &data, bool continuous) {
+	const auto section = readDiscSection(data, 12);
+	if (!continuous)
+		_flags[73] = true; // Mode 103 unlocks the market.
 	Common::String selected;
 	const Common::Point market(334, 231);
-	if (!showWorldMap(data, "l14", selected, &market) || !selected.equalsIgnoreCase("l15.aex"))
+	const char *previous = continuous ? "l08" : "l14";
+	if (!showWorldMap(data, previous, selected, &market) || !selected.equalsIgnoreCase("l15.aex"))
 		return false;
 	AgesPanorama current, next;
 	Common::Array<Audio::SoundHandle> samples;
 	AgesScript script;
-	if (!runScriptChain(data, selected, {}, "l14", section, _flags, _sceneFlags, current, samples) ||
+	if (!runScriptChain(data, selected, {}, previous, section, _flags, _sceneFlags, current, samples) ||
 	    current.blockOffset != 0x11cd || !loadAgesScript(data, current.script, script))
 		return false;
 	const auto *room = findView(script, &current, current.media);
@@ -16532,17 +16680,19 @@ bool BlackDahliaEngine::verifyLosAngelesMarket(Common::FSDirectory &data) {
 	return true;
 }
 
-bool BlackDahliaEngine::verifyLosAngelesStudio(Common::FSDirectory &data) {
+bool BlackDahliaEngine::verifyLosAngelesStudio(Common::FSDirectory &data, bool continuous) {
 	const auto section = readDiscSection(data, 12);
-	_flags[74] = true; // Mode 99 retrieves the studio pass.
+	if (!continuous)
+		_flags[74] = true; // Mode 99 retrieves the studio pass.
 	Common::String selected;
 	const Common::Point studio(289, 68);
-	if (!showWorldMap(data, "l08", selected, &studio) || !selected.equalsIgnoreCase("l16.aex"))
+	const char *previous = continuous ? "l15" : "l08";
+	if (!showWorldMap(data, previous, selected, &studio) || !selected.equalsIgnoreCase("l16.aex"))
 		return false;
 	AgesPanorama current, next;
 	Common::Array<Audio::SoundHandle> samples;
 	AgesScript script;
-	if (!runScriptChain(data, selected, {}, "l08", section, _flags, _sceneFlags, current, samples) ||
+	if (!runScriptChain(data, selected, {}, previous, section, _flags, _sceneFlags, current, samples) ||
 	    current.blockOffset != 0x1593 || !loadAgesScript(data, current.script, script))
 		return false;
 	const auto *outside = findView(script, &current, current.media);
@@ -16581,43 +16731,48 @@ bool BlackDahliaEngine::verifyLosAngelesStudio(Common::FSDirectory &data) {
 	    !runViewCalls(data, section, script, *room, alice, state, {}, false, current.script, &next) ||
 	    next.blockOffset != 0x1a9f || !_sceneFlags.getValOrDefault("ac616pa"))
 		return false;
-	const Common::Point map(32, 267);
-	if (!showWorldMap(data, "l16", selected, &map) || !selected.equalsIgnoreCase("l17.aex"))
-		return false;
+	if (!continuous) {
+		const Common::Point map(32, 267);
+		if (!showWorldMap(data, "l16", selected, &map) || !selected.equalsIgnoreCase("l17.aex"))
+			return false;
+	}
 	debug(1, "Black Dahlia: verified the studio requisition, both Alice topics and L17");
 	return true;
 }
 
-bool BlackDahliaEngine::verifyLosAngelesEvidence(Common::FSDirectory &data) {
+bool BlackDahliaEngine::verifyLosAngelesEvidence(Common::FSDirectory &data, AgesPanorama *departure, bool continuous) {
 	const auto section = readDiscSection(data, 12);
-	_flags[75] = true; // Mode 105 unlocks the observatory.
+	if (!continuous)
+		_flags[75] = true; // Standalone fixture for the observatory unlock.
 	Common::String selected;
 	const Common::Point observatory(32, 267);
-	if (!showWorldMap(data, "l16", selected, &observatory) || !selected.equalsIgnoreCase("l17.aex"))
-		return false;
-	AgesPanorama current, next;
+	AgesPanorama current;
 	Common::Array<Audio::SoundHandle> samples;
 	AgesScript script;
-	if (!runScriptChain(data, selected, {}, "l16", section, _flags, _sceneFlags, current, samples) ||
-	    current.blockOffset != 0x1e0c || !loadAgesScript(data, current.script, script))
+	const auto enterObservatory = [&](const char *previous) {
+		AgesPanorama entrance;
+		if (!showWorldMap(data, previous, selected, &observatory) || !selected.equalsIgnoreCase("l17.aex") ||
+		    !runScriptChain(data, selected, {}, previous, section, _flags, _sceneFlags, entrance, samples) ||
+		    entrance.blockOffset != 0x1e0c || !loadAgesScript(data, entrance.script, script))
+			return false;
+		const auto *room = findView(script, &entrance, entrance.media);
+		if (!room)
+			return false;
+		Common::Array<Common::String> labels;
+		Common::Array<PanoramaHotspot> regions;
+		const auto links = linkedPanoramas(data, script, &entrance, entrance.script, entrance.media, labels, regions, &_flags, &_sceneFlags);
+		const auto path = Common::find_if(links.begin(), links.end(), [](const PanoramaLink &link) {
+			return link.view.blockOffset == 0x215b;
+		});
+		Video::SmackerDecoder movie;
+		const auto *frame = openSmacker(data, entrance.media, movie) ? movie.decodeNextFrame() : nullptr;
+		ViewInteractionState state;
+		return path != links.end() && frame && walkScriptView(data, section, script, *room, *path, state, current, frame);
+	};
+	if (!enterObservatory("l16"))
 		return false;
-	const auto *room = findView(script, &current, current.media);
-	if (!room)
-		return false;
-	Common::Array<Common::String> labels;
-	Common::Array<PanoramaHotspot> regions;
-	const auto links = linkedPanoramas(data, script, &current, current.script, current.media, labels, regions, &_flags, &_sceneFlags);
-	const auto path = Common::find_if(links.begin(), links.end(), [](const PanoramaLink &link) {
-		return link.view.blockOffset == 0x215b;
-	});
-	Video::SmackerDecoder movie;
-	const auto *frame = openSmacker(data, current.media, movie) ? movie.decodeNextFrame() : nullptr;
-	ViewInteractionState entry;
-	if (path == links.end() || !frame || !walkScriptView(data, section, script, *room, *path, entry, next, frame))
-		return false;
-	current = Common::move(next);
-	room = findView(script, &current, current.media);
 	const auto detail = [&](uint16 address) {
+		const auto *room = findView(script, &current, current.media);
 		if (!room)
 			return false;
 		const auto event = Common::find_if(room->events.begin(), room->events.end(),
@@ -16635,12 +16790,15 @@ bool BlackDahliaEngine::verifyLosAngelesEvidence(Common::FSDirectory &data) {
 	const Common::Point cemetery(438, 52);
 	if (!showWorldMap(data, "l17", selected, &cemetery) || !selected.equalsIgnoreCase("l18.aex") ||
 	    !runScriptChain(data, selected, {}, "l17", section, _flags, _sceneFlags, current, samples) ||
-	    current.blockOffset != 0x07b3 || !loadAgesScript(data, current.script, script))
-		return false;
-	room = findView(script, &current, current.media);
-	if (!detail(0x083b) || !detail(0x0865) || !_flags.getValOrDefault(146))
+	    current.blockOffset != 0x07b3 || !loadAgesScript(data, current.script, script) ||
+	    !detail(0x083b) || !detail(0x0865) || !_flags.getValOrDefault(146))
 		return false;
 	debug(1, "Black Dahlia: verified the observatory telegram, cemetery clue and note in the urn");
+	if (departure) {
+		if (!enterObservatory("l18"))
+			return false;
+		*departure = current;
+	}
 	return true;
 }
 
@@ -17366,8 +17524,9 @@ bool BlackDahliaEngine::showLosAngelesCane(Common::FSDirectory &data, bool verif
 	return !shouldQuit() && (!verifyOnly || _flags.getValOrDefault(248));
 }
 
-bool BlackDahliaEngine::verifyLosAngelesCane(Common::FSDirectory &data) {
-	_flags[135] = true; // Mode 104 obtains the cane from Wellington.
+bool BlackDahliaEngine::verifyLosAngelesCane(Common::FSDirectory &data, bool continuous) {
+	if (!continuous)
+		_flags[135] = true; // Mode 104 obtains the cane from Wellington.
 	if (!showLosAngelesCane(data, true) || !_flags.getValOrDefault(248) ||
 	    !inspectInventoryDocument(data, 135, true) || !_flags.getValOrDefault(149))
 		return false;
@@ -17593,8 +17752,9 @@ bool BlackDahliaEngine::showTelegram(Common::FSDirectory &data, int test) {
 	return !shouldQuit();
 }
 
-bool BlackDahliaEngine::verifyTelegram(Common::FSDirectory &data) {
-	_flags[148] = true; // Mode 106 takes the fragments in L17.
+bool BlackDahliaEngine::verifyTelegram(Common::FSDirectory &data, bool continuous) {
+	if (!continuous)
+		_flags[148] = true; // Mode 106 takes the fragments in L17.
 	if (!showTelegram(data, 1) || _flags.getValOrDefault(249))
 		return false;
 	debug(1, "Black Dahlia: P68 loaded and moved a fragment");
@@ -17620,13 +17780,16 @@ bool BlackDahliaEngine::verifyTelegram(Common::FSDirectory &data) {
 	return true;
 }
 
-bool BlackDahliaEngine::verifyTelescopeDials(Common::FSDirectory &data, bool transfer) {
+bool BlackDahliaEngine::verifyTelescopeDials(Common::FSDirectory &data, bool transfer, const AgesPanorama *arrival,
+                                            AgesPanorama *departure) {
 	const auto section = readDiscSection(data, 12);
 	const Common::Path scriptPath("BDAHLIA/SCRIPT/L17.AEX");
 	AgesScript script;
 	if (section.empty() || !loadAgesScript(data, scriptPath, script))
 		return false;
-	const AgesPanorama panorama{scriptPath, section.appendComponent("L17S2.SMK"), 0x215b};
+	const AgesPanorama panorama = arrival ? *arrival : AgesPanorama{scriptPath, section.appendComponent("L17S2.SMK"), 0x215b};
+	if (panorama.blockOffset != 0x215b || !panorama.script.equalsIgnoreCase(scriptPath))
+		return false;
 	const auto *room = findView(script, &panorama, panorama.media);
 	if (!room)
 		return false;
@@ -17673,6 +17836,8 @@ bool BlackDahliaEngine::verifyTelescopeDials(Common::FSDirectory &data, bool tra
 	    !_flags.getValOrDefault(250))
 		return false;
 	debug(1, "Black Dahlia: verified P73 and the CD6B transfer to L20/N1");
+	if (departure)
+		*departure = next;
 	return true;
 }
 
@@ -17686,13 +17851,16 @@ bool BlackDahliaEngine::finishHouseFire(Common::FSDirectory &data, const Common:
 	       timeout.storyEnded;
 }
 
-bool BlackDahliaEngine::verifyHouseFire(Common::FSDirectory &data, bool escape) {
+bool BlackDahliaEngine::verifyHouseFire(Common::FSDirectory &data, bool escape, const AgesPanorama *arrival,
+                                       AgesPanorama *departure) {
 	const auto section = readDiscSection(data, 12);
 	const Common::Path scriptPath("BDAHLIA/SCRIPT/L20.AEX");
 	AgesScript script;
 	if (section.empty() || !loadAgesScript(data, scriptPath, script))
 		return false;
-	const AgesPanorama entrance{scriptPath, section.appendComponent("L20S1.PCX"), 0x0ed4};
+	const AgesPanorama entrance = arrival ? *arrival : AgesPanorama{scriptPath, section.appendComponent("L20S1.PCX"), 0x0ed4};
+	if (entrance.blockOffset != 0x0ed4 || !entrance.script.equalsIgnoreCase(scriptPath))
+		return false;
 	const auto *room = findView(script, &entrance, entrance.media);
 	if (!room || room->events.empty() || room->events.front().offset != 0x0ee2)
 		return false;
@@ -17724,8 +17892,12 @@ bool BlackDahliaEngine::verifyHouseFire(Common::FSDirectory &data, bool escape) 
 			if (!runViewCalls(data, section, script, *room2, i, state, {}, true, scriptPath, &next))
 				return false;
 			if (next.script.baseName().equalsIgnoreCase("l21.aex")) {
+				if (_fireDelay || next.blockOffset != 0x0789)
+					return false;
 				debug(1, "Black Dahlia: escaped L20 by finding the cabinet key before the fire");
-				return !_fireDelay && next.blockOffset == 0x0789;
+				if (departure)
+					*departure = next;
+				return true;
 			}
 		}
 		return false;
@@ -17733,13 +17905,15 @@ bool BlackDahliaEngine::verifyHouseFire(Common::FSDirectory &data, bool escape) 
 	return finishHouseFire(data, section, script, scriptPath);
 }
 
-bool BlackDahliaEngine::verifyCuckooClock(Common::FSDirectory &data) {
+bool BlackDahliaEngine::verifyCuckooClock(Common::FSDirectory &data, const AgesPanorama *arrival, AgesPanorama *departure) {
 	const auto section = readDiscSection(data, 12);
 	const Common::Path scriptPath("BDAHLIA/SCRIPT/L21.AEX");
 	AgesScript script;
 	if (section.empty() || !loadAgesScript(data, scriptPath, script))
 		return false;
-	const AgesPanorama hall{scriptPath, section.appendComponent("L21S1.SMK"), 0x0789};
+	const AgesPanorama hall = arrival ? *arrival : AgesPanorama{scriptPath, section.appendComponent("L21S1.SMK"), 0x0789};
+	if (hall.blockOffset != 0x0789 || !hall.script.equalsIgnoreCase(scriptPath))
+		return false;
 	const auto *room = findView(script, &hall, hall.media);
 	if (!room)
 		return false;
@@ -17757,6 +17931,8 @@ bool BlackDahliaEngine::verifyCuckooClock(Common::FSDirectory &data) {
 	    next.blockOffset != 0x0d5b)
 		return false;
 	debug(1, "Black Dahlia: verified the cuckoo clock solution and arrival in L22/N1");
+	if (departure)
+		*departure = next;
 	return true;
 }
 
@@ -17890,13 +18066,16 @@ bool BlackDahliaEngine::runFinalEncounter(Common::FSDirectory &data, const Commo
 	return true;
 }
 
-bool BlackDahliaEngine::verifyFinalEncounter(Common::FSDirectory &data, int outcome, bool playAll) {
+bool BlackDahliaEngine::verifyFinalEncounter(Common::FSDirectory &data, int outcome, bool playAll,
+                                            const AgesPanorama *arrival) {
 	const auto section = readDiscSection(data, 13);
 	const Common::Path scriptPath("BDAHLIA/SCRIPT/L22.AEX");
 	AgesScript script;
 	if (section.empty() || !loadAgesScript(data, scriptPath, script))
 		return false;
-	const AgesPanorama hall{scriptPath, section.appendComponent("L22S1.SMK"), 0x0d5b};
+	const AgesPanorama hall = arrival ? *arrival : AgesPanorama{scriptPath, section.appendComponent("L22S1.SMK"), 0x0d5b};
+	if (hall.blockOffset != 0x0d5b || !hall.script.equalsIgnoreCase(scriptPath))
+		return false;
 	const auto *entry = findView(script, &hall, hall.media);
 	if (!entry)
 		return false;
@@ -21172,6 +21351,63 @@ bool BlackDahliaEngine::runExtendedDiagnostics(Common::FSDirectory &data, int bo
 			result = saveGameState(51, "L08");
 			_saveAvailable = false;
 		}
+	} else if (bootMode == 168) {
+		AgesPanorama hotel, corridor, escape, station;
+		if (loadGameState(51).getCode() != Common::kNoError || !consumeLoadedGame(data, hotel) ||
+		    !hotel.script.baseName().equalsIgnoreCase("l08.aex") || hotel.blockOffset != 0x25fb ||
+		    !verifyLosAngelesAlley(data, &corridor, true) || !verifyLosAngelesRoom(data, &corridor, &escape) ||
+		    !verifyFireEscapeReturn(data, escape, station)) {
+			result = Common::Error(Common::kUnknownError, "Impossibile proseguire da L08 a L14.");
+		} else {
+			_savePanorama = station;
+			_saveAvailable = true;
+			result = saveGameState(50, "L14");
+			_saveAvailable = false;
+		}
+	} else if (bootMode == 169) {
+		AgesPanorama station, lockers, hotel;
+		if (loadGameState(50).getCode() != Common::kNoError || !consumeLoadedGame(data, station) ||
+		    !station.script.baseName().equalsIgnoreCase("l14.aex") || !_flags.getValOrDefault(145) ||
+		    !verifyLosAngelesLockers(data, &station, &lockers) || !verifyStationReturn(data, lockers, hotel)) {
+			result = Common::Error(Common::kUnknownError, "Impossibile ritirare la ricevuta e il lasciapassare.");
+		} else {
+			_savePanorama = hotel;
+			_saveAvailable = true;
+			result = saveGameState(49, "L08");
+			_saveAvailable = false;
+		}
+	} else if (bootMode == 170) {
+		AgesPanorama hotel, observatory;
+		if (loadGameState(49).getCode() != Common::kNoError || !consumeLoadedGame(data, hotel) ||
+		    !hotel.script.baseName().equalsIgnoreCase("l08.aex") || !_flags.getValOrDefault(147) ||
+		    !verifyLosAngelesMarket(data, true) || !verifyLosAngelesStudio(data, true) ||
+		    !verifyLosAngelesEvidence(data, &observatory, true) || !verifyLosAngelesCane(data, true) ||
+		    !verifyTelegram(data, true)) {
+			result = Common::Error(Common::kUnknownError, "Impossibile completare gli indizi di Los Angeles.");
+		} else {
+			_savePanorama = observatory;
+			_saveAvailable = true;
+			result = saveGameState(48, "L17");
+			_saveAvailable = false;
+		}
+	} else if (bootMode == 171) {
+		AgesPanorama observatory, house, clock, finale;
+		if (loadGameState(48).getCode() != Common::kNoError || !consumeLoadedGame(data, observatory) ||
+		    !_flags.getValOrDefault(149) || !_flags.getValOrDefault(249) ||
+		    !verifyTelescopeDials(data, true, &observatory, &house) || !verifyHouseFire(data, true, &house, &clock) ||
+		    !verifyCuckooClock(data, &clock, &finale)) {
+			result = Common::Error(Common::kUnknownError, "Impossibile proseguire dall'osservatorio a L22.");
+		} else {
+			_savePanorama = finale;
+			_saveAvailable = true;
+			result = saveGameState(47, "L22");
+			_saveAvailable = false;
+		}
+	} else if (bootMode == 172) {
+		AgesPanorama finale;
+		if (loadGameState(47).getCode() != Common::kNoError || !consumeLoadedGame(data, finale) ||
+		    !_flags.getValOrDefault(251) || !verifyFinalEncounter(data, 2, true, &finale))
+			result = Common::Error(Common::kUnknownError, "Impossibile completare il finale della partita.");
 	} else {
 		return false;
 	}
