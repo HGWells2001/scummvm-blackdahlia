@@ -416,6 +416,8 @@ private:
 	bool verifySantiniShutters(Common::FSDirectory &data, const AgesPanorama *arrival = nullptr);
 	bool verifyGraveyardTunnels(Common::FSDirectory &data, const AgesPanorama *arrival = nullptr, AgesPanorama *departure = nullptr);
 	bool verifySantiniRoute(Common::FSDirectory &data, AgesPanorama &departure);
+	bool verifyGraveyardAntechamber(Common::FSDirectory &data, const AgesPanorama &arrival, AgesPanorama &departure);
+	bool verifyGraveyardGrate(Common::FSDirectory &data, const AgesPanorama &arrival, AgesPanorama &departure);
 	bool verifyGraveyardFan(Common::FSDirectory &data);
 	bool verifyGraveyardLevers(Common::FSDirectory &data);
 	bool runExtendedDiagnostics(Common::FSDirectory &data, int bootMode, Common::Error &result);
@@ -4952,6 +4954,7 @@ static bool supportsScriptTransfer(const AgesEntryResult &result) {
 		    action.kind != AgesEntryAction::kDisableFlashlight && action.kind != AgesEntryAction::kSetViewVisibility &&
 		    action.kind != AgesEntryAction::kSetNextNode && action.kind != AgesEntryAction::kSetCentering &&
 		    action.kind != AgesEntryAction::kSetHelp && action.kind != AgesEntryAction::kSetCurrentActive &&
+		    action.kind != AgesEntryAction::kAppendNotebook &&
 		    action.kind != AgesEntryAction::kSetToolbar &&
 		    action.kind != AgesEntryAction::kBlackPalette && action.kind != AgesEntryAction::kClearScreen &&
 		    !(action.kind == AgesEntryAction::kSetMusic && (action.media.equalsIgnoreCase("stop") ||
@@ -4995,6 +4998,16 @@ static bool supportsMovieTransfer(const AgesEntryResult &result) {
 		                        action.kind == Action::kSetToolbar || action.kind == Action::kSetCurrentActive ||
 		                        action.kind == Action::kRefreshView || action.kind == Action::kSetNextNode));
 	}) == result.actions.end();
+}
+
+static bool isGrateCinematic(const AgesBlock &view, const AgesEntryResult &result) {
+	using Action = AgesEntryAction;
+	const auto &actions = result.actions;
+	return view.media.equalsIgnoreCase("c39s1.smk") && !result.view && result.script.empty() &&
+	       actions.size() == 5 && actions[0].kind == Action::kStopSample &&
+	       actions[1].kind == Action::kSetMusic && actions[1].media.equalsIgnoreCase("fade") &&
+	       actions[2].kind == Action::kSetSubtitle && actions[3].kind == Action::kPlayMovie &&
+	       actions[4].kind == Action::kSetInteraction;
 }
 
 static bool isTunnelFanSwitch(const AgesBlock &view, const AgesEntryResult &result) {
@@ -5468,7 +5481,7 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 	           !script.executeViewEvent(view, index, flags, scenes, result, &initial) ||
 	           (initial.kind != AgesCall::kMenu && !isPanoramaDocumentCall(script, initial) && !isPanoramaPuzzleCall(initial) &&
 	            !supportsScriptTransfer(result) && !supportsMovieTransfer(result) && !supportsGameEnd(result) &&
-	            !supportsPanoramaInsert(result) && !isTunnelLever(view, result) && !isTunnelFanSwitch(view, result) && !startsBaggageTimer(view, result)) ||
+	            !supportsPanoramaInsert(result) && !isTunnelLever(view, result) && !isTunnelFanSwitch(view, result) && !isGrateCinematic(view, result) && !startsBaggageTimer(view, result)) ||
 	           (result.view && !supportsMovieTransfer(result))) {
 		return false;
 	}
@@ -6303,7 +6316,7 @@ bool BlackDahliaEngine::supportsViewHotspot(const AgesScript &script, const Ages
 	if (call.kind == AgesCall::kMenu)
 		return supportsMenuPrefix(plan);
 	if (isPanoramaDocumentCall(script, call) || isPanoramaPuzzleCall(call) || supportsPanoramaInsert(plan) ||
-	    isTunnelLever(view, plan) || isTunnelFanSwitch(view, plan) || startsBaggageTimer(view, plan))
+	    isTunnelLever(view, plan) || isTunnelFanSwitch(view, plan) || isGrateCinematic(view, plan) || startsBaggageTimer(view, plan))
 		return true;
 	if (call.kind == AgesCall::kDetail) {
 		// The detail handler still uses the flattened event plan.
@@ -13430,6 +13443,118 @@ bool BlackDahliaEngine::verifyGraveyardLevers(Common::FSDirectory &data) {
 	return true;
 }
 
+bool BlackDahliaEngine::verifyGraveyardAntechamber(Common::FSDirectory &data, const AgesPanorama &arrival,
+                                                     AgesPanorama &departure) {
+	const auto section = readDiscSection(data, 6);
+	AgesPanorama grave, winslow, outside, chamber;
+	if (section.empty() || !verifyGraveyardTunnels(data, &arrival, &grave) || grave.blockOffset != 0x096f)
+		return false;
+	AgesScript script;
+	bool display = true;
+	ViewInteractionState state;
+	if (!loadAgesScript(data, grave.script, script))
+		return false;
+	const auto *cross = findView(script, &grave, grave.media);
+	if (!cross || !enterOfficeView(data, section, script, *cross, state, display) ||
+	    cross->events.size() < 3 || cross->events[2].offset != 0x0a19 ||
+	    !applyViewEvent(data, section, script, *cross, 2, state) || !_sceneFlags.getValOrDefault("vo337b"))
+		return false;
+	while (_mixer->isSoundHandleActive(state.sound) && !shouldQuit()) {
+		updateSceneMusic();
+		Common::Event event;
+		while (_eventMan->pollEvent(event)) {}
+		_system->delayMillis(10);
+	}
+
+	const Common::Point museum(80, 277);
+	Common::String selected;
+	Common::Array<Audio::SoundHandle> samples;
+	if (!showWorldMap(data, "c37b", selected, &museum) || !selected.equalsIgnoreCase("c32b.aex") ||
+	    !runScriptChain(data, selected, {}, "c37b", section, _flags, _sceneFlags, winslow, samples) ||
+	    !loadAgesScript(data, winslow.script, script))
+		return false;
+	const auto *office = findView(script, &winslow, winslow.media);
+	state = {};
+	if (!office || !enterOfficeView(data, section, script, *office, state, display))
+		return false;
+	const auto person = Common::find_if(office->events.begin(), office->events.end(), [](const AgesEvent &event) {
+		return event.offset == 0x0751;
+	});
+	if (person == office->events.end())
+		return false;
+	const uint speaker = person - office->events.begin();
+	registerViewHotspot(script, *office, speaker, state);
+	if ((!_sceneFlags.getValOrDefault("dw332ib") && !runViewCalls(data, section, script, *office, speaker, state, {0x06a0})) ||
+	    (!_sceneFlags.getValOrDefault("dw332ib1") && !runViewCalls(data, section, script, *office, speaker, state, {0x06be})) ||
+	    !runViewCalls(data, section, script, *office, speaker, state, {0x06f4}, false, winslow.script, &outside) ||
+	    !_sceneFlags.getValOrDefault("dw332ib2") || outside.blockOffset != 0x0a85 ||
+	    !loadAgesScript(data, outside.script, script))
+		return false;
+
+	const auto *openCross = findView(script, &outside, outside.media);
+	state = {};
+	if (!openCross || !enterOfficeView(data, section, script, *openCross, state, display))
+		return false;
+	registerViewHotspot(script, *openCross, 0, state);
+	if (!runViewCalls(data, section, script, *openCross, 0, state, {}, false, outside.script, &chamber) ||
+	    !chamber.script.baseName().equalsIgnoreCase("c38b.aex") || !loadAgesScript(data, chamber.script, script))
+		return false;
+	const auto *gate = findView(script, &chamber, chamber.media);
+	state = {};
+	if (!gate || !enterOfficeView(data, section, script, *gate, state, display) || _flags.getValOrDefault(231))
+		return false;
+	registerViewHotspot(script, *gate, 0, state);
+	if (!runViewCalls(data, section, script, *gate, 0, state, {}, true, chamber.script, &departure) ||
+	    !_flags.getValOrDefault(231) || !departure.script.baseName().equalsIgnoreCase("c39b.aex"))
+		return false;
+	debug(1, "Black Dahlia: verified the C37B cross clue, Winslow dialogue, P34 and arrival in C39B");
+	return true;
+}
+
+bool BlackDahliaEngine::verifyGraveyardGrate(Common::FSDirectory &data, const AgesPanorama &arrival, AgesPanorama &departure) {
+	const auto section = readDiscSection(data, 6);
+	AgesScript script;
+	if (section.empty() || !arrival.script.baseName().equalsIgnoreCase("c39b.aex") ||
+	    !loadAgesScript(data, arrival.script, script))
+		return false;
+	const auto *room = findView(script, &arrival, arrival.media);
+	ViewInteractionState state;
+	bool display = true;
+	if (!room || !enterOfficeView(data, section, script, *room, state, display)) {
+		warning("Black Dahlia: could not initialize C39B with ambient %s", _sceneAmbientPath.toString().c_str());
+		return false;
+	}
+	const auto grate = Common::find_if(room->events.begin(), room->events.end(), [](const AgesEvent &event) {
+		return event.offset == 0x08b1;
+	});
+	if (grate == room->events.end())
+		return false;
+	const uint index = grate - room->events.begin();
+	registerViewHotspot(script, *room, index, state);
+	const bool played = runViewCalls(data, section, script, *room, index, state);
+	if (!played || !_sceneFlags.getValOrDefault("cin339b2") || state.enabled.getValOrDefault(index, true)) {
+		AgesEntryResult plan;
+		auto flags = _flags;
+		auto scenes = _sceneFlags;
+		if (script.executeViewEvent(*room, index, flags, scenes, plan)) {
+			for (const auto &action : plan.actions)
+				debug(1, "Black Dahlia: C39B grate planned %u %s", uint(action.kind), action.media.c_str());
+		}
+		warning("Black Dahlia: could not complete the C39B grate");
+		return false;
+	}
+
+	const Common::Point tower(209, 274);
+	Common::String selected;
+	Common::Array<Audio::SoundHandle> samples;
+	if (!showWorldMap(data, "c39b", selected, &tower) || !selected.equalsIgnoreCase("c40.aex") ||
+	    !runScriptChain(data, selected, {}, "c39b", section, _flags, _sceneFlags, departure, samples) ||
+	    !departure.script.baseName().equalsIgnoreCase("c41b.aex"))
+		return false;
+	debug(1, "Black Dahlia: verified CIN339B2 and the original map route to the C41B museum");
+	return true;
+}
+
 bool BlackDahliaEngine::verifyC29Sullivan(Common::FSDirectory &data, AgesPanorama *departure) {
 	const auto section = readDiscSection(data, 5);
 	const Common::Point police(74, 160);
@@ -18416,14 +18541,16 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	const bool towerMuseum = scriptName.equalsIgnoreCase("C41A.AEX") || towerAnnex;
 	const bool thirdCity = scriptName.equalsIgnoreCase("C29A.AEX") || scriptName.equalsIgnoreCase("C30A.AEX") ||
 	                       scriptName.equalsIgnoreCase("C30B.AEX") ||
-	                       scriptName.equalsIgnoreCase("C31A.AEX") || scriptName.equalsIgnoreCase("C40.AEX");
+	                       scriptName.equalsIgnoreCase("C31A.AEX") || scriptName.equalsIgnoreCase("C32B.AEX") ||
+	                       scriptName.equalsIgnoreCase("C39B.AEX") || scriptName.equalsIgnoreCase("C40.AEX");
 	const bool tunnels = scriptName.equalsIgnoreCase("C35B.AEX");
 	if (!tunnels && !crypt)
 		_compass.free();
+	const bool secretRooms = scriptName.equalsIgnoreCase("C37B.AEX") || scriptName.equalsIgnoreCase("C38B.AEX");
 	const bool santini = scriptName.equalsIgnoreCase("C33A.AEX");
 	const bool timedExterior = scriptName.equalsIgnoreCase("C26A.AEX") || scriptName.equalsIgnoreCase("C22B.AEX");
 	if (!singlePass && (ownOffice || firstLocation || depot || library || club || ernie || encounter || school ||
-	                   residence || office || apartment || c26b || c22c || museum || timedExterior || thirdCity || santini || tunnels ||
+	                   residence || office || apartment || c26b || c22c || museum || timedExterior || thirdCity || santini || tunnels || secretRooms ||
 	                   firstDream || poolDream || towerMuseum || vault || chase || crypt || temple || runeChamber || airBase || train ||
 	                   losAngeles)) {
 		const auto *view = findView(sceneScript, panorama, media);
@@ -18440,7 +18567,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 		                         view->name.equalsIgnoreCase("N3"))) ||
 		             (towerAnnex && (view->name.equalsIgnoreCase("N4") || view->name.equalsIgnoreCase("N5"))) ||
 		             (vault && (view->name.equalsIgnoreCase("N1") || view->name.equalsIgnoreCase("N2"))) ||
-		             chase || crypt || temple || runeChamber || airBase || train || losAngeles || tunnels ||
+		             chase || crypt || temple || runeChamber || airBase || train || losAngeles || tunnels || secretRooms ||
 		             (c22c && (view->name.equalsIgnoreCase("N1") || view->name.equalsIgnoreCase("N2") ||
 		                       view->name.equalsIgnoreCase("C22N3"))) ||
 		             (timedExterior && (view->name.equalsIgnoreCase("C26N0") || view->name.equalsIgnoreCase("C22N0"))) ||
@@ -18781,7 +18908,8 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 						     isPanoramaPuzzleCall(call) ||
 						     supportsScriptTransfer(mapPlan) || supportsMovieTransfer(mapPlan) || supportsGameEnd(mapPlan) ||
 						     supportsPanoramaInsert(mapPlan) || isTunnelLever(*interactiveView, mapPlan) ||
-						     isTunnelFanSwitch(*interactiveView, mapPlan) || startsBaggageTimer(*interactiveView, mapPlan))) {
+						     isTunnelFanSwitch(*interactiveView, mapPlan) ||
+						     isGrateCinematic(*interactiveView, mapPlan) || startsBaggageTimer(*interactiveView, mapPlan))) {
 							if (!stillImage)
 								decoder.pauseVideo(true);
 							interaction.currentFrame = frame;
@@ -19968,6 +20096,31 @@ bool BlackDahliaEngine::runExtendedDiagnostics(Common::FSDirectory &data, int bo
 		if (!verified || !showAntechamberBars(data, section, _flags, 231, bootMode == 149) ||
 		    (bootMode == 149 && !_flags[231]))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare le leve di C38B.");
+	} else if (bootMode == 151 || bootMode == 152) {
+		AgesPanorama tunnels, chamber;
+		const auto section = readDiscSection(data, 6);
+		Common::Array<Audio::SoundHandle> samples;
+		const bool entered = bootMode == 151 ?
+			runScriptChain(data, "cd3b", {}, "c34a", section, _flags, _sceneFlags, tunnels, samples) :
+			loadGameState(63).getCode() == Common::kNoError && consumeLoadedGame(data, tunnels);
+		for (auto &sample : samples)
+			_mixer->stopHandle(sample);
+		if (!entered || !_flags.getValOrDefault(6) || !verifyGraveyardAntechamber(data, tunnels, chamber)) {
+			result = Common::Error(Common::kUnknownError, "Impossibile raggiungere C39B.");
+		} else if (bootMode == 152) {
+			_savePanorama = chamber;
+			_saveAvailable = true;
+			result = saveGameState(61, "C39B");
+			_saveAvailable = false;
+		}
+	} else if (bootMode == 153) {
+		const auto section = readDiscSection(data, 6);
+		AgesPanorama chamber, museum;
+		Common::Array<Audio::SoundHandle> samples;
+		_flags[6] = _flags[59] = _flags[232] = true;
+		if (section.empty() || !runScriptChain(data, "c39b", {}, "c38b", section, _flags, _sceneFlags, chamber, samples) ||
+		    !verifyGraveyardGrate(data, chamber, museum))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare la grata di C39B.");
 	} else if (bootMode == 155) {
 		if (!verifyGraveyardFan(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare l'interruttore di C35B.");
