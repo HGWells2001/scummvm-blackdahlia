@@ -1009,8 +1009,10 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 				pending.actions.push_back({AgesEntryAction::kLoadCursor, Common::move(media), argument});
 				break;
 			}
-			if (command == 32 && argument == 230 && record[8] == 1 && !READ_LE_UINT16(record + 9)) {
-				pending.actions.push_back({AgesEntryAction::kPipeValves, {}, argument});
+			if (((command == 32 && argument == 230) || (command == 34 && argument == 231)) &&
+			    record[8] == 1 && !READ_LE_UINT16(record + 9)) {
+				const auto kind = command == 32 ? AgesEntryAction::kPipeValves : AgesEntryAction::kAntechamberBars;
+				pending.actions.push_back({kind, {}, argument});
 				if (call)
 					suspend = {AgesCall::kCommand, pc->offset, init.offset, command, choiceEnd};
 				break;
@@ -1208,17 +1210,13 @@ bool AgesScript::resolveNavigation(const AgesEvent &event, const AgesFlags &flag
 		case kBlockTransfer:
 		case kCall:
 		case 0x11: // Disable hotspot in the view being left.
-		case 0x22: // Fade before a cut to the next view.
+		case 0x22: // Fade during a cut to the next view.
+		case 0x26: // Stop a scene sample during the transition.
+		case 0x27:
+		case 0x2d: // Clear the screen or the movie viewport.
 		case kMovieRecord:
 		case kEndBlock:
 			break;
-		case 0x2d: {
-			const byte *record = bytes + instruction.offset;
-			if (instruction.end - instruction.offset != 15 || READ_LE_UINT16(record + 9) ||
-			    READ_LE_UINT16(record + 11))
-				return false;
-			break;
-		}
 		default:
 			return false;
 		}
@@ -1293,7 +1291,8 @@ Common::Array<AgesViewLink> AgesScript::getLinkedViews(const AgesBlock &view, co
 				hasAssignments = true;
 				continue;
 			}
-			if (resolved && (instruction.opcode == 0x11 || instruction.opcode == 0x22 || instruction.opcode == 0x2d))
+			if (resolved && (instruction.opcode == 0x11 || instruction.opcode == 0x22 ||
+			                 instruction.opcode == 0x26 || instruction.opcode == 0x27 || instruction.opcode == 0x2d))
 				continue;
 			const byte *record = _bytes.data() + instruction.offset;
 			const uint16 size = instruction.end - instruction.offset;

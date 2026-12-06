@@ -38,6 +38,7 @@ fixtures.add_argument("--subtitles", action="store_true", help="test the subtitl
 fixtures.add_argument("--inventory-scroll", action="store_true", help="test the original inventory list and scroll buttons")
 fixtures.add_argument("--window-shutter", action="store_true", help="test the original P29 shutter drag")
 fixtures.add_argument("--pipe-valves", action="store_true", help="test the original P32 valve drag and solution")
+fixtures.add_argument("--antechamber-bars", action="store_true", help="test the original P34 lever clicks and bars")
 args = parser.parse_args()
 if args.telegram_save and (args.fullscreen or args.backend != "opengl"):
     parser.error("The P68 inventory test uses a windowed OpenGL build")
@@ -86,6 +87,9 @@ elif args.window_shutter:
 elif args.pipe_valves:
     startup = "--boot-param=147"
     ready = "opened original P32 pipe valves"
+elif args.antechamber_bars:
+    startup = "--boot-param=150"
+    ready = "opened original P34 antechamber bars"
 p = subprocess.Popen(
     [args.exe, f"--path={args.data}", f"--config={ini}", f"--savepath={work}",
      f"--logfile={log}", "--debuglevel=1",
@@ -325,6 +329,20 @@ try:
         assert p.wait(timeout=8) == 0
         assert "solved original P32 pipe valves" in content()
         print("Original P32 tested with the mouse, including the stop, gauge changes and full solution.")
+    elif args.antechamber_bars:
+        bar = (*position(314, 81), *position(358, 117))
+        verify((190, 130), (430, 250))
+        move(560, 430)
+        initial = capture().crop(bar)
+        click(351, 255)
+        move(560, 430)
+        wait_for(lambda: ImageChops.difference(initial, capture().crop(bar)).getbbox())
+        for point in ((257, 290), (319, 365), (321, 177)):
+            time.sleep(1.2)
+            click(*point)
+        assert p.wait(timeout=8) == 0
+        assert "solved original P34 antechamber bars" in content()
+        print("Original P34 tested with the mouse, including the moving bars and full solution.")
     elif args.inventory_scroll:
         click(571, 413)
         wait_for(lambda: "played the original inventory rejection sound" in content())

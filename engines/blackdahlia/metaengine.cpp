@@ -407,11 +407,14 @@ private:
 	                      uint16 resultFlag, bool verifyOnly);
 	bool showDoorSymbols(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
 	                     uint16 resultFlag, bool verifyOnly);
+	bool showAntechamberBars(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
+	                         uint16 resultFlag, bool verifyOnly = false);
 	bool showPipeValves(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
 	                    uint16 resultFlag, bool verifyOnly = false);
 	bool showWindowShutter(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
 	                       uint16 window, uint16 resultFlag, bool verifyOnly);
 	bool verifySantiniShutters(Common::FSDirectory &data, const AgesPanorama *arrival = nullptr);
+	bool verifyGraveyardTunnels(Common::FSDirectory &data, const AgesPanorama *arrival = nullptr, AgesPanorama *departure = nullptr);
 	bool runExtendedDiagnostics(Common::FSDirectory &data, int bootMode, Common::Error &result);
 	bool verifyC29Sullivan(Common::FSDirectory &data, AgesPanorama *departure = nullptr);
 	bool verifyC31Casefile(Common::FSDirectory &data, const AgesPanorama *arrival = nullptr, AgesPanorama *departure = nullptr);
@@ -1676,6 +1679,8 @@ bool BlackDahliaEngine::consumeLoadedGame(Common::FSDirectory &data, AgesPanoram
 	const bool chase = script.equalsIgnoreCase("e05.aex");
 	const bool crypt = script.equalsIgnoreCase("e07.aex");
 	_compass.free();
+	if (script.equalsIgnoreCase("c35b.aex") && !loadCompass(data))
+		return false;
 	if (chase || crypt || script.equalsIgnoreCase("c23c.aex")) {
 		const auto section = saved->panorama.media.getParent();
 		if (!applyLightingAction(data, section, {AgesEntryAction::kLoadLightingTable, crypt ? "E07.LTB" : chase ? "E05.LTB" : "C23.LTB"}) ||
@@ -4905,7 +4910,7 @@ static bool isPanoramaDocumentCall(const AgesScript &script, const AgesCall &cal
 }
 
 static bool isPanoramaPuzzleCall(const AgesCall &call) {
-	return call.kind == AgesCall::kCommand && (call.target == 21 || call.target == 27 || call.target == 29 || call.target == 32 || call.target == 35 ||
+	return call.kind == AgesCall::kCommand && (call.target == 21 || call.target == 27 || call.target == 29 || call.target == 32 || call.target == 34 || call.target == 35 ||
 	       call.target == 38 || call.target == 39 || call.target == 40 || call.target == 41 || call.target == 42 ||
 	       call.target == 44 || call.target == 73);
 }
@@ -5601,6 +5606,10 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 				break;
 			case AgesEntryAction::kTelescopeView:
 				if (!showTelescopeView(data, section, flags, action.first, testDetail))
+					return false;
+				break;
+			case AgesEntryAction::kAntechamberBars:
+				if (!showAntechamberBars(data, section, flags, action.first, testDetail))
 					return false;
 				break;
 			case AgesEntryAction::kPipeValves:
@@ -6634,8 +6643,6 @@ bool BlackDahliaEngine::walkScriptView(Common::FSDirectory &data, const Common::
 	Common::Array<Common::Path> movies;
 	int centering = -1;
 	int centeringY = -1;
-	int fade = -1;
-	int clear = -1;
 	for (const auto &action : walk.actions) {
 		switch (action.kind) {
 		case AgesEntryAction::kSetCentering:
@@ -6662,10 +6669,9 @@ bool BlackDahliaEngine::walkScriptView(Common::FSDirectory &data, const Common::
 			// Walking is modal and the destination initializes its own hotspots.
 			break;
 		case AgesEntryAction::kBlackPalette:
-			fade = action.first;
-			break;
+		case AgesEntryAction::kFillRectangle:
+		case AgesEntryAction::kStopSample:
 		case AgesEntryAction::kClearScreen:
-			clear = action.first;
 			break;
 		case AgesEntryAction::kPlayMovie: {
 			const bool iavf = isLocalName(action.media, ".tsh");
@@ -6678,6 +6684,7 @@ bool BlackDahliaEngine::walkScriptView(Common::FSDirectory &data, const Common::
 			break;
 		}
 		default:
+			debug(1, "Black Dahlia: unsupported walk action %u in %s", uint(action.kind), view.name.c_str());
 			return false;
 		}
 	}
@@ -6699,20 +6706,42 @@ bool BlackDahliaEngine::walkScriptView(Common::FSDirectory &data, const Common::
 		const int shift = ((centering - kWidth / 2) % width + width) % width;
 		presentPanorama(*source, shift, nullptr, centeringY);
 	}
-	if (fade >= 0)
-		fadePaletteToBlack(fade);
-	if (clear >= 0) {
-		_system->fillScreen(clear);
-		_system->updateScreen();
-	}
 	uint movieIndex = 0;
 	for (const auto &action : walk.actions) {
-		if (action.kind == AgesEntryAction::kSetSubtitle)
+		switch (action.kind) {
+		case AgesEntryAction::kBlackPalette:
+			fadePaletteToBlack(action.first);
+			break;
+		case AgesEntryAction::kStopSample:
+			if (_sceneAmbientPath.baseName().equalsIgnoreCase(action.media)) {
+				_mixer->stopHandle(_sceneAmbient);
+				_sceneAmbientPath.clear();
+			}
+			if (state.loopName.equalsIgnoreCase(action.media)) {
+				_mixer->stopHandle(state.sound);
+				state.loopName.clear();
+			}
+			break;
+		case AgesEntryAction::kFillRectangle:
+			_system->fillScreen(action.bounds, action.first);
+			_system->updateScreen();
+			break;
+		case AgesEntryAction::kClearScreen:
+			_system->fillScreen(action.first);
+			_system->updateScreen();
+			break;
+		case AgesEntryAction::kSetSubtitle:
 			setSubtitleTiming(action.first);
-		else if (action.kind == AgesEntryAction::kPlayMovie &&
-		         (shouldQuit() || !playSceneMovie(data, movies[movieIndex++], nullptr, action.subtitle)))
-			return false;
+			break;
+		case AgesEntryAction::kPlayMovie:
+			if (shouldQuit() || !playSceneMovie(data, movies[movieIndex++], nullptr, action.subtitle))
+				return false;
+			break;
+		default:
+			break;
+		}
 	}
+
 	_flags = Common::move(flags);
 	_sceneFlags = Common::move(sceneFlags);
 	next = Common::move(destination);
@@ -12874,6 +12903,209 @@ bool BlackDahliaEngine::showPipeValves(Common::FSDirectory &data, const Common::
 	return !shouldQuit();
 }
 
+bool BlackDahliaEngine::showAntechamberBars(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
+                                             uint16 resultFlag, bool verifyOnly) {
+	const auto folder = section.join("PUZZLE/P34");
+	const auto pack = folder.appendComponent("PUZZLE.PL");
+	Common::File file;
+	Common::INIFile config;
+	if (!file.open(folder.appendComponent("P34.INI"), data) || !config.loadFromStream(file))
+		return false;
+
+	const uint leverCount = 8, barCount = 6;
+	const int leverFrames = 5, barFrames = 26;
+	const byte unchanged = 99;
+	byte settings[leverCount][barCount];
+	for (uint i = 0; i < leverCount; ++i) {
+		const auto group = Common::String::format("LEVER %u", i);
+		for (uint j = 0; j < barCount; ++j) {
+			Common::String text;
+			if (!config.getKey(Common::String::format("bar %u", j), group, text))
+				return false;
+			text.trim();
+			if (text != "0" && text != "1" && text != "99")
+				return false;
+			settings[i][j] = text == "99" ? unchanged : text[0] - '0';
+		}
+	}
+
+	Common::ScopedPtr<Common::SeekableReadStream> backgroundFile(openPuzzleMember(data, pack, "P34_BG.PCX"));
+	Image::PCXDecoder background;
+	if (!backgroundFile || !background.loadStream(*backgroundFile) ||
+	    background.getSurface()->w != 600 || background.getSurface()->h != 450)
+		return false;
+	const auto palette = background.getPalette();
+	Graphics::ManagedSurface levers[leverCount][leverFrames], bars[barCount][barFrames];
+	const auto preload = [&](const Common::String &name, Graphics::ManagedSurface *frames, uint count) {
+		Video::SmackerDecoder clip;
+		auto *member = openPuzzleMember(data, pack, name);
+		if (!member || !clip.loadStream(member) || clip.getFrameCount() != count)
+			return false;
+		for (uint i = 0; i < count; ++i) {
+			const auto *picture = clip.decodeNextFrame();
+			if (!picture || picture->format.bytesPerPixel != 1 || !clip.getPalette())
+				return false;
+			frames[i].copyFrom(*picture);
+			remapInterfaceBitmap(frames[i], clip.getPalette(), palette, -1);
+		}
+		return true;
+	};
+	for (uint i = 0; i < leverCount; ++i) {
+		if (!preload(Common::String::format("P34_L%u.SMK", i), levers[i], leverFrames))
+			return false;
+	}
+	for (uint i = 0; i < barCount; ++i) {
+		if (!preload(Common::String::format("P34_B%u.SMK", i), bars[i], barFrames))
+			return false;
+	}
+
+	// Hit origin, hit size, lever frame and bar frame from PE 0x498208 to 0x4982f7.
+	const Common::Point origin(20, 15);
+	const Common::Point leverHits[leverCount] = {{219, 261}, {219, 222}, {255, 138}, {286, 138},
+	                                           {309, 222}, {309, 261}, {287, 323}, {260, 323}};
+	const int leverWidths[leverCount] = {40, 40, 29, 29, 46, 46, 25, 25};
+	const int leverHeights[leverCount] = {37, 37, 60, 60, 38, 38, 80, 80};
+	const Common::Point leverPositions[leverCount] = {{218, 260}, {218, 219}, {253, 138}, {285, 138},
+	                                                {311, 221}, {311, 260}, {286, 323}, {255, 323}};
+	const Common::Point barPositions[barCount] = {{180, 257}, {180, 203}, {240, 66}, {294, 66}, {375, 193}, {375, 242}};
+	const Common::Rect exitRegion(20, 15, 620, 42);
+
+	bool leverDown[leverCount] = {}, opened[barCount] = {};
+	int leverFrame[leverCount] = {}, barFrame[barCount] = {};
+	const auto solved = [&]() {
+		for (bool bar : opened) {
+			if (!bar)
+				return false;
+		}
+		return true;
+	};
+	const auto activate = [&](uint lever, bool (&moving)[barCount]) {
+		leverDown[lever] = !leverDown[lever];
+		for (uint bar = 0; bar < barCount; ++bar) {
+			const byte target = settings[lever][bar];
+			moving[bar] = target != unchanged && opened[bar] != bool(target);
+			if (moving[bar])
+				opened[bar] = target != 0;
+		}
+	};
+
+	if (verifyOnly) {
+		bool moving[barCount] = {};
+		if (solved())
+			return false;
+		activate(4, moving);
+		if (!opened[3] || !opened[5] || opened[2])
+			return false;
+		activate(0, moving);
+		if (moving[3] || !opened[3] || !opened[4] || solved())
+			return false;
+		activate(6, moving);
+		activate(3, moving);
+		if (!solved())
+			return false;
+		flags[resultFlag] = true;
+		debug(1, "Black Dahlia: verified all original P34 bars and the lever solution");
+		return true;
+	}
+
+	ScriptMouse mouse(data);
+	if (!mouse.showDefault())
+		return false;
+	Graphics::ManagedSurface screen(kWidth, kHeight, Graphics::PixelFormat::createFormatCLUT8());
+	const auto draw = [&]() {
+		screen.clear(0);
+		screen.blitFrom(*background.getSurface(), origin);
+		for (uint i = 0; i < barCount; ++i)
+			screen.blitFrom(bars[i][barFrame[i]], origin + barPositions[i]);
+		for (uint i = 0; i < leverCount; ++i)
+			screen.blitFrom(levers[i][leverFrame[i]], origin + leverPositions[i]);
+		_system->copyRectToScreen(screen.getPixels(), screen.pitch, 0, 0, kWidth, kHeight);
+		_system->updateScreen();
+	};
+	const auto leverAt = [&](const Common::Point &pos) {
+		for (uint i = 0; i < leverCount; ++i) {
+			const auto local = pos - origin - leverHits[i];
+			if (local.x >= 0 && local.y >= 0 && local.x < leverWidths[i] && local.y < leverHeights[i])
+				return int(i);
+		}
+		return -1;
+	};
+	Audio::SoundHandle effects;
+	const auto play = [&](const char *name) {
+		auto *member = openPuzzleMember(data, pack, name);
+		if (auto *wave = member ? Audio::makeWAVStream(member, DisposeAfterUse::YES) : nullptr) {
+			_mixer->stopHandle(effects);
+			_mixer->playStream(Audio::Mixer::kSFXSoundType, &effects, wave);
+		}
+	};
+	_system->getPaletteManager()->setPalette(palette);
+	draw();
+	debug(1, "Black Dahlia: opened original P34 antechamber bars");
+	int active = -1;
+	bool moving[barCount] = {};
+	int barStep = 0;
+	uint32 nextFrame = 0;
+	bool closed = false;
+	while (!closed && !shouldQuit()) {
+		updateSceneMusic();
+		Common::Event event;
+		while (!closed && _eventMan->pollEvent(event)) {
+			if (event.type == Common::EVENT_MOUSEMOVE) {
+				if (leverAt(event.mouse) >= 0)
+					mouse.select(9);
+				else if (exitRegion.contains(event.mouse))
+					mouse.select(11);
+				else
+					mouse.showDefault();
+			} else if (active < 0 && event.type == Common::EVENT_LBUTTONUP && leverAt(event.mouse) >= 0) {
+				active = leverAt(event.mouse);
+				activate(active, moving);
+				barStep = 0;
+				nextFrame = _system->getMillis() + 50;
+				play("P34LEVER.WAV");
+			} else if (event.type == Common::EVENT_RBUTTONUP ||
+			           (event.type == Common::EVENT_LBUTTONUP && exitRegion.contains(event.mouse)) ||
+			           (event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE)) {
+				closed = true;
+			}
+		}
+		const uint32 now = _system->getMillis();
+		if (!closed && active >= 0 && int32(now - nextFrame) >= 0) {
+			const int target = leverDown[active] ? leverFrames - 1 : 0;
+			int &lever = leverFrame[active];
+			if (lever != target) {
+				lever += leverDown[active] ? 1 : -1;
+				nextFrame = now + 50;
+				if (lever == target && Common::find(moving, moving + barCount, true) != moving + barCount)
+					play("P34STEAM.WAV");
+			} else {
+				++barStep;
+				bool moved = false;
+				for (uint bar = 0; bar < barCount; ++bar) {
+					if (moving[bar]) {
+						barFrame[bar] = opened[bar] ? barStep : barFrames - 1 - barStep;
+						moved = true;
+					}
+				}
+				nextFrame = now + 30;
+				if (!moved || barStep == barFrames - 1)
+					active = -1;
+			}
+			draw();
+			if (active < 0 && solved()) {
+				flags[resultFlag] = true;
+				debug(1, "Black Dahlia: solved original P34 antechamber bars");
+				closed = true;
+			}
+		}
+		mouse.advance(now);
+		_system->updateScreen();
+		_system->delayMillis(10);
+	}
+	_mixer->stopHandle(effects);
+	return !shouldQuit();
+}
+
 bool BlackDahliaEngine::verifySantiniShutters(Common::FSDirectory &data, const AgesPanorama *arrival) {
 	const auto section = readDiscSection(data, 5);
 	const Common::Path path("BDAHLIA/SCRIPT/C33A.AEX");
@@ -12922,6 +13154,76 @@ bool BlackDahliaEngine::verifySantiniShutters(Common::FSDirectory &data, const A
 	}
 	return interact(returned, 0x15c8, noTransfer) && !_flags.getValOrDefault(53) &&
 	       _flags.getValOrDefault(130) && _flags.getValOrDefault(132) && _sceneFlags.getValOrDefault("jp333b2");
+}
+
+bool BlackDahliaEngine::verifyGraveyardTunnels(Common::FSDirectory &data, const AgesPanorama *arrival, AgesPanorama *departure) {
+	const auto section = readDiscSection(data, 6);
+	AgesPanorama current;
+	AgesScript script;
+	Common::Array<Audio::SoundHandle> samples;
+	if (arrival)
+		current = *arrival;
+	const bool entered = !section.empty() &&
+	                     (arrival || runScriptChain(data, "c35b", {}, "c34b", section, _flags, _sceneFlags, current, samples));
+	for (auto &sample : samples)
+		_mixer->stopHandle(sample);
+	if (!entered || current.blockOffset != 0x1f8c || _compass.empty() ||
+	    !loadAgesScript(data, current.script, script))
+		return false;
+
+	const uint16 route[] = {0x2054, 0x23bc, 0x24bf, 0x3257, 0x2626, 0x39a0, 0x3aa3, 0x3e10, 0x3f13, 0x4050};
+	for (uint16 target : route) {
+		const auto *room = findView(script, &current, current.media);
+		if (!room)
+			return false;
+		ViewInteractionState state;
+		bool display = true;
+		if (!enterOfficeView(data, section, script, *room, state, display))
+			return false;
+		Common::Array<Common::String> labels;
+		Common::Array<PanoramaHotspot> regions;
+		const auto links = linkedPanoramas(data, script, &current, current.script, current.media, labels, regions, &_flags, &_sceneFlags);
+		const auto link = Common::find_if(links.begin(), links.end(), [target](const PanoramaLink &candidate) {
+			return candidate.view.blockOffset == target;
+		});
+		AgesPanorama next;
+		if (link == links.end() || !walkScriptView(data, section, script, *room, *link, state, next)) {
+			warning("Black Dahlia: could not walk through C35B from %04x to %04x", current.blockOffset, target);
+			return false;
+		}
+		current = Common::move(next);
+		if (target == 0x3f13) {
+			_savePanorama = current;
+			_saveAvailable = true;
+			const auto saved = saveGameState(62, "C35B compass regression");
+			_saveAvailable = false;
+			AgesPanorama restored;
+			if (saved.getCode() != Common::kNoError || loadGameState(62).getCode() != Common::kNoError ||
+			    !consumeLoadedGame(data, restored) || restored.blockOffset != current.blockOffset ||
+			    restored.entryColumn != current.entryColumn || restored.entryHeading != current.entryHeading ||
+			    restored.horizontalOffset != current.horizontalOffset || _compass.empty())
+				return false;
+			current = Common::move(restored);
+		}
+	}
+	const auto *valves = findView(script, &current, current.media);
+	ViewInteractionState state;
+	bool display = true;
+	AgesPanorama next;
+	if (!valves || !enterOfficeView(data, section, script, *valves, state, display) || _flags.getValOrDefault(230))
+		return false;
+	registerViewHotspot(script, *valves, 0, state);
+	if (!supportsViewHotspot(script, *valves, 0) ||
+	    !runViewCalls(data, section, script, *valves, 0, state, {}, true, current.script, &next) ||
+	    !_flags.getValOrDefault(230) || !_sceneFlags.getValOrDefault("jp336a") ||
+	    !next.script.baseName().equalsIgnoreCase("c37b.aex")) {
+		warning("Black Dahlia: could not continue from the C35B valves");
+		return false;
+	}
+	if (departure)
+		*departure = next;
+	debug(1, "Black Dahlia: verified C35B compass, ten walks, P32 and the transfer to C37B");
+	return true;
 }
 
 bool BlackDahliaEngine::verifyC29Sullivan(Common::FSDirectory &data, AgesPanorama *departure) {
@@ -17911,10 +18213,13 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	const bool thirdCity = scriptName.equalsIgnoreCase("C29A.AEX") || scriptName.equalsIgnoreCase("C30A.AEX") ||
 	                       scriptName.equalsIgnoreCase("C30B.AEX") ||
 	                       scriptName.equalsIgnoreCase("C31A.AEX") || scriptName.equalsIgnoreCase("C40.AEX");
+	const bool tunnels = scriptName.equalsIgnoreCase("C35B.AEX");
+	if (!tunnels && !crypt)
+		_compass.free();
 	const bool santini = scriptName.equalsIgnoreCase("C33A.AEX");
 	const bool timedExterior = scriptName.equalsIgnoreCase("C26A.AEX") || scriptName.equalsIgnoreCase("C22B.AEX");
 	if (!singlePass && (ownOffice || firstLocation || depot || library || club || ernie || encounter || school ||
-	                   residence || office || apartment || c26b || c22c || museum || timedExterior || thirdCity || santini ||
+	                   residence || office || apartment || c26b || c22c || museum || timedExterior || thirdCity || santini || tunnels ||
 	                   firstDream || poolDream || towerMuseum || vault || chase || crypt || temple || runeChamber || airBase || train ||
 	                   losAngeles)) {
 		const auto *view = findView(sceneScript, panorama, media);
@@ -17931,7 +18236,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 		                         view->name.equalsIgnoreCase("N3"))) ||
 		             (towerAnnex && (view->name.equalsIgnoreCase("N4") || view->name.equalsIgnoreCase("N5"))) ||
 		             (vault && (view->name.equalsIgnoreCase("N1") || view->name.equalsIgnoreCase("N2"))) ||
-		             chase || crypt || temple || runeChamber || airBase || train || losAngeles ||
+		             chase || crypt || temple || runeChamber || airBase || train || losAngeles || tunnels ||
 		             (c22c && (view->name.equalsIgnoreCase("N1") || view->name.equalsIgnoreCase("N2") ||
 		                       view->name.equalsIgnoreCase("C22N3"))) ||
 		             (timedExterior && (view->name.equalsIgnoreCase("C26N0") || view->name.equalsIgnoreCase("C22N0"))) ||
@@ -19423,6 +19728,29 @@ bool BlackDahliaEngine::runExtendedDiagnostics(Common::FSDirectory &data, int bo
 		if (!verified || !showPipeValves(data, section, _flags, 230, bootMode == 146) ||
 		    (bootMode == 146 && !_flags[230]))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare le valvole di C35B.");
+	} else if (bootMode == 148) {
+		if (!verifyGraveyardTunnels(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile attraversare il labirinto C35B.");
+	} else if (bootMode == 149 || bootMode == 150) {
+		const auto section = readDiscSection(data, 6);
+		bool verified = !section.empty();
+		if (verified && bootMode == 149) {
+			AgesScript script;
+			AgesSceneFlags scenes;
+			AgesEntryResult plan;
+			AgesCall call;
+			verified = loadAgesScript(data, Common::Path("BDAHLIA/SCRIPT/C38B.AEX"), script);
+			const auto room = Common::find_if(script.blocks.begin(), script.blocks.end(), [](const AgesBlock &block) {
+				return block.kind == 3 && block.offset == 0x066d;
+			});
+			verified = verified && room != script.blocks.end() && script.executeViewEvent(*room, 0, _flags, scenes, plan, &call) &&
+			           call.kind == AgesCall::kCommand && call.target == 34 && call.instruction == 0x0694 &&
+			           plan.actions.size() == 1 && plan.actions[0].kind == AgesEntryAction::kAntechamberBars &&
+			           plan.actions[0].first == 231;
+		}
+		if (!verified || !showAntechamberBars(data, section, _flags, 231, bootMode == 149) ||
+		    (bootMode == 149 && !_flags[231]))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare le leve di C38B.");
 	} else {
 		return false;
 	}
