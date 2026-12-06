@@ -161,3 +161,5 @@
 - Il modo 154 riparte da blackdahlia.061, apre la grata, ottiene l'oggetto 131 di P36, torna da Cassandra, attraversa D04B e verifica l'arrivo a E02. Usa almeno 760 secondi con -SaveFixture per includere i filmati e scrivere .060.
 
 - I modi 166 e 167 avviano rispettivamente le prove interattive della risposta al telefono e al conduttore. Usa python tools/test-document-cursor.py SCUMMVM_EXE GAME_DATA --text-prompt phone e --text-prompt conductor su Windows. Dopo cambiamenti al campo di risposta abbina i modi 18, 23, 36 e 81.
+
+- Il modo 157 riparte da .060, attraversa P38–P42 e raggiunge E07 con torcia e bussola. Il modo 158 riparte da .059, arriva a E11 e risolve P44, usa il sacco raccolto in partita e risolve P2 prima di prendere il pugnale. Usa almeno 600 secondi per includere CIN413B e CIN414A.

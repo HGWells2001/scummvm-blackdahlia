@@ -73,3 +73,5 @@
 - [ ] Confrontare con l'eseguibile originale i rami del secondo sogno e la resa della sala segreta, compreso il ripristino in C41B/N5. Il modo 154 ha verificato il percorso continuo da C39B a E02 e il salvataggio .060 con l'oggetto dei candelabri ottenuto in partita.
 
 - [ ] Confrontare con l'eseguibile originale i colori, la forma del cursore di testo e l'impaginazione del campo di risposta AGES anche nelle altre localizzazioni. I modi 166 e 167 verificano le risposte digitate a C06B e T02 con gli asset del gioco.
+
+- [ ] Confrontare con l'eseguibile originale le varianti delle porte, dell'argano, dei cilindri e delle rune. I modi 157 e 158 verificano il percorso continuo da E02 a E14 e i salvataggi .059 e .058 senza predisporre indizi.

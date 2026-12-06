@@ -340,10 +340,12 @@ private:
 	                     uint16 resultFlag, bool verifyOnly);
 	bool showVaultLock(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
 	                   uint16 resultFlag, bool verifyOnly);
-	bool verifyVault(Common::FSDirectory &data);
-	bool verifyWinchChase(Common::FSDirectory &data, int outcome);
-	bool verifyCryptRoute(Common::FSDirectory &data, bool solveTemple);
-	bool verifyRuneChamber(Common::FSDirectory &data);
+	bool verifyVault(Common::FSDirectory &data, const AgesPanorama *arrival = nullptr, AgesPanorama *departure = nullptr);
+	bool verifyWinchChase(Common::FSDirectory &data, int outcome, const AgesPanorama *arrival = nullptr,
+	                      AgesPanorama *departure = nullptr);
+	bool verifyCryptRoute(Common::FSDirectory &data, bool solveTemple, const AgesPanorama *arrival = nullptr,
+	                      AgesPanorama *departure = nullptr);
+	bool verifyRuneChamber(Common::FSDirectory &data, const AgesPanorama *arrival = nullptr, AgesPanorama *departure = nullptr);
 	bool verifyChurchDialogue(Common::FSDirectory &data);
 	bool verifyAirBase(Common::FSDirectory &data, bool trunkOnly);
 	bool verifyFirstTrain(Common::FSDirectory &data, bool throughSleepers);
@@ -398,7 +400,8 @@ private:
 	bool showRunePuzzle(Common::FSDirectory &data, AgesFlags &flags, bool verifyOnly);
 	bool showTreasureKeys(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
 	                      uint16 resultFlag, bool verifyOnly);
-	bool verifyTreasureKeys(Common::FSDirectory &data, int doorCount);
+	bool verifyTreasureKeys(Common::FSDirectory &data, int doorCount, const AgesPanorama *arrival = nullptr,
+	                        AgesPanorama *departure = nullptr);
 	bool showTreasureWinch(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
 	                       uint16 firstFlag, bool verifyOnly);
 	bool showTreasureGear(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
@@ -14017,14 +14020,16 @@ bool BlackDahliaEngine::verifySecretHall(Common::FSDirectory &data, const AgesPa
 	return true;
 }
 
-bool BlackDahliaEngine::verifyVault(Common::FSDirectory &data) {
+bool BlackDahliaEngine::verifyVault(Common::FSDirectory &data, const AgesPanorama *arrival, AgesPanorama *departure) {
 	const auto section = readDiscSection(data, 7);
 	AgesPanorama entrance;
+	if (arrival)
+		entrance = *arrival;
 	Common::Array<Audio::SoundHandle> samples;
 	AgesScript script;
 	Common::String entryNote;
 	if (section.empty() || !readGameText(data, 326, entryNote) ||
-	    !runScriptChain(data, "e02", {}, "cd4", section, _flags, _sceneFlags, entrance, samples) ||
+	    (!arrival && !runScriptChain(data, "e02", {}, "cd4", section, _flags, _sceneFlags, entrance, samples)) ||
 	    entrance.blockOffset != 0x1656 || Common::find(_notebook.begin(), _notebook.end(), entryNote) == _notebook.end() ||
 	    !loadAgesScript(data, entrance.script, script))
 		return false;
@@ -14045,15 +14050,20 @@ bool BlackDahliaEngine::verifyVault(Common::FSDirectory &data) {
 	    !_flags.getValOrDefault(234) || !passage.script.baseName().equalsIgnoreCase("e03.aex"))
 		return false;
 	debug(1, "Black Dahlia: verified E02's detail, delegated lock hotspot and transfer into E03");
+	if (departure)
+		*departure = passage;
 	return true;
 }
 
-bool BlackDahliaEngine::verifyTreasureKeys(Common::FSDirectory &data, int doorCount) {
+bool BlackDahliaEngine::verifyTreasureKeys(Common::FSDirectory &data, int doorCount, const AgesPanorama *arrival,
+                                            AgesPanorama *departure) {
 	const auto section = readDiscSection(data, 7);
 	AgesPanorama entrance;
+	if (arrival)
+		entrance = *arrival;
 	Common::Array<Audio::SoundHandle> samples;
 	AgesScript script;
-	if (section.empty() || !runScriptChain(data, "e03", {}, "e02", section, _flags, _sceneFlags, entrance, samples) ||
+	if (section.empty() || (!arrival && !runScriptChain(data, "e03", {}, "e02", section, _flags, _sceneFlags, entrance, samples)) ||
 	    entrance.blockOffset != 0x0b16 || !loadAgesScript(data, entrance.script, script))
 		return false;
 	const auto *room = findView(script, &entrance, entrance.media);
@@ -14100,16 +14110,21 @@ bool BlackDahliaEngine::verifyTreasureKeys(Common::FSDirectory &data, int doorCo
 			return false;
 		}
 		debug(1, "Black Dahlia: verified the third E03 door and the transfer to E05");
+		if (departure)
+			*departure = next;
 	}
 	return true;
 }
 
-bool BlackDahliaEngine::verifyWinchChase(Common::FSDirectory &data, int outcome) {
+bool BlackDahliaEngine::verifyWinchChase(Common::FSDirectory &data, int outcome, const AgesPanorama *arrival,
+                                          AgesPanorama *departure) {
 	const auto section = readDiscSection(data, 7);
 	AgesPanorama current;
+	if (arrival)
+		current = *arrival;
 	Common::Array<Audio::SoundHandle> samples;
 	AgesScript script;
-	if (section.empty() || !runScriptChain(data, "e05", {}, "e03", section, _flags, _sceneFlags, current, samples) ||
+	if (section.empty() || (!arrival && !runScriptChain(data, "e05", {}, "e03", section, _flags, _sceneFlags, current, samples)) ||
 	    current.blockOffset != 0x0ca9 || _lightingTable.empty() || _flashlightFrames.empty() ||
 	    !loadAgesScript(data, current.script, script))
 		return false;
@@ -14194,6 +14209,8 @@ bool BlackDahliaEngine::verifyWinchChase(Common::FSDirectory &data, int outcome)
 		    _flashlightFrames.size() != 11 || _compass.empty() || !previewScene(data, 1, &next))
 			return false;
 		debug(1, "Black Dahlia: verified the escape from E05 and the torch and compass of E07");
+		if (departure)
+			*departure = next;
 		return true;
 	}
 	if (!result.storyEnded || !next.script.empty() || !_sceneFlags.getValOrDefault("e05lose")) {
@@ -14205,12 +14222,15 @@ bool BlackDahliaEngine::verifyWinchChase(Common::FSDirectory &data, int outcome)
 	return true;
 }
 
-bool BlackDahliaEngine::verifyCryptRoute(Common::FSDirectory &data, bool solveTemple) {
+bool BlackDahliaEngine::verifyCryptRoute(Common::FSDirectory &data, bool solveTemple, const AgesPanorama *arrival,
+                                           AgesPanorama *departure) {
 	AgesPanorama current;
+	if (arrival)
+		current = *arrival;
 	Common::Array<Audio::SoundHandle> samples;
 	const auto section = readDiscSection(data, 8);
 	AgesScript script;
-	if (section.empty() || !runScriptChain(data, "e07", {}, "e05", section, _flags, _sceneFlags, current, samples) ||
+	if (section.empty() || (!arrival && !runScriptChain(data, "e07", {}, "e05", section, _flags, _sceneFlags, current, samples)) ||
 	    current.blockOffset != 0x3e7e || !loadAgesScript(data, current.script, script))
 		return false;
 	static const uint16 destinations[] = {0x3f5b, 0x55f3, 0x5712, 0x446f, 0x58f1};
@@ -14270,8 +14290,11 @@ bool BlackDahliaEngine::verifyCryptRoute(Common::FSDirectory &data, bool solveTe
 		return false;
 	}
 	debug(1, "Black Dahlia: verified the crypt route through E07/N19 to the third temple door");
-	if (!solveTemple)
+	if (!solveTemple) {
+		if (departure)
+			*departure = temple;
 		return true;
+	}
 	if (!loadAgesScript(data, temple.script, script))
 		return false;
 	const auto *hall = findView(script, &temple, temple.media);
@@ -14332,14 +14355,19 @@ bool BlackDahliaEngine::verifyCryptRoute(Common::FSDirectory &data, bool solveTe
 	if (!destination.script.baseName().equalsIgnoreCase("e13.aex") || destination.blockOffset != 0x1371)
 		return false;
 	debug(1, "Black Dahlia: verified all four temple cylinder hotspots, their persistence, and transfer to E13");
+	if (departure)
+		*departure = destination;
 	return true;
 }
 
-bool BlackDahliaEngine::verifyRuneChamber(Common::FSDirectory &data) {
+bool BlackDahliaEngine::verifyRuneChamber(Common::FSDirectory &data, const AgesPanorama *arrival,
+                                           AgesPanorama *departure) {
 	AgesPanorama current;
+	if (arrival)
+		current = *arrival;
 	Common::Array<Audio::SoundHandle> samples;
 	AgesScript script;
-	if (!runScriptChain(data, "e13", {}, "e11", readDiscSection(data, 8), _flags, _sceneFlags, current, samples) ||
+	if ((!arrival && !runScriptChain(data, "e13", {}, "e11", readDiscSection(data, 8), _flags, _sceneFlags, current, samples)) ||
 	    current.blockOffset != 0x1371 || !loadAgesScript(data, current.script, script))
 		return false;
 	const auto section = current.media.getParent();
@@ -14406,7 +14434,10 @@ bool BlackDahliaEngine::verifyRuneChamber(Common::FSDirectory &data) {
 		return handled;
 	};
 	AgesPanorama destination;
-	_flags[104] = true; // The rune bag is collected earlier in the story.
+	if (!arrival)
+		_flags[104] = true; // Standalone fixture for the bag recovered from Helen.
+	if (!_flags.getValOrDefault(104))
+		return false;
 	if (!walk(0x14d6) || !click(0x1748, destination) || !_flags.getValOrDefault(104))
 		return false;
 	if (!showRunePuzzle(data, _flags, true) || !_flags.getValOrDefault(220))
@@ -14446,6 +14477,8 @@ bool BlackDahliaEngine::verifyRuneChamber(Common::FSDirectory &data) {
 	    !destination.script.baseName().equalsIgnoreCase("E14.AEX") || destination.blockOffset != 0x2076)
 		return false;
 	debug(1, "Black Dahlia: verified E13 rune windows, goggles and dagger, and transfer to E14");
+	if (departure)
+		*departure = destination;
 	return true;
 }
 
@@ -20298,6 +20331,30 @@ bool BlackDahliaEngine::runExtendedDiagnostics(Common::FSDirectory &data, int bo
 	} else if (bootMode == 156) {
 		if (!verifyGraveyardLevers(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare le leve del labirinto C35B.");
+	} else if (bootMode == 157) {
+		AgesPanorama vault, treasure, winch, crypt;
+		if (loadGameState(60).getCode() != Common::kNoError || !consumeLoadedGame(data, vault) ||
+		    !vault.script.baseName().equalsIgnoreCase("e02.aex") || !verifyVault(data, &vault, &treasure) ||
+		    !verifyTreasureKeys(data, 3, &treasure, &winch) || !verifyWinchChase(data, 2, &winch, &crypt)) {
+			result = Common::Error(Common::kUnknownError, "Impossibile proseguire da E02 a E07.");
+		} else {
+			_savePanorama = crypt;
+			_saveAvailable = true;
+			result = saveGameState(59, "E07");
+			_saveAvailable = false;
+		}
+	} else if (bootMode == 158) {
+		AgesPanorama crypt, runes, church;
+		if (loadGameState(59).getCode() != Common::kNoError || !consumeLoadedGame(data, crypt) ||
+		    !crypt.script.baseName().equalsIgnoreCase("e07.aex") || !verifyCryptRoute(data, true, &crypt, &runes) ||
+		    !verifyRuneChamber(data, &runes, &church)) {
+			result = Common::Error(Common::kUnknownError, "Impossibile proseguire da E07 a E14.");
+		} else {
+			_savePanorama = church;
+			_saveAvailable = true;
+			result = saveGameState(58, "E14");
+			_saveAvailable = false;
+		}
 	} else {
 		return false;
 	}
