@@ -411,9 +411,10 @@ private:
 	bool verifyC15Transfer(Common::FSDirectory &data, bool revisit, const AgesPanorama *arrival = nullptr);
 	bool verifyC18Cart(Common::FSDirectory &data, const AgesPanorama *arrival = nullptr, AgesPanorama *departure = nullptr);
 	bool verifyC19Vase(Common::FSDirectory &data, const AgesPanorama *arrival = nullptr, AgesPanorama *departure = nullptr);
-	bool verifyC19Armoire(Common::FSDirectory &data);
+	bool verifyC19Armoire(Common::FSDirectory &data, const AgesPanorama *arrival = nullptr);
 	bool verifyC17Phone(Common::FSDirectory &data, AgesPanorama *departure = nullptr);
 	bool verifyContinuousC19(Common::FSDirectory &data, const AgesPanorama &c13a);
+	bool verifyContinuousSecondCityEnd(Common::FSDirectory &data, const AgesPanorama &c19a);
 	bool visitEncounter(Common::FSDirectory &data, const AgesPanorama &current, const AgesScript &script,
 	                    const AgesBlock &view, AgesPanorama &next, int testShot = 0, uint16 testHotspot = 0);
 	bool moveEncounter(Common::FSDirectory &data, const AgesPanorama &current, const AgesScript &script,
@@ -8005,6 +8006,86 @@ bool BlackDahliaEngine::verifyContinuousC19(Common::FSDirectory &data, const Age
 	_savePanorama = vase;
 	_saveAvailable = true;
 	const auto checkpoint = saveGameState(71, "C19A");
+	_saveAvailable = false;
+	return checkpoint.getCode() == Common::kNoError;
+}
+
+bool BlackDahliaEngine::verifyContinuousSecondCityEnd(Common::FSDirectory &data, const AgesPanorama &c19a) {
+	const auto section = readDiscSection(data, 3);
+	AgesScript apartment;
+	if (section.empty() || !c19a.script.baseName().equalsIgnoreCase("c19a.aex") || c19a.blockOffset != 0x118f ||
+	    !_flags.getValOrDefault(111) || !_flags.getValOrDefault(118) ||
+	    !loadAgesScript(data, c19a.script, apartment))
+		return false;
+	bool display = true;
+	const auto walk = [&](const AgesScript &script, const AgesPanorama &from, uint16 destination, AgesPanorama &next) {
+		const auto *room = findView(script, &from, from.media);
+		ViewInteractionState state;
+		Image::PCXDecoder backdrop;
+		if (!room || !loadSceneImage(data, from.media, backdrop, true) ||
+		    !enterOfficeView(data, section, script, *room, state, display))
+			return false;
+		Common::Array<Common::String> labels;
+		Common::Array<PanoramaHotspot> regions;
+		const auto links = linkedPanoramas(data, script, &from, from.script, from.media, labels, regions, &_flags, &_sceneFlags);
+		const auto link = Common::find_if(links.begin(), links.end(), [destination](const PanoramaLink &candidate) {
+			return candidate.view.blockOffset == destination;
+		});
+		return link != links.end() && walkScriptView(data, section, script, *room, *link, state, next, backdrop.getSurface());
+	};
+	AgesPanorama hall;
+	if (!walk(apartment, c19a, 0x0ebe, hall) || !verifyC19Armoire(data, &hall))
+		return false;
+
+	const auto travel = [&](const char *from, const Common::Point &photo, const char *target, AgesPanorama &next) {
+		Common::String selected;
+		if (!showWorldMap(data, from, selected, &photo) || !selected.equalsIgnoreCase(target))
+			return false;
+		Common::Array<Audio::SoundHandle> samples;
+		const bool entered = runScriptChain(data, selected, {}, from, section, _flags, _sceneFlags, next, samples);
+		for (auto &sample : samples)
+			_mixer->stopHandle(sample);
+		return entered;
+	};
+	const auto dialogue = [&](const AgesPanorama &current, uint index, const Common::Array<uint16> &choices) {
+		AgesScript script;
+		if (!loadAgesScript(data, current.script, script))
+			return false;
+		const auto *room = findView(script, &current, current.media);
+		ViewInteractionState state;
+		if (!room || index >= room->events.size() || !enterOfficeView(data, section, script, *room, state, display))
+			return false;
+		registerViewHotspot(script, *room, index, state);
+		for (auto choice : choices)
+			if (!runViewCalls(data, section, script, *room, index, state, {choice}))
+				return false;
+		return true;
+	};
+	const Common::Point housePhoto(100, 330), newsPhoto(392, 276), c15Photo(280, 360);
+	AgesPanorama outside, bedroom, news, c15a, revisit, next;
+	AgesScript house;
+	if (!travel("c19a", housePhoto, "c16a.aex", outside) || !loadAgesScript(data, outside.script, house) ||
+	    !walk(house, outside, 0x0b90, bedroom))
+		return false;
+	const auto *lock = house.findDetail(0x0d58);
+	if (!lock || inventorySignal(data, 119, lock->name, _flags, _sceneFlags).empty() ||
+	    !showDresserLock(data, section, house, *lock, true, 0) || !_flags.getValOrDefault(112)) {
+		warning("Black Dahlia: could not recover the tooth from C16A with the key from the strongbox");
+		return false;
+	}
+	if (!travel("c16a", newsPhoto, "c13a.aex", news) || !dialogue(news, 2, {0x1d29, 0x1d51}) ||
+	    !_flags.getValOrDefault(38) || !travel("c13a", c15Photo, "c15a.aex", c15a) ||
+	    !c15a.script.baseName().equalsIgnoreCase("c15a.aex") || !dialogue(c15a, 1, {0x1651, 0x1687, 0x16af}) ||
+	    !travel("c15a", newsPhoto, "c13a.aex", revisit) || !travel("c13a", c15Photo, "c15a.aex", next) ||
+	    !next.script.baseName().equalsIgnoreCase("c15b.aex") || next.blockOffset != 0x0d90 ||
+	    !_flags.getValOrDefault(3) || !_flags.getValOrDefault(40) || !previewScene(data, 19, &next)) {
+		warning("Black Dahlia: could not complete the original invitation and interview route to CD2B");
+		return false;
+	}
+	debug(1, "Black Dahlia: verified continuous progress from the C19A invitation to CD2B");
+	_savePanorama = next;
+	_saveAvailable = true;
+	const auto checkpoint = saveGameState(70, "CD2B");
 	_saveAvailable = false;
 	return checkpoint.getCode() == Common::kNoError;
 }
@@ -16068,20 +16149,24 @@ bool BlackDahliaEngine::verifyC19Vase(Common::FSDirectory &data, const AgesPanor
 	return true;
 }
 
-bool BlackDahliaEngine::verifyC19Armoire(Common::FSDirectory &data) {
+bool BlackDahliaEngine::verifyC19Armoire(Common::FSDirectory &data, const AgesPanorama *arrival) {
 	const auto section = readDiscSection(data, 3);
 	const Common::Path path("BDAHLIA/SCRIPT/C19A.AEX");
 	AgesScript script;
-	_flags[118] = true; // Awarded by the floorboard in C16A.
+	if (!arrival)
+		_flags[118] = true; // Awarded by the floorboard in C16A.
 	if (section.empty() || !inspectInventoryDocument(data, 118, true) || !_flags.getValOrDefault(114) ||
 	    !loadAgesScript(data, path, script))
 		return false;
-	const AgesPanorama current{path, section.appendComponent("C19S1.PCX"), 0x0ebe};
+	const AgesPanorama current = arrival ? *arrival : AgesPanorama{path, section.appendComponent("C19S1.PCX"), 0x0ebe};
 	const auto *room = findView(script, &current, current.media);
 	const uint armoire = 4;
 	ViewInteractionState state;
-	state.enabled[armoire] = true;
-	if (!room || !supportsViewHotspot(script, *room, armoire) ||
+	bool display = true;
+	if (!room || (arrival && !enterOfficeView(data, section, script, *room, state, display)))
+		return false;
+	registerViewHotspot(script, *room, armoire, state);
+	if (!state.enabled.getValOrDefault(armoire) ||
 	    !runViewCalls(data, section, script, *room, armoire, state, {}, true) ||
 	    !_flags.getValOrDefault(109) || !_sceneFlags.getValOrDefault("cin2d1c")) {
 		warning("Black Dahlia: could not open the armoire and recover the invitation");
@@ -18504,6 +18589,11 @@ Common::Error BlackDahliaEngine::run() {
 		if (loadGameState(72).getCode() != Common::kNoError || !consumeLoadedGame(data, c13a) ||
 		    !verifyContinuousC19(data, c13a))
 			result = Common::Error(Common::kUnknownError, "Impossibile proseguire da C13A a C19A.");
+	} else if (bootMode == 132) {
+		AgesPanorama c19a;
+		if (loadGameState(71).getCode() != Common::kNoError || !consumeLoadedGame(data, c19a) ||
+		    !verifyContinuousSecondCityEnd(data, c19a))
+			result = Common::Error(Common::kUnknownError, "Impossibile proseguire da C19A a CD2B.");
 	} else if (bootMode == 20) {
 		if (!verifySaves(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare i salvataggi.");
