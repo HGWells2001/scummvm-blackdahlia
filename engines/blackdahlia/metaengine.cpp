@@ -404,6 +404,9 @@ private:
 	                      uint16 resultFlag, bool verifyOnly);
 	bool showDoorSymbols(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
 	                     uint16 resultFlag, bool verifyOnly);
+	bool showWindowShutter(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
+	                       uint16 window, uint16 resultFlag, bool verifyOnly);
+	bool runExtendedDiagnostics(Common::FSDirectory &data, int bootMode, Common::Error &result);
 	bool verifyC29Sullivan(Common::FSDirectory &data);
 	bool verifyC31Casefile(Common::FSDirectory &data);
 	bool verifyDelayedViewEvents(Common::FSDirectory &data);
@@ -4878,7 +4881,7 @@ static bool isPanoramaDocumentCall(const AgesScript &script, const AgesCall &cal
 }
 
 static bool isPanoramaPuzzleCall(const AgesCall &call) {
-	return call.kind == AgesCall::kCommand && (call.target == 21 || call.target == 27 || call.target == 35 ||
+	return call.kind == AgesCall::kCommand && (call.target == 21 || call.target == 27 || call.target == 29 || call.target == 35 ||
 	       call.target == 38 || call.target == 39 || call.target == 40 || call.target == 41 || call.target == 42 ||
 	       call.target == 44 || call.target == 73);
 }
@@ -5563,6 +5566,10 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 				break;
 			case AgesEntryAction::kTelescopeDials:
 				if (!showTelescopeDials(data, section, testDetail))
+					return false;
+				break;
+			case AgesEntryAction::kWindowShutters:
+				if (!showWindowShutter(data, section, flags, action.first, action.second, testDetail))
 					return false;
 				break;
 			case AgesEntryAction::kTelescopeView:
@@ -12379,6 +12386,152 @@ bool BlackDahliaEngine::verifyCassandraTrance(Common::FSDirectory &data, bool so
 	return true;
 }
 
+bool BlackDahliaEngine::showWindowShutter(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
+                                          uint16 window, uint16 resultFlag, bool verifyOnly) {
+	if (window < 1 || window > 9)
+		return false;
+	const uint index = window - 1;
+	const Common::Path pack = section.appendComponent("PUZZLE").appendComponent("P29").appendComponent("PUZZLE.PL");
+	const auto memberName = [index](const char *name) { return Common::String::format(name, index); };
+	Common::ScopedPtr<Common::SeekableReadStream> backdrop(openPuzzleMember(data, pack, memberName("P29_BG%u.PCX")));
+	Common::ScopedPtr<Common::SeekableReadStream> maskFile(openPuzzleMember(data, pack, memberName("P29_B%u.BBM")));
+	auto *movie = openPuzzleMember(data, pack, memberName("P29_L%u.SMK"));
+	Image::PCXDecoder background;
+	Graphics::ManagedSurface grip;
+	Video::SmackerDecoder clip;
+	if (!movie || !clip.loadStream(movie) || clip.getFrameCount() != 16 || !backdrop ||
+	    !background.loadStream(*backdrop) || background.getSurface()->w != 600 || background.getSurface()->h != 450 ||
+	    !maskFile || !loadPaddedPbm(*maskFile, grip))
+		return false;
+
+	// Window coordinates from the PE tables at 0x497f70, 0x497fb8, 0x498000 and 0x498090.
+	const Common::Point gripOrigins[] = {{57, 108}, {35, 134}, {73, 126}, {109, 86}, {57, 108},
+	                                     {35, 134}, {73, 126}, {109, 86}, {109, 86}};
+	const Common::Point filmOrigins[] = {{106, 34}, {133, 19}, {118, 0}, {80, 0}, {106, 34},
+	                                     {133, 19}, {118, 0}, {80, 0}, {80, 0}};
+	const int leftEdge[] = {104, 130, 116, 83, 104, 130, 116, 83, 83};
+	const int rightEdge[] = {486, 493, 555, 447, 486, 493, 555, 447, 447};
+	const Common::Point origin(20, 15);
+	const Common::Point gripOrigin = origin + gripOrigins[index];
+	const Common::Rect gripBounds(gripOrigin.x, gripOrigin.y, gripOrigin.x + grip.w, gripOrigin.y + grip.h);
+	const Common::Rect leftExit(20, 15, 20 + leftEdge[index], 465);
+	const Common::Rect rightExit(20 + rightEdge[index], 15, 620, 465);
+	const auto palette = background.getPalette();
+	Graphics::ManagedSurface frames[16];
+	for (auto &frame : frames) {
+		const auto *picture = clip.decodeNextFrame();
+		if (!picture || picture->format.bytesPerPixel != 1 || !clip.getPalette())
+			return false;
+		frame.copyFrom(*picture);
+		remapInterfaceBitmap(frame, clip.getPalette(), palette, -1);
+	}
+
+	const auto isGrip = [&](const Common::Point &pos) {
+		return gripBounds.contains(pos) && grip.getPixel(pos.x - gripOrigin.x, pos.y - gripOrigin.y) != 255;
+	};
+	const auto isExit = [&](const Common::Point &pos) { return leftExit.contains(pos) || rightExit.contains(pos); };
+	const int last = ARRAYSIZE(frames) - 1;
+	int frameIndex = 0;
+	int dragX = 0;
+	const auto dragTo = [&](int x) {
+		const int delta = x - dragX;
+		const int steps = delta > 10 ? (delta - 1) / 10 : delta < -10 ? (delta + 1) / 10 : 0;
+		const int next = CLIP(frameIndex + steps, 0, last);
+		const int moved = next - frameIndex;
+		dragX += moved * 10;
+		frameIndex = next;
+		return moved != 0;
+	};
+	const auto opened = [&]() { return window == 9 && frameIndex == last; };
+	if (verifyOnly) {
+		if (dragTo(10) || !dragTo(11) || frameIndex != 1 || !dragTo(220) || frameIndex != last)
+			return false;
+		const bool solved = opened();
+		if (!dragTo(-20) || frameIndex != 0)
+			return false;
+		if (solved)
+			flags[resultFlag] = true;
+		debug(1, "Black Dahlia: verified P29 shutter %u, %s", window, solved ? "released at its solved position" : "no clue");
+		return true;
+	}
+
+	ScriptMouse mouse(data);
+	if (!mouse.showDefault())
+		return false;
+	Graphics::ManagedSurface screen(kWidth, kHeight, Graphics::PixelFormat::createFormatCLUT8());
+	const auto draw = [&]() {
+		screen.clear(0);
+		screen.blitFrom(*background.getSurface(), origin);
+		if (frameIndex)
+			screen.blitFrom(frames[frameIndex], origin + filmOrigins[index]);
+		_system->copyRectToScreen(screen.getPixels(), screen.pitch, 0, 0, kWidth, kHeight);
+		_system->updateScreen();
+	};
+	Audio::SoundHandle flap;
+	const auto playFlap = [&]() {
+		auto *file = openPuzzleMember(data, pack, "P29_FLAP.WAV");
+		if (auto *wave = file ? Audio::makeWAVStream(file, DisposeAfterUse::YES) : nullptr) {
+			_mixer->stopHandle(flap);
+			_mixer->playStream(Audio::Mixer::kSFXSoundType, &flap, wave);
+		}
+	};
+	_system->getPaletteManager()->setPalette(palette);
+	draw();
+	debug(1, "Black Dahlia: opened original P29 shutter %u", window);
+	bool dragging = false;
+	bool closed = false;
+	uint32 closeAt = 0;
+	while (!closed && !shouldQuit()) {
+		updateSceneMusic();
+		Common::Event event;
+		while (!closed && _eventMan->pollEvent(event)) {
+			if (event.type == Common::EVENT_MOUSEMOVE) {
+				if (dragging && dragTo(event.mouse.x)) {
+					draw();
+					playFlap();
+				}
+				if (dragging || isGrip(event.mouse))
+					mouse.select(9);
+				else if (isExit(event.mouse))
+					mouse.select(11);
+				else
+					mouse.showDefault();
+			} else if (event.type == Common::EVENT_LBUTTONDOWN && !closeAt && isGrip(event.mouse)) {
+				dragging = true;
+				dragX = event.mouse.x;
+			} else if (event.type == Common::EVENT_LBUTTONUP && dragging) {
+				dragging = false;
+				if (opened()) {
+					flags[resultFlag] = true;
+					closed = true;
+				} else if (frameIndex) {
+					closeAt = _system->getMillis() + 50;
+				}
+			} else if (event.type == Common::EVENT_FOCUS_LOST && dragging) {
+				dragging = false;
+				if (frameIndex)
+					closeAt = _system->getMillis() + 50;
+			} else if (event.type == Common::EVENT_RBUTTONUP ||
+			           (event.type == Common::EVENT_LBUTTONUP && isExit(event.mouse)) ||
+			           (event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE)) {
+				closed = true;
+			}
+		}
+		const uint32 now = _system->getMillis();
+		if (!closed && closeAt && int32(now - closeAt) >= 0) {
+			--frameIndex;
+			closeAt = frameIndex ? now + 50 : 0;
+			draw();
+			playFlap();
+		}
+		mouse.advance(now);
+		_system->updateScreen();
+		_system->delayMillis(10);
+	}
+	_mixer->stopHandle(flap);
+	return !shouldQuit();
+}
+
 bool BlackDahliaEngine::verifyC29Sullivan(Common::FSDirectory &data) {
 	const auto section = readDiscSection(data, 5);
 	const Common::Point police(74, 160);
@@ -17335,14 +17488,17 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	const bool thirdCity = scriptName.equalsIgnoreCase("C29A.AEX") || scriptName.equalsIgnoreCase("C30A.AEX") ||
 	                       scriptName.equalsIgnoreCase("C30B.AEX") ||
 	                       scriptName.equalsIgnoreCase("C31A.AEX") || scriptName.equalsIgnoreCase("C40.AEX");
+	const bool santini = scriptName.equalsIgnoreCase("C33A.AEX");
 	const bool timedExterior = scriptName.equalsIgnoreCase("C26A.AEX") || scriptName.equalsIgnoreCase("C22B.AEX");
 	if (!singlePass && (ownOffice || firstLocation || depot || library || club || ernie || encounter || school ||
-	                   residence || office || apartment || c26b || c22c || museum || timedExterior || thirdCity ||
+	                   residence || office || apartment || c26b || c22c || museum || timedExterior || thirdCity || santini ||
 	                   firstDream || poolDream || towerMuseum || vault || chase || crypt || temple || runeChamber || airBase || train ||
 	                   losAngeles)) {
 		const auto *view = findView(sceneScript, panorama, media);
 		if (view && ((ownOffice && (view->name.equalsIgnoreCase("C02N1") || view->name.equalsIgnoreCase("N2"))) ||
 		             ((firstLocation || encounter || school || thirdCity) && view->name.equalsIgnoreCase("N1")) ||
+		             (santini && (view->name.equalsIgnoreCase("N1") || view->name.equalsIgnoreCase("N2") ||
+		                          view->name.equalsIgnoreCase("N3"))) ||
 		             ((residence || apartment) && (view->name.equalsIgnoreCase("N1") || view->name.equalsIgnoreCase("N2"))) ||
 		             (apartment && view->name.equalsIgnoreCase("N3")) ||
 		             (c26b && view->name.equalsIgnoreCase("C26N1")) ||
@@ -18678,74 +18834,8 @@ void BlackDahliaEngine::showOriginalOptions(Common::FSDirectory &data) {
 	_system->updateScreen();
 }
 
-Common::Error BlackDahliaEngine::run() {
-	initGraphics(kWidth, kHeight);
-	const Common::KeyboardHardwareInputSet keyboard(Common::defaultKeys, Common::defaultModifiers);
-	for (uint i = 0; i < kToolbarActions; ++i) {
-		const auto setting = toolbarKeySetting(i);
-		_toolbarKeys[i] = keyboard.findHardwareInput(ConfMan.hasKey(setting) ? ConfMan.get(setting) : kDefaultToolbarKeys[i]);
-	}
-	const bool cursorWasVisible = CursorMan.isVisible();
-	CursorMan.showMouse(false);
-	Common::FSDirectory data(Common::FSNode(ConfMan.getPath("path")), 4);
-	Common::Error result = Common::kNoError;
-	const int bootMode = ConfMan.getInt("boot_param");
-	if (bootMode == 1 || bootMode == 2 || bootMode == 4) {
-		if (!previewScene(data, bootMode))
-			result = Common::Error(Common::kUnknownError, "Impossibile aprire la prima scena di Black Dahlia.");
-	} else if (bootMode == 5) {
-		if (!browsePanoramas(data, true))
-			result = Common::Error(Common::kUnknownError, "Impossibile verificare il catalogo dei panorami.");
-	} else if (bootMode == 6) {
-		if (!verifyIavfFiles(data))
-			result = Common::Error(Common::kUnknownError, "Impossibile verificare i filmati IAVF.");
-	} else if (bootMode == 7) {
-		if (!verifyAgesFiles(data))
-			result = Common::Error(Common::kUnknownError, "Impossibile verificare gli script AGES.");
-	} else if (bootMode == 8) {
-		if (!verifyNavigation(data))
-			result = Common::Error(Common::kUnknownError, "Impossibile verificare i collegamenti AGES.");
-	} else if (bootMode == 9) {
-		if (!startGame(data, true))
-			result = Common::Error(Common::kUnknownError, "Impossibile eseguire l'apertura di Black Dahlia.");
-	} else if (bootMode == 10) {
-		if (!verifyOfficeLight(data))
-			result = Common::Error(Common::kUnknownError, "Impossibile verificare l'interruttore dell'ufficio.");
-	} else if (bootMode == 11) {
-		if (!verifyOfficeWalk(data))
-			result = Common::Error(Common::kUnknownError, "Impossibile verificare i trasferimenti nell'ufficio.");
-	} else if (bootMode == 67) {
-		AgesScript script;
-		const AgesBlock *casefile = nullptr;
-		if (loadAgesScript(data, Common::Path("BDAHLIA/SCRIPT/C01A.AEX"), script))
-			casefile = script.findDetail(0x0b72);
-		if (!casefile || (!showPagedDocument(data, Common::Path("P1A"), script, *casefile, false) && !shouldQuit()))
-			result = Common::Error(Common::kUnknownError, "Impossibile aprire il fascicolo di Finster.");
-	} else if (bootMode == 12) {
-		if (!verifyOfficeDetails(data))
-			result = Common::Error(Common::kUnknownError, "Impossibile verificare i dettagli dell'ufficio.");
-	} else if (bootMode == 13) {
-		if (!verifyWorldMap(data))
-			result = Common::Error(Common::kUnknownError, "Impossibile verificare la prima mappa.");
-	} else if (bootMode == 14) {
-		if (!verifyC06Walks(data))
-			result = Common::Error(Common::kUnknownError, "Impossibile verificare il percorso di C06A.");
-	} else if (bootMode == 15) {
-		if (!verifyC06Dialogue(data))
-			result = Common::Error(Common::kUnknownError, "Impossibile verificare i dialoghi di C06A.");
-	} else if (bootMode == 16) {
-		if (!verifyTaskList(data))
-			result = Common::Error(Common::kUnknownError, "Impossibile verificare la lista delle attivita.");
-	} else if (bootMode == 17) {
-		if (!verifyMugBook(data))
-			result = Common::Error(Common::kUnknownError, "Impossibile verificare l'album fotografico.");
-	} else if (bootMode == 18) {
-		if (!verifyTelephone(data))
-			result = Common::Error(Common::kUnknownError, "Impossibile verificare il telefono.");
-	} else if (bootMode == 19) {
-		if (!verifySecondChapterEntry(data))
-			result = Common::Error(Common::kUnknownError, "Impossibile verificare il passaggio a CD1B.");
-	} else if (bootMode == 120 || bootMode == 123) {
+bool BlackDahliaEngine::runExtendedDiagnostics(Common::FSDirectory &data, int bootMode, Common::Error &result) {
+	if (bootMode == 120 || bootMode == 123) {
 		if (!verifyContinuousFirstChapter(data, bootMode == 123))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il percorso continuo fino a CD1B.");
 	} else if (bootMode == 124 || bootMode == 125) {
@@ -18834,6 +18924,93 @@ Common::Error BlackDahliaEngine::run() {
 			_flags.clear();
 			chooseInventoryItem(data, _flags);
 		}
+	} else if (bootMode == 142 || bootMode == 143) {
+		const auto section = readDiscSection(data, 5);
+		bool verified = !section.empty();
+		for (uint16 window = bootMode == 142 ? 1 : 9; verified && window <= 9; ++window)
+			verified = showWindowShutter(data, section, _flags, window, 229, bootMode == 142) &&
+			           _flags.getValOrDefault(229) == (window == 9);
+		if (!verified)
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare le imposte di C33A.");
+		else
+			debug(1, "Black Dahlia: verified the original P29 window clue");
+	} else {
+		return false;
+	}
+	return true;
+}
+
+Common::Error BlackDahliaEngine::run() {
+	initGraphics(kWidth, kHeight);
+	const Common::KeyboardHardwareInputSet keyboard(Common::defaultKeys, Common::defaultModifiers);
+	for (uint i = 0; i < kToolbarActions; ++i) {
+		const auto setting = toolbarKeySetting(i);
+		_toolbarKeys[i] = keyboard.findHardwareInput(ConfMan.hasKey(setting) ? ConfMan.get(setting) : kDefaultToolbarKeys[i]);
+	}
+	const bool cursorWasVisible = CursorMan.isVisible();
+	CursorMan.showMouse(false);
+	Common::FSDirectory data(Common::FSNode(ConfMan.getPath("path")), 4);
+	Common::Error result = Common::kNoError;
+	const int bootMode = ConfMan.getInt("boot_param");
+	if (runExtendedDiagnostics(data, bootMode, result)) {
+		CursorMan.showMouse(cursorWasVisible);
+		return result;
+	}
+	if (bootMode == 1 || bootMode == 2 || bootMode == 4) {
+		if (!previewScene(data, bootMode))
+			result = Common::Error(Common::kUnknownError, "Impossibile aprire la prima scena di Black Dahlia.");
+	} else if (bootMode == 5) {
+		if (!browsePanoramas(data, true))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare il catalogo dei panorami.");
+	} else if (bootMode == 6) {
+		if (!verifyIavfFiles(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare i filmati IAVF.");
+	} else if (bootMode == 7) {
+		if (!verifyAgesFiles(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare gli script AGES.");
+	} else if (bootMode == 8) {
+		if (!verifyNavigation(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare i collegamenti AGES.");
+	} else if (bootMode == 9) {
+		if (!startGame(data, true))
+			result = Common::Error(Common::kUnknownError, "Impossibile eseguire l'apertura di Black Dahlia.");
+	} else if (bootMode == 10) {
+		if (!verifyOfficeLight(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare l'interruttore dell'ufficio.");
+	} else if (bootMode == 11) {
+		if (!verifyOfficeWalk(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare i trasferimenti nell'ufficio.");
+	} else if (bootMode == 67) {
+		AgesScript script;
+		const AgesBlock *casefile = nullptr;
+		if (loadAgesScript(data, Common::Path("BDAHLIA/SCRIPT/C01A.AEX"), script))
+			casefile = script.findDetail(0x0b72);
+		if (!casefile || (!showPagedDocument(data, Common::Path("P1A"), script, *casefile, false) && !shouldQuit()))
+			result = Common::Error(Common::kUnknownError, "Impossibile aprire il fascicolo di Finster.");
+	} else if (bootMode == 12) {
+		if (!verifyOfficeDetails(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare i dettagli dell'ufficio.");
+	} else if (bootMode == 13) {
+		if (!verifyWorldMap(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare la prima mappa.");
+	} else if (bootMode == 14) {
+		if (!verifyC06Walks(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare il percorso di C06A.");
+	} else if (bootMode == 15) {
+		if (!verifyC06Dialogue(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare i dialoghi di C06A.");
+	} else if (bootMode == 16) {
+		if (!verifyTaskList(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare la lista delle attivita.");
+	} else if (bootMode == 17) {
+		if (!verifyMugBook(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare l'album fotografico.");
+	} else if (bootMode == 18) {
+		if (!verifyTelephone(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare il telefono.");
+	} else if (bootMode == 19) {
+		if (!verifySecondChapterEntry(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare il passaggio a CD1B.");
 	} else if (bootMode == 20) {
 		if (!verifySaves(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare i salvataggi.");

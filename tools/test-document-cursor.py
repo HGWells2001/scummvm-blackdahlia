@@ -35,6 +35,7 @@ fixtures.add_argument("--menu-save", type=pathlib.Path, help="test the original 
 fixtures.add_argument("--dialogue", action="store_true", help="test the original dialogue scroll arrows")
 fixtures.add_argument("--subtitles", action="store_true", help="test the subtitles of the original library interview")
 fixtures.add_argument("--inventory-scroll", action="store_true", help="test the original inventory list and scroll buttons")
+fixtures.add_argument("--window-shutter", action="store_true", help="test the original P29 shutter drag")
 args = parser.parse_args()
 if args.telegram_save and (args.fullscreen or args.backend != "opengl"):
     parser.error("The P68 inventory test uses a windowed OpenGL build")
@@ -77,6 +78,9 @@ elif args.subtitles:
 elif args.inventory_scroll:
     startup = "--boot-param=139"
     ready = "opened the original INVENTOR.PCX inventory"
+elif args.window_shutter:
+    startup = "--boot-param=143"
+    ready = "opened original P29 shutter 9"
 p = subprocess.Popen(
     [args.exe, f"--path={args.data}", f"--config={ini}", f"--savepath={work}",
      f"--logfile={log}", "--debuglevel=1",
@@ -272,6 +276,24 @@ try:
         assert p.wait(timeout=8) == 0
         assert "verified the original scroll arrows and fourth dialogue choice" in content()
         print("Original dialogue arrows, return scroll and fourth choice verified.")
+    elif args.window_shutter:
+        scene = (*position(100, 30), *position(500, 460))
+        move(625, 470)
+        closed = capture().crop(scene)
+        move(304, 131)
+        u.mouse_event(0x0002, 0, 0, 0, 0)
+        move(350, 131)
+        assert ImageChops.difference(closed, capture().crop(scene)).getbbox(), "The shutter did not follow the drag"
+        u.mouse_event(0x0004, 0, 0, 0, 0)
+        move(625, 470)
+        wait_for(lambda: not ImageChops.difference(closed, capture().crop(scene)).getbbox())
+        move(304, 131)
+        u.mouse_event(0x0002, 0, 0, 0, 0)
+        move(480, 131)
+        u.mouse_event(0x0004, 0, 0, 0, 0)
+        assert p.wait(timeout=8) == 0
+        assert "verified the original P29 window clue" in content()
+        print("Original P29 shutter followed the drag, closed after a partial release, and revealed the clue.")
     elif args.inventory_scroll:
         click(571, 413)
         wait_for(lambda: "played the original inventory rejection sound" in content())
