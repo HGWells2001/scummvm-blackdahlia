@@ -95,6 +95,7 @@ struct SavedGame {
 	Common::Array<Common::Point> runePositions;
 	Common::Array<int8> runeSlots;
 	uint32 suitcaseRemaining = 0;
+	uint32 fireRemaining = 0;
 	bool suitcaseTiedPhase = false;
 };
 
@@ -318,6 +319,9 @@ private:
 	bool verifyLosAngelesEvidence(Common::FSDirectory &data);
 	bool verifyLosAngelesCane(Common::FSDirectory &data);
 	bool verifyTelescopeDials(Common::FSDirectory &data, bool transfer);
+	bool verifyHouseFire(Common::FSDirectory &data, bool escape);
+	bool finishHouseFire(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
+	                     const Common::Path &scriptPath);
 	bool showLosAngelesCane(Common::FSDirectory &data, bool verifyOnly);
 	bool overlayObservatoryMap(Common::FSDirectory &data, const Common::Path &section, const Graphics::Surface &map,
 	                           const Common::Point &origin, bool verifyOnly);
@@ -430,6 +434,8 @@ private:
 	Common::Array<int8> _runeSlots;
 	uint32 _suitcaseStarted = 0;
 	uint32 _suitcaseDelay = 0;
+	uint32 _fireStarted = 0;
+	uint32 _fireDelay = 0;
 	uint8 _freightFileSelections = 0;
 	bool _suitcaseTiedPhase = false;
 	AgesPanorama _savePanorama;
@@ -1269,7 +1275,7 @@ static const AgesBlock *findView(const AgesScript &script, const AgesPanorama *p
 }
 
 static constexpr uint32 kSaveMagic = MKTAG('B', 'D', 'S', 'V');
-static constexpr uint16 kSaveVersion = 10;
+static constexpr uint16 kSaveVersion = 11;
 
 static bool writeSaveString(Common::WriteStream &stream, const Common::String &value) {
 	if (value.size() > 0xffff)
@@ -1349,6 +1355,8 @@ Common::Error BlackDahliaEngine::saveGameStream(Common::WriteStream *stream, boo
 		stream->write(_caneFrames.data(), _caneFrames.size());
 	stream->writeSint16LE(_telescopeSetting.x);
 	stream->writeSint16LE(_telescopeSetting.y);
+	const bool activeFire = _fireDelay && _savePanorama.script.baseName().equalsIgnoreCase("L20.AEX");
+	stream->writeUint32LE(activeFire ? _fireDelay - MIN(_system->getMillis() - _fireStarted, _fireDelay - 1) : 0);
 	return stream->err() ? Common::kWritingFailed : Common::kNoError;
 }
 
@@ -1491,6 +1499,12 @@ Common::Error BlackDahliaEngine::loadGameStream(Common::SeekableReadStream *stre
 		if (ABS(saved->telescopeSetting.x) > 20 || ABS(saved->telescopeSetting.y) > 45)
 			return Common::kReadingFailed;
 	}
+	if (version >= 11) {
+		saved->fireRemaining = stream->readUint32LE();
+		if (saved->fireRemaining > 120000 ||
+		    (saved->fireRemaining && !saved->panorama.script.baseName().equalsIgnoreCase("L20.AEX")))
+			return Common::kReadingFailed;
+	}
 	if (stream->err() || stream->eos())
 		return Common::kReadingFailed;
 
@@ -1546,6 +1560,8 @@ bool BlackDahliaEngine::consumeLoadedGame(Common::FSDirectory &data, AgesPanoram
 	_runeSlots = Common::move(saved->runeSlots);
 	_suitcaseStarted = _system->getMillis();
 	_suitcaseDelay = saved->suitcaseRemaining;
+	_fireStarted = _system->getMillis();
+	_fireDelay = saved->fireRemaining;
 	_suitcaseTiedPhase = saved->suitcaseTiedPhase;
 	_freightFileSelections = 0;
 	_runePositions = Common::move(saved->runePositions);
@@ -3002,6 +3018,11 @@ static bool isLosAngelesEvidenceDetail(const AgesBlock &detail) {
 	       (detail.kind == 2 && detail.name.equalsIgnoreCase("trash") && detail.offset == 0x286f);
 }
 
+static bool isBurningHouseDetail(const AgesBlock &detail) {
+	return detail.media.hasPrefixIgnoreCase("l20z") || detail.media.hasPrefixIgnoreCase("l20c") ||
+	       (detail.kind == 2 && detail.offset == 0x1c0a && detail.name.equalsIgnoreCase("cabinet3"));
+}
+
 bool BlackDahliaEngine::showScriptDetail(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
                                         const AgesBlock &detail, const Common::Point *testClick, uint depth, int testEvent) {
 	if (depth >= 16)
@@ -3031,7 +3052,7 @@ bool BlackDahliaEngine::showScriptDetail(Common::FSDirectory &data, const Common
 	if (isConductorDeskDetail(detail) || isWinslowCabinDetail(detail) || isLosAngelesPhone(detail) ||
 	    isFreightOfficeDetail(detail) || isLosAngelesMuseumDetail(detail) || isLosAngelesPassDetail(detail) ||
 	    isLosAngelesRoomDetail(detail) || isLosAngelesLockerDetail(detail) || isLosAngelesStudioDetail(detail) ||
-	    isLosAngelesEvidenceDetail(detail) ||
+	    isLosAngelesEvidenceDetail(detail) || isBurningHouseDetail(detail) ||
 	    detail.media.equalsIgnoreCase("l02z1.pcx") ||
 	    detail.kind == 2 || (detail.kind == 0 && (detail.name.equalsIgnoreCase("police_report") ||
 	                                          detail.name.equalsIgnoreCase("holy_card") ||
@@ -3469,6 +3490,7 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 	const bool armoireHandle = document.name.equalsIgnoreCase("armoir_handle");
 	const bool runeBagDetail = document.name.equalsIgnoreCase("e13z7");
 	const bool observatoryMap = document.name.equalsIgnoreCase("L17_wall_map");
+	const bool burningHouse = isBurningHouseDetail(document);
 	const bool airBaseTrunk = document.name.equalsIgnoreCase("trunk");
 	uint16 freightHintFlag = 0;
 	const Common::Point trayOrigin(96, 204);
@@ -3552,10 +3574,10 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 			case AgesEntryAction::kSetMusic:
 				if (action.media.equalsIgnoreCase("fade")) {
 					startMusicFade(action.first, action.second);
-				} else if (airBaseTrunk && action.media.equalsIgnoreCase("restore")) {
+				} else if ((airBaseTrunk || burningHouse) && action.media.equalsIgnoreCase("restore")) {
 					_sceneMusicFading = false;
 					_sceneMusic.setVolume(Audio::Mixer::kMaxChannelVolume);
-				} else if (airBaseTrunk && action.media.equalsIgnoreCase("stop")) {
+				} else if ((airBaseTrunk || burningHouse) && action.media.equalsIgnoreCase("stop")) {
 					_sceneMusicFading = false;
 					_sceneMusic.close();
 					_sceneMusicPath.clear();
@@ -3742,7 +3764,7 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 		AgesEntryResult background;
 		if (document.name.equalsIgnoreCase("wolf_tooth") || document.name.equalsIgnoreCase("armoir_inside") ||
 		    document.name.equalsIgnoreCase("t02z1a") || isWinslowCabinDetail(document) || phoneCode || airBaseTrunk ||
-		    ((isFreightOfficeDetail(document) || isLosAngelesMuseumDetail(document) ||
+		    ((burningHouse || isFreightOfficeDetail(document) || isLosAngelesMuseumDetail(document) ||
 		      isLosAngelesRoomDetail(document) || isLosAngelesEvidenceDetail(document)) &&
 		     document.media.hasSuffixIgnoreCase(".tsh"))) {
 			const auto opening = resolveDiscFile(data, section, listDiscSections(data), document.media, true);
@@ -4193,6 +4215,18 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 	} else if (verifyOnly && observatoryMap) {
 		if (!execute(0, 149) || !closed || flags.getValOrDefault(209))
 			return false;
+	} else if (verifyOnly && burningHouse) {
+		if (document.media.equalsIgnoreCase("l20z1.pcx") && (!execute(2) || closed))
+			return false;
+		if (document.kind == 2 && document.name.equalsIgnoreCase("cabinet3")) {
+			if (!transfer || !execute(right) || !closed || transfer->script.empty())
+				return false;
+		} else {
+			const auto exitEvent = Common::find_if(document.events.begin(), document.events.end(),
+			    [&](const AgesEvent &event) { return script.getHotspotCursor(event) == 11; });
+			if (exitEvent == document.events.end() || !execute(exitEvent - document.events.begin()) || !closed)
+				return false;
+		}
 	} else if (verifyOnly && isLosAngelesEvidenceDetail(document)) {
 		if (document.kind == 2 && document.name.equalsIgnoreCase("trash")) {
 			if (execute(3) || !execute(2) || !flags.getValOrDefault(148) || execute(2) ||
@@ -4297,6 +4331,8 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 	} else {
 		Common::Event event;
 		while (!closed && !shouldQuit()) {
+			if (burningHouse && _fireDelay && _system->getMillis() - _fireStarted >= _fireDelay)
+				break;
 			updateSceneMusic();
 			while (!closed && _eventMan->pollEvent(event)) {
 				if (event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE)
@@ -4370,7 +4406,7 @@ static bool isPanoramaDocumentCall(const AgesScript &script, const AgesCall &cal
 	                  isLosAngelesPhone(*detail) || isFreightOfficeDetail(*detail) || isLosAngelesMuseumDetail(*detail) ||
 	                  isLosAngelesPassDetail(*detail) || isLosAngelesHallDoor(*detail) || isLosAngelesRoomDetail(*detail) ||
 	                  isLosAngelesLockerDetail(*detail) || isLosAngelesStudioDetail(*detail) ||
-	                  isLosAngelesEvidenceDetail(*detail) ||
+	                  isLosAngelesEvidenceDetail(*detail) || isBurningHouseDetail(*detail) ||
 	                  detail->media.equalsIgnoreCase("l02z1.pcx") ||
 	                  isSinglePageDocument(*detail));
 }
@@ -4886,6 +4922,8 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 	Common::Point movieOrigin(-1, -1);
 	Common::String promptLabel;
 	uint32 suitcaseDelay = 0;
+	uint32 fireDelay = 0;
+	const bool fireTimeout = view.name.equalsIgnoreCase("fire_timer") && scriptPath.baseName().equalsIgnoreCase("L20.AEX");
 	const auto apply = [&](const AgesEntryResult &step) {
 		if (((step.view || !step.script.empty()) && (!nextView || scriptPath.empty())) ||
 		    (step.view && step.view->kind != 2 && step.view->kind != 3 && !supportsMovieTransfer(step)) || shouldQuit())
@@ -4944,13 +4982,27 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 				AgesEntryResult deferred;
 				AgesFlags timerFlags = flags;
 				AgesSceneFlags timerScenes = scenes;
-				if (!startsBaggageTimer(view, step) || !timer || !timer->name.equalsIgnoreCase("329") ||
+				if (!timer ||
 				    !script.executeViewEvent(*timer, 0, timerFlags, timerScenes, deferred) || deferred.actions.empty() ||
-				    deferred.actions.front().kind != AgesEntryAction::kWait || deferred.actions.front().first != 100)
+				    deferred.actions.front().kind != AgesEntryAction::kWait)
 					return false;
-				suitcaseDelay = uint32(deferred.actions.front().first) * 100;
+				const uint16 delay = deferred.actions.front().first;
+				if (startsBaggageTimer(view, step) && timer->name.equalsIgnoreCase("329") && delay == 100)
+					suitcaseDelay = uint32(delay) * 100;
+				else if (view.media.equalsIgnoreCase("l20s1.pcx") && timer->name.equalsIgnoreCase("fire_timer") && delay == 1200)
+					fireDelay = uint32(delay) * 100;
+				else
+					return false;
 				break;
 			}
+			case AgesEntryAction::kWait:
+				if (!fireTimeout || action.first != 1200)
+					return false;
+				break;
+			case AgesEntryAction::kPlayLoop:
+				if (!view.media.equalsIgnoreCase("l20s1.pcx") || !applySceneAmbient(data, section, action))
+					return false;
+				break;
 			case AgesEntryAction::kPlayOverlayMovie: {
 				if (!state.currentFrame || state.videoOverlay.empty())
 					return false;
@@ -5197,7 +5249,7 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 		                    ((treasureRoom && (child->name.equalsIgnoreCase("treasure") ||
 		                                       child->name.equalsIgnoreCase("dahlia_treasure"))) ||
 		                     (warehouse && child->name.equalsIgnoreCase("unzoom_ship_log")));
-		const bool opened = retain || child->name.equalsIgnoreCase("trunk") ?
+		const bool opened = retain || isBurningHouseDetail(*child) || child->name.equalsIgnoreCase("trunk") ?
 		                            showPagedDocument(data, section, script, *child, verify, 0, retain ? &movieOrigin : nullptr, &transfer) :
 		                            showScriptDetail(data, section, script, *child, verify ? &testPoint : nullptr);
 		if (opened && !transfer.script.empty()) {
@@ -5286,6 +5338,8 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 		}
 		if (transferred && !nextView->script.baseName().equalsIgnoreCase("T03.AEX"))
 			_suitcaseDelay = 0;
+		if (transferred && !nextView->script.baseName().equalsIgnoreCase("L20.AEX"))
+			_fireDelay = 0;
 		return transferred;
 	}
 	// The receipt can be presented again after the parcel has had time to arrive.
@@ -5303,6 +5357,10 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 		_suitcaseStarted = _system->getMillis();
 		_suitcaseDelay = suitcaseDelay;
 		_suitcaseTiedPhase = false;
+	}
+	if (fireDelay) {
+		_fireStarted = _system->getMillis();
+		_fireDelay = fireDelay;
 	}
 	return true;
 }
@@ -13664,6 +13722,63 @@ bool BlackDahliaEngine::verifyTelescopeDials(Common::FSDirectory &data, bool tra
 	return true;
 }
 
+bool BlackDahliaEngine::finishHouseFire(Common::FSDirectory &data, const Common::Path &section,
+                                       const AgesScript &script, const Common::Path &scriptPath) {
+	const auto *timer = script.findDetail(0x1009);
+	ViewInteractionState timeout;
+	timeout.enabled[0] = true;
+	_fireDelay = 0;
+	return timer && runViewCalls(data, section, script, *timer, 0, timeout, {}, false, scriptPath) &&
+	       timeout.storyEnded;
+}
+
+bool BlackDahliaEngine::verifyHouseFire(Common::FSDirectory &data, bool escape) {
+	const auto section = readDiscSection(data, 12);
+	const Common::Path scriptPath("BDAHLIA/SCRIPT/L20.AEX");
+	AgesScript script;
+	if (section.empty() || !loadAgesScript(data, scriptPath, script))
+		return false;
+	const AgesPanorama entrance{scriptPath, section.appendComponent("L20S1.PCX"), 0x0ed4};
+	const auto *room = findView(script, &entrance, entrance.media);
+	if (!room || room->events.empty() || room->events.front().offset != 0x0ee2)
+		return false;
+	ViewInteractionState state;
+	state.enabled[0] = true;
+	AgesPanorama upstairs;
+	if (!runViewCalls(data, section, script, *room, 0, state, {}, true, scriptPath, &upstairs) ||
+	    upstairs.blockOffset != 0x108d || _fireDelay != 120000)
+		return false;
+	_savePanorama = upstairs;
+	_saveAvailable = true;
+	const auto saved = saveGameState(76, "L20 fire regression");
+	_saveAvailable = false;
+	_fireDelay = 0;
+	if (saved.getCode() != Common::kNoError || loadGameState(76).getCode() != Common::kNoError ||
+	    !consumeLoadedGame(data, upstairs) || !_fireDelay || _fireDelay > 120000)
+		return false;
+	debug(1, "Black Dahlia: verified both sides of the portrait and restored the L20 fire timer");
+	if (escape) {
+		const auto *room2 = findView(script, &upstairs, upstairs.media);
+		if (!room2)
+			return false;
+		for (uint i = 0; i < room2->events.size(); ++i) {
+			const uint16 offset = room2->events[i].offset;
+			if (offset != 0x116b && offset != 0x12b8 && offset != 0x1405)
+				continue;
+			state.enabled[i] = true;
+			AgesPanorama next;
+			if (!runViewCalls(data, section, script, *room2, i, state, {}, true, scriptPath, &next))
+				return false;
+			if (next.script.baseName().equalsIgnoreCase("l21.aex")) {
+				debug(1, "Black Dahlia: escaped L20 by finding the cabinet key before the fire");
+				return !_fireDelay && next.blockOffset == 0x0789;
+			}
+		}
+		return false;
+	}
+	return finishHouseFire(data, section, script, scriptPath);
+}
+
 bool BlackDahliaEngine::verifyC22C(Common::FSDirectory &data) {
 	const auto section = readDiscSection(data, 4);
 	const Common::Path scriptPath("BDAHLIA/SCRIPT/C22C.AEX");
@@ -14747,6 +14862,7 @@ void BlackDahliaEngine::resetStory() {
 	_suitcaseDelay = 0;
 	_suitcaseTiedPhase = false;
 	_freightFileSelections = 0;
+	_fireDelay = 0;
 	_flags.clear();
 	_sceneFlags.clear();
 	_mixer->stopHandle(_sceneAmbient);
@@ -14921,7 +15037,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	                        scriptName.equalsIgnoreCase("L10.AEX") || hotelWindow || scriptName.equalsIgnoreCase("L12.AEX") ||
 	                        scriptName.equalsIgnoreCase("L14.AEX") || scriptName.equalsIgnoreCase("L15.AEX") ||
 	                        scriptName.equalsIgnoreCase("L16.AEX") || scriptName.equalsIgnoreCase("L17.AEX") ||
-	                        scriptName.equalsIgnoreCase("L18.AEX");
+	                        scriptName.equalsIgnoreCase("L18.AEX") || scriptName.equalsIgnoreCase("L20.AEX");
 	const bool baggage = scriptName.equalsIgnoreCase("T03.AEX");
 	const bool train = scriptName.equalsIgnoreCase("T01.AEX") || scriptName.equalsIgnoreCase("T02.AEX") || scriptName.equalsIgnoreCase("T05.AEX") ||
 	                   baggage || scriptName.hasPrefixIgnoreCase("T04");
@@ -15010,6 +15126,11 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 
 	while (!done && !shouldQuit()) {
 		updateSceneMusic();
+		if (interactiveView && _fireDelay && scriptName.equalsIgnoreCase("L20.AEX") &&
+		    _system->getMillis() - _fireStarted >= _fireDelay) {
+			decoder.pauseVideo(true);
+			return finishHouseFire(data, section, sceneScript, scriptPath);
+		}
 		if (stillImage && frameCount == 0) {
 			restorePalette();
 			presentPanorama(*frame, offset, nullptr, verticalOffset);
@@ -15780,6 +15901,9 @@ Common::Error BlackDahliaEngine::run() {
 		if (section.empty() || !map || !showPagedDocument(data, section, script, *map, true) ||
 		    !showPagedDocument(data, section, script, *map, true))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare la lente sulla mappa di L17.");
+	} else if (bootMode == 111 || bootMode == 112) {
+		if (!verifyHouseFire(data, bootMode == 112))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare il ritratto e l'incendio in L20.");
 	} else if (bootMode == 109 || bootMode == 110) {
 		if (!verifyTelescopeDials(data, bootMode == 110))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare i quadranti del telescopio in L17.");
