@@ -416,6 +416,8 @@ private:
 	bool verifySantiniShutters(Common::FSDirectory &data, const AgesPanorama *arrival = nullptr);
 	bool verifyGraveyardTunnels(Common::FSDirectory &data, const AgesPanorama *arrival = nullptr, AgesPanorama *departure = nullptr);
 	bool verifySantiniRoute(Common::FSDirectory &data, AgesPanorama &departure);
+	bool verifyGraveyardFan(Common::FSDirectory &data);
+	bool verifyGraveyardLevers(Common::FSDirectory &data);
 	bool runExtendedDiagnostics(Common::FSDirectory &data, int bootMode, Common::Error &result);
 	bool verifyC29Sullivan(Common::FSDirectory &data, AgesPanorama *departure = nullptr);
 	bool verifyC31Casefile(Common::FSDirectory &data, const AgesPanorama *arrival = nullptr, AgesPanorama *departure = nullptr);
@@ -4995,6 +4997,36 @@ static bool supportsMovieTransfer(const AgesEntryResult &result) {
 	}) == result.actions.end();
 }
 
+static bool isTunnelFanSwitch(const AgesBlock &view, const AgesEntryResult &result) {
+	using Action = AgesEntryAction;
+	const auto &actions = result.actions;
+	return view.media.equalsIgnoreCase("c35_4s1.smk") && !result.view && result.script.empty() &&
+	       actions.size() == 7 && actions[0].kind == Action::kSetPage &&
+	       actions[1].kind == Action::kPlaySample && actions[2].kind == Action::kDrawOverlay &&
+	       (actions[3].kind == Action::kStopSample || actions[3].kind == Action::kPlayLoop) &&
+	       actions[4].kind == Action::kSetMapPause && actions[5].kind == Action::kSetPage &&
+	       actions[6].kind == Action::kRefreshView;
+}
+
+static bool isTunnelLever(const AgesBlock &view, const AgesEntryResult &result) {
+	using Action = AgesEntryAction;
+	if (!view.media.equalsIgnoreCase("c35_2s1b.pcx") || result.view || !result.script.empty())
+		return false;
+	uint overlays = 0;
+	for (const auto &action : result.actions) {
+		if (action.kind == Action::kPlayOverlayMovie) {
+			if (!action.media.hasSuffixIgnoreCase(".smk"))
+				return false;
+			++overlays;
+		} else if (action.kind != Action::kSetPage && action.kind != Action::kSetInteraction &&
+		           action.kind != Action::kSetActivePlay &&
+		           action.kind != Action::kPlaySample) {
+			return false;
+		}
+	}
+	return overlays == 2;
+}
+
 static bool supportsPanoramaInsert(const AgesEntryResult &result) {
 	using Action = AgesEntryAction;
 	if (result.view || !result.script.empty())
@@ -5436,7 +5468,7 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 	           !script.executeViewEvent(view, index, flags, scenes, result, &initial) ||
 	           (initial.kind != AgesCall::kMenu && !isPanoramaDocumentCall(script, initial) && !isPanoramaPuzzleCall(initial) &&
 	            !supportsScriptTransfer(result) && !supportsMovieTransfer(result) && !supportsGameEnd(result) &&
-	            !supportsPanoramaInsert(result) && !startsBaggageTimer(view, result)) ||
+	            !supportsPanoramaInsert(result) && !isTunnelLever(view, result) && !isTunnelFanSwitch(view, result) && !startsBaggageTimer(view, result)) ||
 	           (result.view && !supportsMovieTransfer(result))) {
 		return false;
 	}
@@ -5533,12 +5565,17 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 					return false;
 				break;
 			case AgesEntryAction::kPlayLoop:
-				if (!view.media.equalsIgnoreCase("l20s1.pcx") || !applySceneAmbient(data, section, action))
+				if ((!view.media.equalsIgnoreCase("l20s1.pcx") && !view.media.equalsIgnoreCase("c35_4s1.smk")) ||
+				    !applySceneAmbient(data, section, action))
 					return false;
 				break;
 			case AgesEntryAction::kPlayOverlayMovie: {
-				if (!state.currentFrame || state.videoOverlay.empty())
+				const bool animated = !state.videoOverlay.empty();
+				if (animated ? !state.currentFrame : state.panorama.empty())
 					return false;
+				if (!animated && updated.empty())
+					updated.copyFrom(state.panorama);
+				auto &target = animated ? state.videoOverlay : updated;
 				Video::SmackerDecoder movie;
 				if (!openSmacker(data, section.appendComponent(action.media), movie) || !movie.getFrameCount())
 					return false;
@@ -5548,11 +5585,14 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 					updateSceneMusic();
 					if (movie.needsUpdate()) {
 						const auto *patch = movie.decodeNextFrame();
-						if (!patch || !drawPanoramaPatch(*patch, action.first, action.second, state.videoOverlay, -1))
+						if (!patch || !drawPanoramaPatch(*patch, action.first, action.second, target, -1))
 							return false;
-						composited.copyFrom(*state.currentFrame);
-						composited.transBlitFrom(state.videoOverlay, Common::Point(), 255);
-						presentPanorama(*composited.surfacePtr(), state.horizontalOffset, nullptr, state.verticalOffset);
+						if (animated) {
+							composited.copyFrom(*state.currentFrame);
+							composited.transBlitFrom(target, Common::Point(), 255);
+						}
+						const auto *picture = animated ? composited.surfacePtr() : target.surfacePtr();
+						presentPanorama(*picture, state.horizontalOffset, nullptr, state.verticalOffset);
 					}
 					Common::Event event;
 					while (_eventMan->pollEvent(event)) {}
@@ -5563,7 +5603,7 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 			case AgesEntryAction::kDrawOverlay: {
 				if (action.first || action.second) {
 					if (updated.empty())
-						updated.copyFrom(state.panorama);
+						updated.copyFrom(state.videoOverlay.empty() ? state.panorama : state.videoOverlay);
 					if (!drawPanoramaOverlay(data, section, action, updated))
 						return false;
 					break;
@@ -5711,7 +5751,19 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 					return false;
 				_mixer->stopHandle(state.sound);
 				const auto type = action.kind == AgesEntryAction::kPlaySpeech ? Audio::Mixer::kSpeechSoundType : Audio::Mixer::kSFXSoundType;
-				_mixer->playStream(type, &state.sound, sample);
+				const byte volume = action.first ? action.first * Audio::Mixer::kMaxChannelVolume / 100 : Audio::Mixer::kMaxChannelVolume;
+				int balance = 0;
+				if (action.second && !state.panorama.empty()) {
+					const int width = state.panorama.w;
+					const int center = (state.horizontalOffset + kWidth / 2 + width) % width;
+					int delta = int(action.second) - center;
+					if (delta > width / 2)
+						delta -= width;
+					else if (delta < -width / 2)
+						delta += width;
+					balance = CLIP(delta * 127 / (kWidth / 2), -127, 127);
+				}
+				_mixer->playStream(type, &state.sound, sample, -1, volume, balance);
 				break;
 			}
 			case AgesEntryAction::kSetSubtitle:
@@ -5927,8 +5979,12 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 	_sceneFlags = Common::move(scenes);
 	state.enabled = Common::move(enabled);
 	state.delayedEvents = Common::move(delayedEvents);
-	if (!updated.empty())
-		state.panorama = Common::move(updated);
+	if (!updated.empty()) {
+		if (state.videoOverlay.empty())
+			state.panorama = Common::move(updated);
+		else
+			state.videoOverlay = Common::move(updated);
+	}
 	if (!destination.script.empty())
 		*nextView = Common::move(destination);
 	if (suitcaseDelay) {
@@ -6247,7 +6303,7 @@ bool BlackDahliaEngine::supportsViewHotspot(const AgesScript &script, const Ages
 	if (call.kind == AgesCall::kMenu)
 		return supportsMenuPrefix(plan);
 	if (isPanoramaDocumentCall(script, call) || isPanoramaPuzzleCall(call) || supportsPanoramaInsert(plan) ||
-	    startsBaggageTimer(view, plan))
+	    isTunnelLever(view, plan) || isTunnelFanSwitch(view, plan) || startsBaggageTimer(view, plan))
 		return true;
 	if (call.kind == AgesCall::kDetail) {
 		// The detail handler still uses the flattened event plan.
@@ -6463,6 +6519,15 @@ bool BlackDahliaEngine::enterOfficeView(Common::FSDirectory &data, const Common:
 		case AgesEntryAction::kClearScreen:
 			// The initial panorama acquires the palette when its frame is displayed.
 			break;
+		case AgesEntryAction::kPlaySample: {
+			const auto path = resolveDiscFile(data, section, listDiscSections(data), action.media, false);
+			auto *stream = path.empty() ? nullptr : data.createReadStreamForMember(path);
+			auto *wave = stream ? Audio::makeWAVStream(stream, DisposeAfterUse::YES) : nullptr;
+			if (!wave)
+				return false;
+			_mixer->playStream(Audio::Mixer::kSFXSoundType, nullptr, wave);
+			break;
+		}
 		case AgesEntryAction::kPlayLoop: {
 			const auto path = resolveDiscFile(data, section, listDiscSections(data), action.media, false);
 			auto *stream = path.empty() ? nullptr : data.createReadStreamForMember(path);
@@ -13303,6 +13368,68 @@ bool BlackDahliaEngine::verifySantiniRoute(Common::FSDirectory &data, AgesPanora
 	return true;
 }
 
+bool BlackDahliaEngine::verifyGraveyardFan(Common::FSDirectory &data) {
+	const auto section = readDiscSection(data, 6);
+	AgesScript script;
+	Video::SmackerDecoder video;
+	const Common::Path scriptPath("BDAHLIA/SCRIPT/C35B.AEX");
+	if (section.empty() || !loadAgesScript(data, scriptPath, script) ||
+	    !openSmacker(data, section.appendComponent("C35_4S1.SMK"), video))
+		return false;
+	const auto room = Common::find_if(script.blocks.begin(), script.blocks.end(), [](const AgesBlock &block) {
+		return block.kind == 3 && block.offset == 0x28c9;
+	});
+	ViewInteractionState state;
+	bool display = true;
+	state.videoOverlay.create(video.getWidth(), video.getHeight(), Graphics::PixelFormat::createFormatCLUT8());
+	state.videoOverlay.clear(255);
+	if (room == script.blocks.end() || room->events.size() <= 2 || room->events[2].offset != 0x2980 ||
+	    !enterOfficeView(data, section, script, *room, state, display) || !_flags.getValOrDefault(301))
+		return false;
+	registerViewHotspot(script, *room, 2, state);
+	if (!runViewCalls(data, section, script, *room, 2, state) || _flags.getValOrDefault(301) ||
+	    !runViewCalls(data, section, script, *room, 2, state) || !_flags.getValOrDefault(301) ||
+	    !_sceneAmbientPath.baseName().equalsIgnoreCase("c35fan.wav"))
+		return false;
+	debug(1, "Black Dahlia: verified both C35B fan switch positions and the original ambient loop");
+	return true;
+}
+
+bool BlackDahliaEngine::verifyGraveyardLevers(Common::FSDirectory &data) {
+	const auto section = readDiscSection(data, 6);
+	AgesScript script;
+	Image::PCXDecoder image;
+	const Common::Path scriptPath("BDAHLIA/SCRIPT/C35B.AEX");
+	if (section.empty() || !loadAgesScript(data, scriptPath, script) ||
+	    !loadSceneImage(data, section.appendComponent("C35_2S1B.PCX"), image, true))
+		return false;
+	const auto room = Common::find_if(script.blocks.begin(), script.blocks.end(), [](const AgesBlock &block) {
+		return block.kind == 3 && block.offset == 0x2de1;
+	});
+	ViewInteractionState state;
+	bool display = true;
+	state.panorama.copyFrom(*image.getSurface());
+	_system->getPaletteManager()->setPalette(image.getPalette());
+	if (room == script.blocks.end() || room->events.size() <= 11 ||
+	    !enterOfficeView(data, section, script, *room, state, display) || _flags.getValOrDefault(301))
+		return false;
+	for (uint index : {3, 5, 7, 9, 11})
+		registerViewHotspot(script, *room, index, state);
+	if (state.enabled.getValOrDefault(7, true) || state.enabled.getValOrDefault(11, true) ||
+	    !runViewCalls(data, section, script, *room, 3, state) || !_flags.getValOrDefault(301) ||
+	    !runViewCalls(data, section, script, *room, 3, state) || _flags.getValOrDefault(301))
+		return false;
+	for (const uint up : {5, 9}) {
+		const uint down = up + 2;
+		if (!runViewCalls(data, section, script, *room, up, state) || state.enabled.getValOrDefault(up, true) ||
+		    !state.enabled.getValOrDefault(down) || !runViewCalls(data, section, script, *room, down, state) ||
+		    !state.enabled.getValOrDefault(up) || state.enabled.getValOrDefault(down, true))
+			return false;
+	}
+	debug(1, "Black Dahlia: verified all three C35B control-room levers and their original clips");
+	return true;
+}
+
 bool BlackDahliaEngine::verifyC29Sullivan(Common::FSDirectory &data, AgesPanorama *departure) {
 	const auto section = readDiscSection(data, 5);
 	const Common::Point police(74, 160);
@@ -18329,6 +18456,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 			if (stillImage) {
 				interaction.panorama.copyFrom(*image.getSurface());
 			} else if ((c22c && view->name.equalsIgnoreCase("N2")) ||
+			           (tunnels && view->name.equalsIgnoreCase("N9")) ||
 			           (train && scriptName.hasPrefixIgnoreCase("T04")) ||
 			           (runeChamber && (view->name.equalsIgnoreCase("N3") || view->name.equalsIgnoreCase("N5")))) {
 				interaction.videoOverlay.create(decoder.getWidth(), decoder.getHeight(), Graphics::PixelFormat::createFormatCLUT8());
@@ -18652,7 +18780,8 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 						    ((call.kind == AgesCall::kMenu && supportsMenuPrefix(mapPlan)) || isPanoramaDocumentCall(sceneScript, call) ||
 						     isPanoramaPuzzleCall(call) ||
 						     supportsScriptTransfer(mapPlan) || supportsMovieTransfer(mapPlan) || supportsGameEnd(mapPlan) ||
-						     supportsPanoramaInsert(mapPlan) || startsBaggageTimer(*interactiveView, mapPlan))) {
+						     supportsPanoramaInsert(mapPlan) || isTunnelLever(*interactiveView, mapPlan) ||
+						     isTunnelFanSwitch(*interactiveView, mapPlan) || startsBaggageTimer(*interactiveView, mapPlan))) {
 							if (!stillImage)
 								decoder.pauseVideo(true);
 							interaction.currentFrame = frame;
@@ -19839,6 +19968,12 @@ bool BlackDahliaEngine::runExtendedDiagnostics(Common::FSDirectory &data, int bo
 		if (!verified || !showAntechamberBars(data, section, _flags, 231, bootMode == 149) ||
 		    (bootMode == 149 && !_flags[231]))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare le leve di C38B.");
+	} else if (bootMode == 155) {
+		if (!verifyGraveyardFan(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare l'interruttore di C35B.");
+	} else if (bootMode == 156) {
+		if (!verifyGraveyardLevers(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare le leve del labirinto C35B.");
 	} else {
 		return false;
 	}
