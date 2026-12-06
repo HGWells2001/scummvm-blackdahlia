@@ -157,3 +157,5 @@
 - Dopo modifiche alla Guida, esegui i modi 20, 50 e 57. Il test Windows `--menu-save` apre e chiude la Guida dalla barra e prova lo scorrimento se il testo supera dieci righe. Un salvataggio v12 apre la Guida generale e il salvataggio v13 del modo 20 mantiene il testo 424.
 - Dopo modifiche ai tasti di Opzioni, usa anche i modi 121, 119 e 57. Con `--menu-save` la prova Windows rimappa l'inventario nel profilo ScummVM di prova, verifica che il tasto precedente non apra più l'inventario, usa il nuovo tasto e apre la barra con Esc.
 - Usa le risorse dell'interfaccia installate con il gioco per menu, pannelli e cursori. Ricava geometria e interazioni dall'eseguibile originale e documenta gli elementi ancora da verificare.
+
+- Il modo 154 riparte da blackdahlia.061, apre la grata, ottiene l'oggetto 131 di P36, torna da Cassandra, attraversa D04B e verifica l'arrivo a E02. Usa almeno 760 secondi con -SaveFixture per includere i filmati e scrivere .060.

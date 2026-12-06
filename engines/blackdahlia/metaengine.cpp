@@ -334,8 +334,8 @@ private:
 	bool verifyC41Museum(Common::FSDirectory &data, AgesPanorama *continuation = nullptr);
 	bool showCandlePins(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
 	                    uint16 resultFlag, bool verifyOnly);
-	bool verifyC41Candles(Common::FSDirectory &data);
-	bool verifySecretHall(Common::FSDirectory &data);
+	bool verifyC41Candles(Common::FSDirectory &data, const AgesPanorama *arrival = nullptr, AgesPanorama *departure = nullptr);
+	bool verifySecretHall(Common::FSDirectory &data, const AgesPanorama *arrival = nullptr, AgesPanorama *departure = nullptr);
 	bool showTempleCylinders(Common::FSDirectory &data, const Common::Path &section, uint face, AgesFlags &flags,
 	                         uint16 resultFlag, bool verifyOnly);
 	bool showPlanetRings(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
@@ -418,6 +418,7 @@ private:
 	bool verifySantiniRoute(Common::FSDirectory &data, AgesPanorama &departure);
 	bool verifyGraveyardAntechamber(Common::FSDirectory &data, const AgesPanorama &arrival, AgesPanorama &departure);
 	bool verifyGraveyardGrate(Common::FSDirectory &data, const AgesPanorama &arrival, AgesPanorama &departure);
+	bool verifyCassandraSecondDream(Common::FSDirectory &data, const AgesPanorama &museum, AgesPanorama &departure);
 	bool verifyGraveyardFan(Common::FSDirectory &data);
 	bool verifyGraveyardLevers(Common::FSDirectory &data);
 	bool runExtendedDiagnostics(Common::FSDirectory &data, int bootMode, Common::Error &result);
@@ -12388,6 +12389,8 @@ bool BlackDahliaEngine::verifyDreamPool(Common::FSDirectory &data, const AgesPan
 		{"d04b", "C41B.AEX", 6, 0x0b04, 0x0b9c, 0x0f7f, 0x104c, 0x0fab, true}
 	};
 	for (const auto &visit : visits) {
+		if (prior && !prior->script.baseName().equalsIgnoreCase(Common::String(visit.script) + ".aex"))
+			continue;
 		const auto section = readDiscSection(data, visit.disc);
 		AgesPanorama arrival;
 		Common::Array<Audio::SoundHandle> samples;
@@ -13555,6 +13558,34 @@ bool BlackDahliaEngine::verifyGraveyardGrate(Common::FSDirectory &data, const Ag
 	return true;
 }
 
+bool BlackDahliaEngine::verifyCassandraSecondDream(Common::FSDirectory &data, const AgesPanorama &museum,
+                                                      AgesPanorama &departure) {
+	const auto section = readDiscSection(data, 6);
+	const Common::Point cassandra(293, 165);
+	Common::String selected;
+	Common::Array<Audio::SoundHandle> samples;
+	AgesPanorama room, dream;
+	AgesScript script;
+	if (section.empty() || !museum.script.baseName().equalsIgnoreCase("c41b.aex") || museum.blockOffset != 0x1643 ||
+	    !_flags.getValOrDefault(131) || !showWorldMap(data, "c41b", selected, &cassandra) ||
+	    !selected.equalsIgnoreCase("c30b.aex") ||
+	    !runScriptChain(data, selected, {}, "c41b", section, _flags, _sceneFlags, room, samples) ||
+	    !loadAgesScript(data, room.script, script))
+		return false;
+	const auto *speaker = findView(script, &room, room.media);
+	ViewInteractionState state;
+	bool display = true;
+	const uint converse = 2;
+	if (!speaker || speaker->events.size() <= converse || speaker->events[converse].offset != 0x0bb7 ||
+	    !enterOfficeView(data, section, script, *speaker, state, display))
+		return false;
+	registerViewHotspot(script, *speaker, converse, state);
+	if (!runViewCalls(data, section, script, *speaker, converse, state, {0x0b72}, false, room.script, &dream) ||
+	    !_flags.getValOrDefault(257) || !dream.script.baseName().equalsIgnoreCase("d04b.aex"))
+		return false;
+	return verifyDreamPool(data, &dream, &departure);
+}
+
 bool BlackDahliaEngine::verifyC29Sullivan(Common::FSDirectory &data, AgesPanorama *departure) {
 	const auto section = readDiscSection(data, 5);
 	const Common::Point police(74, 160);
@@ -13760,14 +13791,16 @@ bool BlackDahliaEngine::verifyC41Museum(Common::FSDirectory &data, AgesPanorama 
 	return true;
 }
 
-bool BlackDahliaEngine::verifyC41Candles(Common::FSDirectory &data) {
+bool BlackDahliaEngine::verifyC41Candles(Common::FSDirectory &data, const AgesPanorama *arrival, AgesPanorama *departure) {
 	const auto section = readDiscSection(data, 6);
-	// This visit follows CIN339B2, which makes the candlesticks available.
-	_sceneFlags["cin339b2"] = true;
 	AgesPanorama entrance;
+	if (arrival)
+		entrance = *arrival;
+	else
+		_sceneFlags["cin339b2"] = true; // Standalone fixture for the original grate film.
 	Common::Array<Audio::SoundHandle> samples;
 	const bool entered = !section.empty() &&
-	                     runScriptChain(data, "c41b", {}, "c40", section, _flags, _sceneFlags, entrance, samples);
+	                     (arrival || runScriptChain(data, "c41b", {}, "c40", section, _flags, _sceneFlags, entrance, samples));
 	for (auto &sample : samples)
 		_mixer->stopHandle(sample);
 	AgesScript script;
@@ -13802,16 +13835,30 @@ bool BlackDahliaEngine::verifyC41Candles(Common::FSDirectory &data) {
 	    !_flags.getValOrDefault(233) || !_flags.getValOrDefault(131))
 		return false;
 	debug(1, "Black Dahlia: verified the C41B candlestick and the inventory reward through the original script");
+	if (departure) {
+		labels.clear();
+		regions.clear();
+		const auto exits = linkedPanoramas(data, script, &exhibit, exhibit.script, exhibit.media, labels, regions, &_flags, &_sceneFlags);
+		const auto exit = Common::find_if(exits.begin(), exits.end(), [](const PanoramaLink &candidate) {
+			return candidate.view.blockOffset == 0x1643;
+		});
+		if (exit == exits.end() || !loadSceneImage(data, exhibit.media, frame, true) ||
+		    !walkScriptView(data, section, script, *view, *exit, state, *departure, frame.getSurface()))
+			return false;
+	}
 	return true;
 }
 
-bool BlackDahliaEngine::verifySecretHall(Common::FSDirectory &data) {
+bool BlackDahliaEngine::verifySecretHall(Common::FSDirectory &data, const AgesPanorama *arrival, AgesPanorama *departure) {
 	const auto section = readDiscSection(data, 6);
-	_sceneFlags["de3d4b"] = true;
 	AgesPanorama entrance;
+	if (arrival)
+		entrance = *arrival;
+	else
+		_sceneFlags["de3d4b"] = true;
 	Common::Array<Audio::SoundHandle> samples;
 	AgesScript script;
-	if (section.empty() || !runScriptChain(data, "c41b", {}, "c30b", section, _flags, _sceneFlags, entrance, samples) ||
+	if (section.empty() || (!arrival && !runScriptChain(data, "c41b", {}, "c30b", section, _flags, _sceneFlags, entrance, samples)) ||
 	    entrance.blockOffset != 0x1c8e || !loadAgesScript(data, entrance.script, script))
 		return false;
 	const auto *room = findView(script, &entrance, entrance.media);
@@ -13853,6 +13900,8 @@ bool BlackDahliaEngine::verifySecretHall(Common::FSDirectory &data) {
 	    !flashback.script.baseName().equalsIgnoreCase("e02.aex"))
 		return false;
 	debug(1, "Black Dahlia: verified C41B's secret hall, timed vision, and CD4 transfer");
+	if (departure)
+		*departure = flashback;
 	return true;
 }
 
@@ -20121,6 +20170,18 @@ bool BlackDahliaEngine::runExtendedDiagnostics(Common::FSDirectory &data, int bo
 		if (section.empty() || !runScriptChain(data, "c39b", {}, "c38b", section, _flags, _sceneFlags, chamber, samples) ||
 		    !verifyGraveyardGrate(data, chamber, museum))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare la grata di C39B.");
+	} else if (bootMode == 154) {
+		AgesPanorama grate, museum, foyer, hall, vault;
+		if (loadGameState(61).getCode() != Common::kNoError || !consumeLoadedGame(data, grate) ||
+		    !verifyGraveyardGrate(data, grate, museum) || !verifyC41Candles(data, &museum, &foyer) ||
+		    !verifyCassandraSecondDream(data, foyer, hall) || !verifySecretHall(data, &hall, &vault)) {
+			result = Common::Error(Common::kUnknownError, "Impossibile proseguire da C39B a E02.");
+		} else {
+			_savePanorama = vault;
+			_saveAvailable = true;
+			result = saveGameState(60, "E02");
+			_saveAvailable = false;
+		}
 	} else if (bootMode == 155) {
 		if (!verifyGraveyardFan(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare l'interruttore di C35B.");

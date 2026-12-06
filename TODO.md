@@ -69,3 +69,5 @@
 - [ ] Verificare la resa e il trascinamento reale di P76, nonché il giro dei dettagli e del proiettore di L21. Il modo 113 completa P76 e raggiunge L22.
 - [ ] Verificare il mirino e il clic di P77 durante una partita continua. I modi 114–117 coprono i tre rami di sconfitta e la vittoria. Verificare l'intera partita dall'avvio originale fino ai titoli di coda.
 - [ ] Verificare le diramazioni e il ripristino degli interruttori del labirinto C35B. I modi 155 e 156 collaudano ventola e leve. Il modo 148 segue la via principale attraverso N27 fino a C37B. I modi 146 e 147 collaudano P32 e i modi 149 e 150 collaudano P34. Il modo 152 unisce C37B, Winslow, P34 e C39B. Il modo 153 verifica la grata e il museo. Resta il percorso continuo attraverso l'oggetto dei candelabri e il secondo sogno.
+
+- [ ] Confrontare con l'eseguibile originale i rami del secondo sogno e la resa della sala segreta, compreso il ripristino in C41B/N5. Il modo 154 ha verificato il percorso continuo da C39B a E02 e il salvataggio .060 con l'oggetto dei candelabri ottenuto in partita.

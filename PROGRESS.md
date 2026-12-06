@@ -938,3 +938,10 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - Il modo 152 ha ripreso C35B dal salvataggio `blackdahlia.063`. Dopo le dieci camminate conserva la bussola in `blackdahlia.062`, risolve P32 e ascolta VO337B alla croce di C37B. Raggiunge Winslow in C32B e seleziona i tre argomenti originali. DW332IB2 riapre C37B da N2 e il passaggio alla croce esegue CIN337B, aggiorna NOTEBOOK e raggiunge C38B. La soluzione di P34 dà 231 e l'arrivo originale a C39B scrive `blackdahlia.061`.
 - Log del modo 152 in `%TEMP%/blackdahlia-tests-37d98295909740e7981fee15afd0644a`, build Release x64 `scummvm-l20-e832de20418e44b2a0fb424761c41a1c.exe`. Le copie verificate di `.061` e `.062` sono in `D:/ScummVM-BlackDahlia-Build/checkpoints`.
 - Il modo 153 ha verificato il filmato originale CIN339B2, la disattivazione della grata e il viaggio C39B → C40 → C41B. Log in `%TEMP%/blackdahlia-tests-cc8024e72b814ed1b988317bdb7b4595`. Riprendere da `.061`, aprire la grata, recuperare l'oggetto dei candelabri e tornare da Cassandra.
+
+## Candelabri, secondo sogno e ingresso nel quarto disco
+
+- Il modo 154 riparte da blackdahlia.061. Riproduce CIN339B2, attraversa il museo, risolve P36 e ottiene l'oggetto 131. Torna da Cassandra attraverso la mappa, sceglie l'argomento originale e segue la vasca di D04B fino a C41B/N4.
+- Il colloquio, la camminata, l'evento ACTIVE ritardato e la porta segreta conducono a CIN342A, CD4, CIN401 e CIN401A. Il modo scrive blackdahlia.060 nel primo panorama di E02. Log in %TEMP%/blackdahlia-tests-37d98295909740e7981fee15afd0644a con la build Release x64 scummvm-l20-e832de20418e44b2a0fb424761c41a1c.exe. Una copia verificata di .060 è in D:/ScummVM-BlackDahlia-Build/checkpoints.
+- Riprendere da .060 per attraversare la cassaforte, le tre porte e l'argano. Verificare anche la localizzazione delle risposte digitate durante il ritorno alle prove del telefono e del treno.
+- La build Release x64 del checkpoint scummvm-l20-333c364f99004bdda826a6c234d52aa6.exe ha superato rilevamento, modi 7, 20, 47 e avvio da salvataggio. Log in %TEMP%/blackdahlia-tests-5b05a39e04e543f7b3cdefb2844750a0.
