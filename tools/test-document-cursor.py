@@ -101,6 +101,9 @@ camera = None
 try:
     hwnd = wait_for(window)
     wait_for(lambda: ready in content())
+    if u.GetForegroundWindow() != hwnd:
+        u.keybd_event(0x12, 0, 0, 0)
+        u.keybd_event(0x12, 0, 2, 0)
     u.SetForegroundWindow(hwnd)
     wait_for(lambda: u.GetForegroundWindow() == hwnd)
     rect, origin = w.RECT(), w.POINT()
@@ -129,6 +132,14 @@ try:
         move(x, y)
         u.mouse_event(0x0002, 0, 0, 0, 0)
         u.mouse_event(0x0004, 0, 0, 0, 0)
+
+    def toolbar(x, y):
+        openings = content().count("opened the original TB0.BBM")
+        move(320, 240)
+        u.mouse_event(0x0008, 0, 0, 0, 0)
+        u.mouse_event(0x0010, 0, 0, 0, 0)
+        wait_for(lambda: content().count("opened the original TB0.BBM") > openings)
+        click(x, y)
 
     def capture():
         if camera is None:
@@ -159,10 +170,13 @@ try:
 
     if args.telegram_save:
         def open_telegram():
+            openings = content().count("opened the original INVENTOR.PCX")
             key(0x49)
-            click(115, 77)
-            click(533, 414)
+            wait_for(lambda: content().count("opened the original INVENTOR.PCX") > openings)
+            click(530, 27)
+            click(570, 414)
             move(560, 470)
+            time.sleep(0.3)
             image = capture()
             assert image.getpixel(position(550, 150)) == (0, 0, 0), "P68 margin missing"
             assert image.crop((*position(25, 30), *position(450, 390))).getbbox(), "P68 fragments missing"
@@ -201,15 +215,26 @@ try:
         wait_for(lambda: "opened the original SAVE.PCX" in content())
         click(180, 55)
         wait_for(lambda: content().count("loaded 3 original mouse cursors") == 1)
+        toolbar(320, 225)
+        wait_for(lambda: "opened the original NOTEBOOK.PCX with 1 notes" in content())
+        key(0x1B)
+        toolbar(320, 279)
+        wait_for(lambda: "opened the original SAVE.PCX save screen" in content())
+        click(340, 55)
+        wait_for(lambda: any(p.name != "blackdahlia.077" for p in work.glob("blackdahlia.[0-9][0-9][0-9]")))
+        toolbar(320, 261)
+        wait_for(lambda: content().count("opened the original SAVE.PCX restore screen") == 2)
+        click(180, 55)
+        wait_for(lambda: content().count("loaded 3 original mouse cursors") == 2)
         key(0x08)
         wait_for(lambda: content().count(ready) == 3)
         click(355, 269)
-        wait_for(lambda: content().count("loaded 3 original mouse cursors") == 2)
+        wait_for(lambda: content().count("loaded 3 original mouse cursors") == 3)
         key(0x08)
         wait_for(lambda: content().count(ready) == 4)
         click(555, 420)
         assert p.wait(timeout=8) == 0
-        print("Original options, restore, continue and exit verified.")
+        print("Original options, notebook, toolbar, save, restore, continue and exit verified.")
     else:
         verify((290, 85), (350, 105))
         verify((305, 230), (400, 260))

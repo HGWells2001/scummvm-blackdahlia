@@ -69,6 +69,18 @@ enum class MainMenuChoice {
 	kExit
 };
 
+enum class ToolbarChoice {
+	kOptions,
+	kInventory,
+	kMap,
+	kNotebook,
+	kHelp,
+	kRestore,
+	kSave,
+	kExit,
+	kCancel
+};
+
 struct TelegramPiece {
 	Common::Point position;
 	byte index;
@@ -232,8 +244,9 @@ private:
 	void presentPanorama(const Graphics::Surface &frame, int offset, const Common::Array<PanoramaHotspot> *regions = nullptr,
 	                     int verticalOffset = -1);
 	MainMenuChoice runMainMenu(Common::FSDirectory &data, const Common::Point *testClick = nullptr);
-	int runRestoreMenu(Common::FSDirectory &data);
+	int runSaveMenu(Common::FSDirectory &data, bool saving = false);
 	void showOriginalOptions(Common::FSDirectory &data);
+	ToolbarChoice runOriginalToolbar(Common::FSDirectory &data, const Common::Point &position);
 	void showSceneDetails(Common::FSDirectory &data, const Common::Array<Common::Path> &details);
 	bool playSceneMovie(Common::FSDirectory &data, const Common::Path &path, Common::Point *lastOrigin = nullptr);
 	bool playTransitionMovies(Common::FSDirectory &data, const Common::Array<Common::Path> &movies);
@@ -265,6 +278,7 @@ private:
 	bool verifyDepotPhone(Common::FSDirectory &data);
 	bool verifyHolyCard(Common::FSDirectory &data);
 	bool inspectInventoryDocument(Common::FSDirectory &data, uint16 item, bool verifyOnly = false);
+	uint16 chooseInventoryItem(Common::FSDirectory &data, const AgesFlags &flags);
 	bool verifyErnieSatchel(Common::FSDirectory &data);
 	bool verifyPhotoIdentification(Common::FSDirectory &data);
 	bool verifyMeryloComplaint(Common::FSDirectory &data);
@@ -410,7 +424,7 @@ private:
 	bool verifyOfficeWalk(Common::FSDirectory &data);
 	bool verifyOfficeDetails(Common::FSDirectory &data);
 	bool verifyNotebook(Common::FSDirectory &data);
-	void showNotebook() const;
+	void showNotebook(Common::FSDirectory &data);
 	bool showPagedDocument(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
 	                       const AgesBlock &document, bool verifyOnly, uint depth = 0,
 	                       const Common::Point *retainedFrame = nullptr, AgesEntryResult *transfer = nullptr,
@@ -3499,7 +3513,10 @@ static bool isSinglePageDocument(const AgesBlock &document) {
 
 static Common::String inventorySignal(Common::FSDirectory &data, uint16 flag, const Common::String &viewName,
                                       const AgesFlags &flags, const AgesSceneFlags &scenes);
-static uint16 chooseInventoryItem(Common::FSDirectory &data, const AgesFlags &flags);
+static bool loadPaddedPbm(Common::SeekableReadStream &stream, Graphics::ManagedSurface &sprite,
+                          byte *palette = nullptr, uint16 transparent = 255);
+static void remapInterfaceBitmap(Graphics::ManagedSurface &surface, const byte *rgb,
+                                 const Graphics::Palette &palette, int transparent);
 
 bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
                                          const AgesBlock &document, bool verifyOnly, uint depth,
@@ -5472,25 +5489,175 @@ bool BlackDahliaEngine::inspectInventoryDocument(Common::FSDirectory &data, uint
 	return false;
 }
 
-static uint16 chooseInventoryItem(Common::FSDirectory &data, const AgesFlags &flags) {
-	Common::Array<uint16> items;
-	Common::U32StringArray labels;
+uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, const AgesFlags &flags) {
+	Common::Array<AgesMenuChoice> items;
 	for (uint16 flag = 100; flag < 160; ++flag) {
 		Common::String label;
-		if (flags.getValOrDefault(flag) && readGameText(data, flag + 100, label) && !label.empty()) {
-			items.push_back(flag);
-			labels.push_back(Common::U32String(label.c_str(), Common::kWindows1252));
-		}
+		if (flags.getValOrDefault(flag) && readGameText(data, flag + 100, label) && !label.empty())
+			items.push_back({flag, Common::move(label)});
 	}
-	if (items.empty()) {
-		GUI::MessageDialog notice("L'inventario è vuoto.");
-		notice.runModal();
+	const Common::Path path("BDAHLIA/INTERFAC/INVENTOR");
+	const Common::Path objects("BDAHLIA/INVENTOR");
+	Image::PCXDecoder inventory;
+	if (!loadSceneImage(data, path.appendComponent("INVENTOR.PCX"), inventory) ||
+	    inventory.getSurface()->w != kWidth || inventory.getSurface()->h != kHeight)
 		return 0;
+	AgesScript script;
+	if (!loadAgesScript(data, Common::Path("BDAHLIA/SCRIPT/INVENTOR.AEX"), script))
+		return 0;
+	const Common::Point buttonOrigins[] = {{519, 401}, {519, 435}};
+	Graphics::ManagedSurface buttons[ARRAYSIZE(buttonOrigins)];
+	for (uint i = 0; i < ARRAYSIZE(buttons); ++i) {
+		Common::File file;
+		if (!file.open(path.appendComponent(Common::String::format("INV%u.BBM", i)), data) ||
+		    !loadPaddedPbm(file, buttons[i]))
+			return 0;
 	}
-	GUI::ChooserDialog inventory(Common::U32String("Inventario"));
-	inventory.setList(labels);
-	const int selected = inventory.runModal();
-	return selected >= 0 && uint(selected) < items.size() ? items[selected] : 0;
+	ScriptMouse mouse(data);
+	if (!mouse.showDefault())
+		return 0;
+	Graphics::ManagedSurface caller, frame, preview;
+	auto *screen = _system->lockScreen();
+	if (!screen)
+		return 0;
+	caller.copyFrom(*screen);
+	_system->unlockScreen();
+	byte callerColors[256 * 3];
+	_system->getPaletteManager()->grabPalette(callerColors, 0, 256);
+	const auto palette = inventory.getPalette();
+	const auto *font = FontMan.getFontByUsage(Graphics::FontManager::kGUIFont);
+	const byte ink = palette.findBestColor(36, 24, 16);
+	const byte active = palette.findBestColor(199, 186, 148);
+	const int rowHeight = 14;
+	const int rows = 24;
+	const Common::Rect list(503, 20, 638, 20 + rows * rowHeight);
+	const Common::Rect useButton(519, 401, 622, 432), exitButton(519, 435, 622, 466);
+	const Common::Rect previous(166, 452, 190, 480), next(474, 452, 500, 480);
+	uint first = 0;
+	int selected = items.empty() ? -1 : 0;
+	int hover = -1;
+	const auto updatePreview = [&]() {
+		preview.free();
+		if (selected < 0)
+			return;
+		const uint16 item = items[selected].offset;
+		if ((item == 135 && !flags.getValOrDefault(248)) || (item == 148 && !flags.getValOrDefault(249)))
+			return;
+		const auto name = Common::String::format("inv%u", item - 100);
+		for (const auto &view : script.blocks) {
+			if (view.kind != 0 || !view.name.equalsIgnoreCase(name) || !isLocalName(view.media, ".pcx"))
+				continue;
+			Image::PCXDecoder art;
+			if (loadSceneImage(data, objects.appendComponent(view.media), art)) {
+				const auto *source = art.getSurface();
+				if (source->format.bytesPerPixel != 1)
+					return;
+				const auto artPalette = art.getPalette();
+				byte translation[256] = {};
+				for (uint i = 0; i < artPalette.size(); ++i)
+					translation[i] = palette.findBestColor(artPalette.data()[3 * i], artPalette.data()[3 * i + 1], artPalette.data()[3 * i + 2]);
+				const int w = MIN<int>(source->w, MIN<int>(480, 430 * source->w / source->h));
+				const int h = MAX<int>(1, w * source->h / source->w);
+				if (w <= 0)
+					return;
+				preview.create(w, h, Graphics::PixelFormat::createFormatCLUT8());
+				for (int y = 0; y < h; ++y) {
+					const auto *src = static_cast<const byte *>(source->getBasePtr(0, y * source->h / h));
+					auto *dst = static_cast<byte *>(preview.getBasePtr(0, y));
+					for (int x = 0; x < w; ++x)
+						dst[x] = translation[src[x * source->w / w]];
+				}
+			}
+			return;
+		}
+	};
+	const auto draw = [&]() {
+		frame.copyFrom(*inventory.getSurface());
+		if (!preview.empty())
+			frame.blitFrom(preview, Common::Point((500 - preview.w) / 2, (450 - preview.h) / 2));
+		if (hover >= 0)
+			frame.transBlitFrom(buttons[hover], buttonOrigins[hover], 255);
+		for (uint i = first; i < items.size() && i < first + rows; ++i) {
+			const int y = list.top + (i - first) * rowHeight;
+			if (int(i) == selected)
+				frame.fillRect(Common::Rect(list.left, y, list.right, y + rowHeight), active);
+			const auto text = Common::U32String(items[i].label.c_str(), Common::kWindows1252);
+			font->drawString(frame.surfacePtr(), text, list.left + 3, y, list.width() - 6, ink);
+		}
+		_system->getPaletteManager()->setPalette(palette);
+		_system->copyRectToScreen(frame.getPixels(), frame.pitch, 0, 0, frame.w, frame.h);
+		_system->updateScreen();
+	};
+	const auto select = [&](int index) {
+		if (items.empty())
+			return;
+		selected = CLIP(index, 0, int(items.size()) - 1);
+		if (selected < int(first))
+			first = selected;
+		else if (selected >= int(first) + rows)
+			first = selected - rows + 1;
+		updatePreview();
+		draw();
+	};
+	const auto hitItem = [&](const Common::Point &pos) -> int {
+		const uint index = first + (MAX<int>(pos.y, list.top) - list.top) / rowHeight;
+		return list.contains(pos) && index < items.size() ? int(index) : -1;
+	};
+	updatePreview();
+	draw();
+	debug(1, "Black Dahlia: opened the original INVENTOR.PCX inventory");
+	uint16 result = 0;
+	bool closed = false;
+	while (!closed && !shouldQuit()) {
+		updateSceneMusic();
+		Common::Event event;
+		while (!closed && _eventMan->pollEvent(event)) {
+			const auto pos = event.mouse;
+			if (event.type == Common::EVENT_MOUSEMOVE) {
+				const int button = useButton.contains(pos) && selected >= 0 ? 0 : exitButton.contains(pos) ? 1 : -1;
+				if (button >= 0 || hitItem(pos) >= 0 || previous.contains(pos) || next.contains(pos))
+					mouse.select(9);
+				else
+					mouse.showDefault();
+				if (button != hover) {
+					hover = button;
+					draw();
+				}
+			} else if (event.type == Common::EVENT_RBUTTONUP) {
+				closed = true;
+			} else if (event.type == Common::EVENT_LBUTTONUP) {
+				if (exitButton.contains(pos))
+					closed = true;
+				else if (useButton.contains(pos) && selected >= 0) {
+					result = items[selected].offset;
+					closed = true;
+				} else if (previous.contains(pos) || next.contains(pos)) {
+					select(selected + (previous.contains(pos) ? -1 : 1));
+				} else if (hitItem(pos) >= 0) {
+					select(hitItem(pos));
+				}
+			} else if (event.type == Common::EVENT_WHEELDOWN || event.type == Common::EVENT_WHEELUP) {
+				select(selected + (event.type == Common::EVENT_WHEELUP ? -1 : 1));
+			} else if (event.type == Common::EVENT_KEYDOWN) {
+				const auto key = event.kbd.keycode;
+				if (key == Common::KEYCODE_ESCAPE)
+					closed = true;
+				else if ((key == Common::KEYCODE_RETURN || key == Common::KEYCODE_KP_ENTER) && selected >= 0) {
+					result = items[selected].offset;
+					closed = true;
+				} else if (key == Common::KEYCODE_UP || key == Common::KEYCODE_DOWN) {
+					select(selected + (key == Common::KEYCODE_UP ? -1 : 1));
+				}
+			}
+		}
+		mouse.advance(_system->getMillis());
+		_system->updateScreen();
+		_system->delayMillis(10);
+	}
+	_system->getPaletteManager()->setPalette(callerColors, 0, 256);
+	_system->copyRectToScreen(caller.getPixels(), caller.pitch, 0, 0, caller.w, caller.h);
+	_system->updateScreen();
+	return result;
 }
 
 bool BlackDahliaEngine::showInventory(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
@@ -6220,24 +6387,108 @@ bool BlackDahliaEngine::verifyNotebook(Common::FSDirectory &data) {
 	return true;
 }
 
-void BlackDahliaEngine::showNotebook() const {
-	if (_notebook.empty()) {
-		GUI::MessageDialog empty("Il taccuino Ã¨ vuoto.");
-		empty.runModal();
+void BlackDahliaEngine::showNotebook(Common::FSDirectory &data) {
+	const Common::Path path("BDAHLIA/INTERFAC/NOTEBOOK");
+	Image::PCXDecoder book;
+	if (!loadSceneImage(data, path.appendComponent("NOTEBOOK.PCX"), book))
 		return;
+	Graphics::ManagedSurface paper, arrows[2], caller, frame;
+	paper.copyFrom(*book.getSurface());
+	byte arrowColors[2][256 * 3];
+	for (uint i = 0; i < ARRAYSIZE(arrows); ++i) {
+		Common::File file;
+		if (!file.open(path.appendComponent(Common::String::format("NOTE%u.BBM", i)), data) ||
+		    !loadPaddedPbm(file, arrows[i], arrowColors[i], 0))
+			return;
 	}
-	Common::U32StringArray labels;
+	auto *screen = _system->lockScreen();
+	if (!screen)
+		return;
+	caller.copyFrom(*screen);
+	_system->unlockScreen();
+	byte colors[256 * 3];
+	_system->getPaletteManager()->grabPalette(colors, 0, 256);
+	const Graphics::Palette palette(colors, 256);
+	remapInterfaceBitmap(paper, book.getPalette().data(), palette, 255);
+	for (uint i = 0; i < ARRAYSIZE(arrows); ++i)
+		remapInterfaceBitmap(arrows[i], arrowColors[i], palette, 0);
+	const Common::Point origin((kWidth - paper.w) / 2, (kHeight - paper.h) / 2);
+	const Common::Point up = origin + Common::Point(227, 350);
+	const Common::Point down = origin + Common::Point(227, 369);
+	const Common::Rect previous(up.x, up.y, up.x + arrows[0].w, up.y + arrows[0].h);
+	const Common::Rect following(down.x, down.y, down.x + arrows[1].w, down.y + arrows[1].h);
+	const auto *font = FontMan.getFontByUsage(Graphics::FontManager::kGUIFont);
+	const byte ink = palette.findBestColor(36, 24, 16);
+	const int lineHeight = 19;
+	const int visibleLines = 17;
+	Common::Array<Common::U32String> lines;
 	for (const auto &note : _notebook) {
-		const char *end = strpbrk(note.c_str(), "\r\n");
-		labels.push_back(Common::U32String(note.c_str(), end ? end : note.c_str() + note.size(), Common::kWindows1252));
+		Common::Array<Common::U32String> wrapped;
+		font->wordWrapText(Common::U32String(note.c_str(), Common::kWindows1252), 230, wrapped);
+		for (const auto &line : wrapped)
+			lines.push_back(line);
+		lines.push_back(Common::U32String());
 	}
-	GUI::ChooserDialog chooser(Common::U32String("Taccuino"));
-	chooser.setList(labels);
-	const int selected = chooser.runModal();
-	if (selected >= 0 && uint(selected) < _notebook.size()) {
-		GUI::MessageDialog entry(Common::U32String(_notebook[selected].c_str(), Common::kWindows1252));
-		entry.runModal();
+	if (!lines.empty())
+		lines.pop_back();
+	ScriptMouse mouse(data);
+	if (!mouse.showDefault())
+		return;
+	int first = 0;
+	const int last = MAX(0, int(lines.size()) - visibleLines);
+	const auto draw = [&]() {
+		frame.copyFrom(caller);
+		frame.transBlitFrom(paper, origin, 255);
+		if (first)
+			frame.transBlitFrom(arrows[0], up, 0);
+		if (first < last)
+			frame.transBlitFrom(arrows[1], down, 0);
+		for (int i = first; i < int(lines.size()) && i < first + visibleLines; ++i)
+			font->drawString(frame.surfacePtr(), lines[i], origin.x + 10, origin.y + 35 + (i - first) * lineHeight, 230, ink);
+		_system->copyRectToScreen(frame.getPixels(), frame.pitch, 0, 0, frame.w, frame.h);
+		_system->updateScreen();
+	};
+	draw();
+	debug(1, "Black Dahlia: opened the original NOTEBOOK.PCX with %u notes", _notebook.size());
+	const Common::Rect bounds(origin.x, origin.y, origin.x + paper.w, origin.y + paper.h);
+	bool closed = false;
+	while (!closed && !shouldQuit()) {
+		updateSceneMusic();
+		Common::Event event;
+		while (!closed && _eventMan->pollEvent(event)) {
+			int scroll = 0;
+			const bool overUp = first && previous.contains(event.mouse);
+			const bool overDown = first < last && following.contains(event.mouse);
+			if (event.type == Common::EVENT_MOUSEMOVE) {
+				if (overUp || overDown)
+					mouse.select(9);
+				else
+					mouse.showDefault();
+			} else if (event.type == Common::EVENT_LBUTTONUP) {
+				scroll = overUp ? -1 : overDown ? 1 : 0;
+				closed = !bounds.contains(event.mouse);
+			} else if (event.type == Common::EVENT_RBUTTONUP) {
+				closed = true;
+			} else if (event.type == Common::EVENT_WHEELDOWN || event.type == Common::EVENT_WHEELUP) {
+				scroll = event.type == Common::EVENT_WHEELUP ? -1 : 1;
+			} else if (event.type == Common::EVENT_KEYDOWN) {
+				const auto key = event.kbd.keycode;
+				closed = key == Common::KEYCODE_ESCAPE || key == Common::KEYCODE_j;
+				scroll = key == Common::KEYCODE_UP ? -1 : key == Common::KEYCODE_DOWN ? 1 :
+				         key == Common::KEYCODE_PAGEUP ? -visibleLines : key == Common::KEYCODE_PAGEDOWN ? visibleLines : 0;
+			}
+			const int next = CLIP(first + scroll, 0, last);
+			if (next != first) {
+				first = next;
+				draw();
+			}
+		}
+		mouse.advance(_system->getMillis());
+		_system->updateScreen();
+		_system->delayMillis(10);
 	}
+	_system->copyRectToScreen(caller.getPixels(), caller.pitch, 0, 0, caller.w, caller.h);
+	_system->updateScreen();
 }
 
 bool BlackDahliaEngine::showWorldMap(Common::FSDirectory &data, const Common::String &current,
@@ -7409,7 +7660,7 @@ bool BlackDahliaEngine::verifyPhotoHandoff(Common::FSDirectory &data) {
 
 
 static bool loadPaddedPbm(Common::SeekableReadStream &stream, Graphics::ManagedSurface &sprite,
-                          byte *palette = nullptr, uint16 transparent = 255) {
+                          byte *palette, uint16 transparent) {
 	if (stream.size() < 12 || stream.readUint32BE() != MKTAG('F', 'O', 'R', 'M') ||
 	    stream.readUint32BE() != stream.size() - 8 || stream.readUint32BE() != MKTAG('P', 'B', 'M', ' '))
 		return false;
@@ -7460,6 +7711,18 @@ static bool loadPaddedPbm(Common::SeekableReadStream &stream, Graphics::ManagedS
 			return false;
 	}
 	return false;
+}
+
+static void remapInterfaceBitmap(Graphics::ManagedSurface &surface, const byte *rgb,
+                                 const Graphics::Palette &palette, int transparent) {
+	byte translation[256];
+	for (int i = 0; i < 256; ++i)
+		translation[i] = i == transparent ? byte(i) : palette.findBestColor(rgb[3 * i], rgb[3 * i + 1], rgb[3 * i + 2]);
+	for (int y = 0; y < surface.h; ++y) {
+		auto *row = static_cast<byte *>(surface.getBasePtr(0, y));
+		for (int x = 0; x < surface.w; ++x)
+			row[x] = translation[row[x]];
+	}
 }
 
 
@@ -16050,6 +16313,39 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 			                        hotspotDestination(linkRegions, position, _projection, offset + pan, showRegions, nullptr, &cursor) >= 0;
 			cursorDirty |= mouse.setHotspot(actionable ? (cursor <= 23 ? cursor : 9) : -1);
 		};
+		const auto returnToMenu = [&]() {
+			if (_playingStory && panorama && panorama->blockOffset && frame) {
+				Common::MemoryWriteStreamDynamic snapshot(DisposeAfterUse::YES);
+				_saveAvailable = true;
+				if (saveGameStream(&snapshot, false).getCode() == Common::kNoError) {
+					_menuResume.resize(snapshot.size());
+					memcpy(_menuResume.data(), snapshot.getData(), snapshot.size());
+				}
+				_saveAvailable = false;
+			}
+			done = true;
+		};
+		const auto openMap = [&]() {
+			Common::String selected, mapEntry;
+			const auto name = scriptPath.baseName();
+			const auto current = name.substr(0, name.size() - 4);
+			if (!stillImage)
+				decoder.pauseVideo(true);
+			if (showWorldMap(data, current, selected, nullptr, &mapEntry) && !selected.empty()) {
+				Common::Array<Audio::SoundHandle> samples;
+				if (runScriptChain(data, selected, mapEntry, current, section, _flags, _sceneFlags, next, samples)) {
+					_mixer->stopHandle(interaction.sound);
+					return true;
+				}
+			}
+			if (!stillImage)
+				decoder.pauseVideo(false);
+			restorePalette();
+			redrawRegions = true;
+			priorTick = _system->getMillis();
+			mouse.resetPress(_eventMan->getMousePos());
+			return false;
+		};
 		while (pollPanoramaEvent()) {
 			if (event.type == Common::EVENT_KEYDOWN) {
 				if (interactiveView && (firstDream || poolDream) && event.kbd.keycode == Common::KEYCODE_ESCAPE) {
@@ -16062,18 +16358,8 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 					if (!stillImage)
 						decoder.pauseVideo(false);
 				}
-				if (event.kbd.keycode == Common::KEYCODE_ESCAPE || event.kbd.keycode == Common::KEYCODE_BACKSPACE) {
-					if (_playingStory && panorama && panorama->blockOffset && frame) {
-						Common::MemoryWriteStreamDynamic snapshot(DisposeAfterUse::YES);
-						_saveAvailable = true;
-						if (saveGameStream(&snapshot, false).getCode() == Common::kNoError) {
-							_menuResume.resize(snapshot.size());
-							memcpy(_menuResume.data(), snapshot.getData(), snapshot.size());
-						}
-						_saveAvailable = false;
-					}
-					done = true;
-				}
+				if (event.kbd.keycode == Common::KEYCODE_ESCAPE || event.kbd.keycode == Common::KEYCODE_BACKSPACE)
+					returnToMenu();
 				else if (event.kbd.keycode == Common::KEYCODE_LEFT)
 					pan -= 48;
 				else if (event.kbd.keycode == Common::KEYCODE_RIGHT)
@@ -16099,6 +16385,65 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 					redrawRegions = true;
 				}
 			} else if (!singlePass) {
+				if (event.type == Common::EVENT_RBUTTONUP && _playingStory && interactiveView && frame && !encounter) {
+					if (!stillImage)
+						decoder.pauseVideo(true);
+					const auto toolbar = runOriginalToolbar(data, event.mouse);
+					switch (toolbar) {
+					case ToolbarChoice::kOptions:
+						showOriginalOptions(data);
+						break;
+					case ToolbarChoice::kInventory:
+						openInventory = true;
+						break;
+					case ToolbarChoice::kMap:
+						for (uint i = 0; i < interactiveView->events.size(); ++i) {
+							if (interactiveView->events[i].kind != 9 || !interaction.enabled.getValOrDefault(i, true))
+								continue;
+							AgesFlags flags = _flags;
+							AgesSceneFlags scenes = _sceneFlags;
+							AgesEntryResult plan;
+							if (sceneScript.executeViewEvent(*interactiveView, i, flags, scenes, plan) &&
+							    plan.actions.size() == 3 && plan.actions[0].kind == AgesEntryAction::kOpenWorldMap) {
+								if (openMap())
+									return true;
+								break;
+							}
+						}
+						break;
+					case ToolbarChoice::kNotebook:
+						openNotebook = true;
+						break;
+					case ToolbarChoice::kRestore: {
+						const int slot = runSaveMenu(data);
+						if (slot >= 0)
+							loadGameState(slot);
+						break;
+					}
+					case ToolbarChoice::kSave: {
+						const int slot = runSaveMenu(data, true);
+						if (slot >= 0) {
+							_saveAvailable = true;
+							saveGameState(slot, _savePanorama.script.baseName());
+							_saveAvailable = false;
+						}
+						break;
+					}
+					case ToolbarChoice::kExit:
+						returnToMenu();
+						break;
+					case ToolbarChoice::kHelp:
+					case ToolbarChoice::kCancel:
+						break;
+					}
+					if (!stillImage)
+						decoder.pauseVideo(false);
+					restorePalette();
+					redrawRegions = true;
+					priorTick = _system->getMillis();
+					mouse.resetPress(_eventMan->getMousePos());
+					break;
+				}
 				if (event.type == Common::EVENT_RBUTTONUP)
 					openDetails = true;
 				bool clicked = false;
@@ -16126,25 +16471,8 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 						AgesEntryResult mapPlan;
 						if (index >= 0 && sceneScript.executeViewEvent(*interactiveView, index, mapFlags, mapScenes, mapPlan) &&
 						    mapPlan.actions.size() == 3 && mapPlan.actions[0].kind == AgesEntryAction::kOpenWorldMap) {
-							Common::String selected;
-							Common::String current = scriptPath.baseName();
-							current = current.substr(0, current.size() - 4);
-							if (!stillImage)
-								decoder.pauseVideo(true);
-							Common::String mapEntry;
-							if (showWorldMap(data, current, selected, nullptr, &mapEntry) && !selected.empty()) {
-								Common::Array<Audio::SoundHandle> samples;
-								if (runScriptChain(data, selected, mapEntry, current, section, _flags, _sceneFlags, next, samples)) {
-									_mixer->stopHandle(interaction.sound);
-									return true;
-								}
-							}
-							if (!stillImage)
-								decoder.pauseVideo(false);
-							restorePalette();
-							redrawRegions = true;
-							priorTick = _system->getMillis();
-							mouse.resetPress(_eventMan->getMousePos());
+							if (openMap())
+								return true;
 							continue;
 						}
 						AgesCall call;
@@ -16251,7 +16579,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 					}
 				}
 			} else if (openNotebook) {
-				showNotebook();
+				showNotebook(data);
 			} else if (openLinks) {
 				if (links.empty()) {
 					GUI::MessageDialog notice("Nessuna vista collegata disponibile.");
@@ -16578,7 +16906,7 @@ MainMenuChoice BlackDahliaEngine::runMainMenu(Common::FSDirectory &data, const C
 	return MainMenuChoice::kExit;
 }
 
-int BlackDahliaEngine::runRestoreMenu(Common::FSDirectory &data) {
+int BlackDahliaEngine::runSaveMenu(Common::FSDirectory &data, bool saving) {
 	Image::PCXDecoder background;
 	if (!loadSceneImage(data, Common::Path("BDAHLIA/INTERFAC/SAVE/SAVE.PCX"), background) ||
 	    background.getSurface()->w != kWidth || background.getSurface()->h != kHeight)
@@ -16586,14 +16914,37 @@ int BlackDahliaEngine::runRestoreMenu(Common::FSDirectory &data) {
 	ScriptMouse mouse(data);
 	if (!mouse.showDefault())
 		return -1;
-	const auto saves = getMetaEngine()->listSaves(_targetName.c_str());
+	Graphics::ManagedSurface caller;
+	byte callerColors[256 * 3];
+	if (saving) {
+		auto *screen = _system->lockScreen();
+		if (!screen)
+			return -1;
+		caller.copyFrom(*screen);
+		_system->unlockScreen();
+		_system->getPaletteManager()->grabPalette(callerColors, 0, 256);
+	}
+	auto saves = getMetaEngine()->listSaves(_targetName.c_str());
+	int newSlot = -1;
+	if (saving) {
+		for (int slot = 0; slot <= getMetaEngine()->getMaximumSaveSlot(); ++slot) {
+			if (slot == getAutosaveSlot() ||
+			    Common::find_if(saves.begin(), saves.end(), [slot](const SaveStateDescriptor &save) {
+				    return save.getSaveSlot() == slot;
+			    }) != saves.end())
+				continue;
+			newSlot = slot;
+			saves.push_back(SaveStateDescriptor(getMetaEngine(), slot, Common::String("Nuovo salvataggio")));
+			break;
+		}
+	}
 	const auto &palette = background.getPalette();
 	const auto *font = FontMan.getFontByUsage(Graphics::FontManager::kBigGUIFont);
 	const byte ink = palette.findBestColor(245, 238, 210);
 	const byte paperInk = palette.findBestColor(50, 37, 27);
 	const uint pageSize = 9;
 	const uint lastPage = saves.empty() ? 0 : (saves.size() - 1) / pageSize;
-	uint page = 0;
+	uint page = saving ? lastPage : 0;
 	const Common::Rect pageMarker(83, 94, 108, 165);
 	const auto card = [](uint index) {
 		const int x = 136 + (index % 3) * 160;
@@ -16629,22 +16980,25 @@ int BlackDahliaEngine::runRestoreMenu(Common::FSDirectory &data) {
 		_system->updateScreen();
 	};
 	draw();
-	debug(1, "Black Dahlia: opened the original SAVE.PCX restore screen");
+	debug(1, "Black Dahlia: opened the original SAVE.PCX %s screen", saving ? "save" : "restore");
 	int pressed = -1;
 	const auto hit = [&](const Common::Point &pos) {
 		for (uint i = 0; i < pageSize && page * pageSize + i < saves.size(); ++i) {
-			if (card(i).contains(pos))
+			if (card(i).contains(pos) && (!saving || saves[page * pageSize + i].getSaveSlot() == newSlot))
 				return int(i);
 		}
 		return -1;
 	};
-	while (!shouldQuit()) {
+	int result = -1;
+	bool closed = false;
+	while (!closed && !shouldQuit()) {
+		updateSceneMusic();
 		Common::Event event;
-		while (_eventMan->pollEvent(event)) {
+		while (!closed && _eventMan->pollEvent(event)) {
 			if (event.type == Common::EVENT_RBUTTONUP ||
-			    (event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE))
-				return -1;
-			if (event.type == Common::EVENT_MOUSEMOVE) {
+			    (event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE)) {
+				closed = true;
+			} else if (event.type == Common::EVENT_MOUSEMOVE) {
 				if (hit(event.mouse) >= 0 || (lastPage && pageMarker.contains(event.mouse)))
 					mouse.select(9);
 				else
@@ -16654,8 +17008,10 @@ int BlackDahliaEngine::runRestoreMenu(Common::FSDirectory &data) {
 			} else if (event.type == Common::EVENT_FOCUS_LOST) {
 				pressed = -1;
 			} else if (event.type == Common::EVENT_LBUTTONUP && pressed >= 0) {
-				if (hit(event.mouse) == pressed)
-					return saves[page * pageSize + pressed].getSaveSlot();
+				if (hit(event.mouse) == pressed) {
+					result = saves[page * pageSize + pressed].getSaveSlot();
+					closed = true;
+				}
 				pressed = -1;
 			} else if (event.type == Common::EVENT_WHEELUP || event.type == Common::EVENT_WHEELDOWN ||
 			           (event.type == Common::EVENT_LBUTTONUP && pageMarker.contains(event.mouse))) {
@@ -16673,17 +17029,104 @@ int BlackDahliaEngine::runRestoreMenu(Common::FSDirectory &data) {
 		_system->updateScreen();
 		_system->delayMillis(10);
 	}
-	return -1;
+	if (saving) {
+		_system->getPaletteManager()->setPalette(callerColors, 0, 256);
+		_system->copyRectToScreen(caller.getPixels(), caller.pitch, 0, 0, caller.w, caller.h);
+		_system->updateScreen();
+	}
+	return result;
+}
+
+ToolbarChoice BlackDahliaEngine::runOriginalToolbar(Common::FSDirectory &data, const Common::Point &position) {
+	const Common::Path path("BDAHLIA/INTERFAC/TOOLBAR");
+	const uint count = 8;
+	Graphics::ManagedSurface assets[count + 1], caller, frame;
+	byte colors[256 * 3];
+	_system->getPaletteManager()->grabPalette(colors, 0, 256);
+	const Graphics::Palette palette(colors, 256);
+	for (uint i = 0; i <= count; ++i) {
+		Common::File file;
+		byte rgb[256 * 3];
+		if (!file.open(path.appendComponent(Common::String::format("TB%u.BBM", i)), data) ||
+		    !loadPaddedPbm(file, assets[i], rgb))
+			return ToolbarChoice::kCancel;
+		remapInterfaceBitmap(assets[i], rgb, palette, 255);
+	}
+	auto *screen = _system->lockScreen();
+	if (!screen)
+		return ToolbarChoice::kCancel;
+	caller.copyFrom(*screen);
+	_system->unlockScreen();
+	ScriptMouse mouse(data);
+	if (!mouse.showDefault())
+		return ToolbarChoice::kCancel;
+	const auto &panel = assets[0];
+	const Common::Point origin(CLIP<int>(position.x - panel.w / 2, 0, kWidth - panel.w),
+	                           CLIP<int>(position.y - panel.h / 2, 0, kHeight - panel.h));
+	const Common::Point first = origin + Common::Point(21, 14);
+	const int rowHeight = 18;
+	const Common::Rect buttons(first.x, first.y, first.x + assets[1].w, first.y + count * rowHeight);
+	const auto hit = [&](const Common::Point &pos) {
+		return buttons.contains(pos) ? (pos.y - first.y) / rowHeight : -1;
+	};
+	int hover = -1;
+	int pressed = -1;
+	const auto draw = [&]() {
+		frame.copyFrom(caller);
+		frame.transBlitFrom(panel, origin, 255);
+		if (hover >= 0)
+			frame.transBlitFrom(assets[hover + 1], first + Common::Point(0, hover * rowHeight), 255);
+		_system->copyRectToScreen(frame.getPixels(), frame.pitch, 0, 0, frame.w, frame.h);
+		_system->updateScreen();
+	};
+	draw();
+	debug(1, "Black Dahlia: opened the original TB0.BBM toolbar");
+	bool closed = false;
+	ToolbarChoice result = ToolbarChoice::kCancel;
+	while (!closed && !shouldQuit()) {
+		updateSceneMusic();
+		Common::Event event;
+		while (!closed && _eventMan->pollEvent(event)) {
+			if (event.type == Common::EVENT_MOUSEMOVE) {
+				const int row = hit(event.mouse);
+				if (row != hover) {
+					hover = row;
+					if (hover >= 0)
+						mouse.select(9);
+					else
+						mouse.showDefault();
+					draw();
+				}
+			} else if (event.type == Common::EVENT_LBUTTONDOWN) {
+				pressed = hit(event.mouse);
+			} else if (event.type == Common::EVENT_LBUTTONUP) {
+				if (pressed >= 0 && pressed == hit(event.mouse))
+					result = ToolbarChoice(pressed);
+				closed = true;
+			} else if (event.type == Common::EVENT_FOCUS_LOST) {
+				pressed = -1;
+			} else if (event.type == Common::EVENT_RBUTTONUP ||
+			           (event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE)) {
+				closed = true;
+			}
+		}
+		mouse.advance(_system->getMillis());
+		_system->updateScreen();
+		_system->delayMillis(10);
+	}
+	_system->copyRectToScreen(caller.getPixels(), caller.pitch, 0, 0, caller.w, caller.h);
+	_system->updateScreen();
+	return result;
 }
 
 void BlackDahliaEngine::showOriginalOptions(Common::FSDirectory &data) {
 	const Common::Path path("BDAHLIA/INTERFAC/OPTION");
 	Common::File backgroundFile, sliderFile;
 	Graphics::ManagedSurface panel, slider, background, frame;
-	byte sourcePalette[256 * 3];
+	byte sourcePalette[256 * 3], sliderPalette[256 * 3];
 	if (!backgroundFile.open(path.appendComponent("OPTION1.BBM"), data) ||
 	    !loadPaddedPbm(backgroundFile, panel, sourcePalette) ||
-	    !sliderFile.open(path.appendComponent("OPTION2.BBM"), data) || !loadPaddedPbm(sliderFile, slider))
+	    !sliderFile.open(path.appendComponent("OPTION2.BBM"), data) || !loadPaddedPbm(sliderFile, slider, sliderPalette))
 		return;
 	auto *screen = _system->lockScreen();
 	if (!screen)
@@ -16693,17 +17136,8 @@ void BlackDahliaEngine::showOriginalOptions(Common::FSDirectory &data) {
 	byte colors[256 * 3];
 	_system->getPaletteManager()->grabPalette(colors, 0, 256);
 	const Graphics::Palette palette(colors, 256);
-	byte translation[256];
-	for (uint i = 0; i < 255; ++i)
-		translation[i] = palette.findBestColor(sourcePalette[3 * i], sourcePalette[3 * i + 1], sourcePalette[3 * i + 2]);
-	translation[255] = 255;
-	for (auto *surface : {&panel, &slider}) {
-		for (int y = 0; y < surface->h; ++y) {
-			auto *row = static_cast<byte *>(surface->getBasePtr(0, y));
-			for (int x = 0; x < surface->w; ++x)
-				row[x] = translation[row[x]];
-		}
-	}
+	remapInterfaceBitmap(panel, sourcePalette, palette, 255);
+	remapInterfaceBitmap(slider, sliderPalette, palette, 255);
 	const Common::Point origin((kWidth - panel.w) / 2, (kHeight - panel.h) / 2);
 	const Common::Rect volume(origin.x + 24, origin.y + 25, origin.x + 180, origin.y + 45);
 	const auto *font = FontMan.getFontByUsage(Graphics::FontManager::kBigGUIFont);
@@ -17107,7 +17541,7 @@ Common::Error BlackDahliaEngine::run() {
 					ok = consumeLoadedGame(data, saved) && playStory(data, saved, 0);
 				}
 			} else if (choice == MainMenuChoice::kRestore) {
-				const int slot = runRestoreMenu(data);
+				const int slot = runSaveMenu(data);
 				if (slot >= 0 && loadGameState(slot).getCode() == Common::kNoError) {
 					_menuResume.clear();
 					AgesPanorama saved;
