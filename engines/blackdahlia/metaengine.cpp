@@ -17900,8 +17900,8 @@ int BlackDahliaEngine::runSaveMenu(Common::FSDirectory &data, Common::String *de
 		}
 	}
 	const auto &palette = background.getPalette();
-	Graphics::ManagedSurface saveArt[3];
-	for (uint i = 0; i < ARRAYSIZE(saveArt); ++i) {
+	Graphics::ManagedSurface saveArt[4];
+	for (uint i = 0; i < (saving ? 3u : ARRAYSIZE(saveArt)); ++i) {
 		Common::File file;
 		byte colors[256 * 3];
 		if (!file.open(path.appendComponent(Common::String::format("SAVE%u.BBM", i)), data) ||
@@ -17914,6 +17914,10 @@ int BlackDahliaEngine::runSaveMenu(Common::FSDirectory &data, Common::String *de
 		return -1;
 	const byte ink = palette.findBestColor(245, 238, 210);
 	const byte paperInk = palette.findBestColor(50, 37, 27);
+	Common::String restoreTitle, restoreOptions[2];
+	if (!saving && (!readGameText(data, 74, restoreTitle) || !readGameText(data, 60, restoreOptions[0]) ||
+	                !readGameText(data, 61, restoreOptions[1])))
+		return -1;
 	const uint pageSize = 9;
 	const uint lastPage = saves.empty() ? 0 : (saves.size() - 1) / pageSize;
 	uint page = saving ? lastPage : 0;
@@ -17970,8 +17974,20 @@ int BlackDahliaEngine::runSaveMenu(Common::FSDirectory &data, Common::String *de
 	};
 	const uint nameLimit = 60;
 	int editing = -1;
+	int restoring = -1;
+	int restoreChoice = -1;
+	int restorePress = -1;
 	uint caret = 0;
 	Common::U32String label;
+	// BD_WIN.EXE draws SAVE3 at (264,134), with the caption and prompt inset 10 pixels.
+	const Common::Point restoreOrigin(264, 134);
+	const Common::Rect restoreCaption(274, 144, 454, 194);
+	const Common::Rect restorePrompt(274, 209, 454, 281);
+	const int restoreRowHeight = font.getFontHeight() + 4;
+	const auto restoreRow = [&](int index) {
+		const int y = restorePrompt.top + (1 + index) * restoreRowHeight;
+		return Common::Rect(restorePrompt.left, y, restorePrompt.right, y + restoreRowHeight);
+	};
 	const auto draw = [&]() {
 		frame.copyFrom(pageFrame);
 		if (editing >= 0) {
@@ -17988,6 +18004,19 @@ int BlackDahliaEngine::runSaveMenu(Common::FSDirectory &data, Common::String *de
 			font.drawString(frame.surfacePtr(), label.substr(start), pen, text.top + 2, width, ink);
 			const int cursor = pen + font.getStringWidth(label.substr(start, caret - start));
 			frame.vLine(cursor, text.top + 2, text.top + font.getFontHeight() + 1, ink);
+		}
+		if (restoring >= 0) {
+			const auto &save = saves[page * pageSize + restoring];
+			frame.transBlitFrom(saveArt[3], restoreOrigin, 255);
+			font.drawString(frame.surfacePtr(), Common::U32String(save.getDescription(), Common::kUtf8),
+			                restoreCaption.left, restoreCaption.top + 2, restoreCaption.width(), paperInk);
+			font.drawString(frame.surfacePtr(), restoreTitle, restorePrompt.left, restorePrompt.top,
+			                restorePrompt.width(), paperInk);
+			for (int index = 0; index < 2; ++index) {
+				const auto row = restoreRow(index);
+				font.drawString(frame.surfacePtr(), restoreOptions[index], row.left, row.top + 2, row.width(),
+				                index == restoreChoice ? 254 : paperInk);
+			}
 		}
 		_system->getPaletteManager()->setPalette(palette);
 		_system->copyRectToScreen(frame.getPixels(), frame.pitch, 0, 0, frame.w, frame.h);
@@ -18027,10 +18056,61 @@ int BlackDahliaEngine::runSaveMenu(Common::FSDirectory &data, Common::String *de
 	};
 	int result = -1;
 	bool closed = false;
+	const auto pickRestore = [&](const Common::Point &pos) {
+		for (int index = 0; index < 2; ++index) {
+			if (restoreRow(index).contains(pos))
+				return index;
+		}
+		return -1;
+	};
 	while (!closed && !shouldQuit()) {
 		updateSceneMusic();
 		Common::Event event;
 		while (!closed && _eventMan->pollEvent(event)) {
+			if (restoring >= 0) {
+				int answer = -1;
+				if (event.type == Common::EVENT_KEYDOWN) {
+					const auto key = event.kbd.keycode;
+					if (key == Common::KEYCODE_ESCAPE)
+						answer = 1;
+					else if (key == Common::KEYCODE_RETURN || key == Common::KEYCODE_KP_ENTER)
+						answer = restoreChoice;
+					else if (key == Common::KEYCODE_UP || key == Common::KEYCODE_DOWN) {
+						restoreChoice = restoreChoice < 0 ? 0 : 1 - restoreChoice;
+						draw();
+					}
+				} else if (event.type == Common::EVENT_RBUTTONUP) {
+					answer = 1;
+				} else if (event.type == Common::EVENT_MOUSEMOVE) {
+					const int index = pickRestore(event.mouse);
+					if (restoreChoice != index) {
+						restoreChoice = index;
+						draw();
+					}
+					if (index >= 0)
+						mouse.select(9);
+					else
+						mouse.showDefault();
+				} else if (event.type == Common::EVENT_LBUTTONDOWN) {
+					restorePress = pickRestore(event.mouse);
+				} else if (event.type == Common::EVENT_LBUTTONUP) {
+					if (pickRestore(event.mouse) == restorePress)
+						answer = restorePress;
+					restorePress = -1;
+				} else if (event.type == Common::EVENT_FOCUS_LOST) {
+					restorePress = -1;
+				}
+				if (answer == 0) {
+					result = saves[page * pageSize + restoring].getSaveSlot();
+					closed = true;
+				} else if (answer == 1) {
+					restoring = restoreChoice = restorePress = -1;
+					mouse.showDefault();
+					draw();
+					debug(1, "Black Dahlia: cancelled the original SAVE3.BBM restore prompt");
+				}
+				continue;
+			}
 			if (editing >= 0) {
 				if (event.type == Common::EVENT_RBUTTONUP ||
 				    (event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE)) {
@@ -18089,8 +18169,10 @@ int BlackDahliaEngine::runSaveMenu(Common::FSDirectory &data, Common::String *de
 						draw();
 						debug(1, "Black Dahlia: editing original save caption for slot %d", save.getSaveSlot());
 					} else {
-						result = save.getSaveSlot();
-						closed = true;
+						restoring = pressed;
+						mouse.showDefault();
+						draw();
+						debug(1, "Black Dahlia: opened the original SAVE3.BBM restore prompt for slot %d", save.getSaveSlot());
 					}
 				}
 				pressed = -1;

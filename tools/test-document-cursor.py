@@ -269,6 +269,26 @@ try:
         assert "verified the original scroll arrows and fourth dialogue choice" in content()
         print("Original dialogue arrows, return scroll and fourth choice verified.")
     elif args.menu_save:
+        def confirm_restore(check_cancel=False):
+            prompt = "opened the original SAVE3.BBM restore prompt"
+            previous = content().count(prompt)
+            paper = (*position(264, 134), *position(468, 288))
+            off_card = (510, 130)
+            move(*off_card)
+            page = capture().crop(paper) if check_cancel else None
+            click(180, 55)
+            wait_for(lambda: content().count(prompt) == previous + 1)
+            if check_cancel:
+                move(*off_card)
+                assert ImageChops.difference(page, capture().crop(paper)).getbbox(), "Restore confirmation is missing"
+                click(290, 256)
+                wait_for(lambda: "cancelled the original SAVE3.BBM restore prompt" in content())
+                move(*off_card)
+                assert not ImageChops.difference(page, capture().crop(paper)).getbbox(), "Cancel changed the save page"
+                click(180, 55)
+                wait_for(lambda: content().count(prompt) == previous + 2)
+            click(290, 237)
+
         click(480, 345)
         wait_for(lambda: "opened the original OPTION1.BBM" in content())
         move(430, 250)
@@ -285,7 +305,7 @@ try:
         wait_for(lambda: content().count(ready) == 2)
         click(350, 305)
         wait_for(lambda: "opened the original SAVE.PCX" in content())
-        click(180, 55)
+        confirm_restore(check_cancel=True)
         wait_for(lambda: content().count("loaded 3 original mouse cursors") == 1)
         key(0x49)
         assert "opened the original INVENTOR.PCX inventory" not in content()
@@ -347,7 +367,7 @@ try:
         wait_for(lambda: content().count("turned the original save book to page 1") == 2)
         move(320, 155)
         assert not ImageChops.difference(first_page, capture().crop(spine)).getbbox(), "The first spine was not restored"
-        click(180, 55)
+        confirm_restore()
         wait_for(lambda: content().count("loaded 3 original mouse cursors") == 2)
         key(0x08)
         wait_for(lambda: content().count(ready) == 3)
@@ -358,7 +378,7 @@ try:
         click(555, 420)
         assert p.wait(timeout=8) == 0
         assert "blackdahlia_hotkey_2=k" in ini.read_text()
-        print("Original options, shortcuts, help, save naming, overwrite, page turning and restore verified.")
+        print("Original options, shortcuts, help, save naming, overwrite, page turning and restore confirmation verified.")
     else:
         verify((290, 85), (350, 105))
         verify((305, 230), (400, 260))
