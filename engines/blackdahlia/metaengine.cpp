@@ -2411,7 +2411,10 @@ bool BlackDahliaEngine::showTaskList(Common::FSDirectory &data, const Common::Pa
 		return false;
 	}
 	const auto *base = background.getSurface();
+	if (base->w > kWidth || base->h > kHeight)
+		return false;
 	const Common::Point origin((kWidth - base->w) / 2, (kHeight - base->h) / 2);
+	const Common::Rect drawerBounds(base->w, base->h);
 	const Common::Rect take(246, 174, 410, 240);
 	const bool alreadyTaken = flags.getValOrDefault(flag);
 	const auto &sheetImage = *sheet.getSurface();
@@ -2428,13 +2431,16 @@ bool BlackDahliaEngine::showTaskList(Common::FSDirectory &data, const Common::Pa
 	const auto sheetPosition = [&] { return Common::Point(129 + (sheetY - upperY) * 45 / 48, sheetY); };
 	const auto overSheet = [&](const Common::Point &local) {
 		const auto pixel = local - sheetPosition();
-		return Common::Rect(sheetImage.w, sheetImage.h).contains(pixel) &&
+		return drawerBounds.contains(local) && Common::Rect(sheetImage.w, sheetImage.h).contains(pixel) &&
 		       *static_cast<const byte *>(sheetImage.getBasePtr(pixel.x, pixel.y)) != 255;
 	};
 	const auto canTake = [&](const Common::Point &local) {
 		return !alreadyTaken && sheetY < restY && take.contains(local) && !overSheet(local);
 	};
 	Graphics::ManagedSurface frame(kWidth, kHeight, Graphics::PixelFormat::createFormatCLUT8());
+	Common::Rect viewport = drawerBounds;
+	viewport.translate(origin.x, origin.y);
+	Graphics::ManagedSurface drawerView(frame, viewport);
 	const auto draw = [&] {
 		const Image::PCXDecoder &decoder = reading ? closeup : background;
 		const auto *image = decoder.getSurface();
@@ -2443,7 +2449,7 @@ bool BlackDahliaEngine::showTaskList(Common::FSDirectory &data, const Common::Pa
 		frame.clear(0);
 		frame.blitFrom(*image, center);
 		if (!reading)
-			frame.transBlitFrom(sheetImage, origin + sheetPosition(), 255);
+			drawerView.transBlitFrom(sheetImage, sheetPosition(), 255);
 		_system->copyRectToScreen(frame.getPixels(), frame.pitch, 0, 0, frame.w, frame.h);
 		_system->updateScreen();
 	};

@@ -1116,3 +1116,9 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - Il cassetto si apre con il foglio in primo piano alle coordinate originali. Un clic apre la lista. Il trascinamento muove il foglio lungo la traiettoria diagonale originale e il rilascio mantiene la posizione. La raccolta richiede che il puntatore cada nella parte scoperta della zona interattiva del revolver.
 - Il modo 16 verifica il blocco della raccolta con il foglio fermo, il trascinamento, il flag 100 e la ripresa della sequenza AGES. Il modo 189 verifica con il mouse il primo piano, il ritorno al foglio fermo, il cambiamento dei pixel sopra il revolver e la raccolta. Log in %TEMP%/blackdahlia-live-cursor-2pfr7sbq.
 - La build separata Windows Release x64 ha superato il rilevamento e i modi 7, 11, 16 e 178. Log in %TEMP%/blackdahlia-tests-2d474bc5847c48eeabdec412be526f2d. La prova continua 120 ora simula lo spostamento prima della raccolta. Restano da verificare le altre raccolte nei cassetti animati, indicate in TODO.md.
+
+
+## Ritaglio del foglio nel cassetto P0
+
+- Il disegno e la presa del foglio sono ritagliati ai bordi dell'immagine originale del cassetto. Il modo 189 ha riprodotto lo sconfinamento nella build precedente e verifica ora che i quattro margini restino neri a riposo, durante il trascinamento e dopo il rilascio, fino alla raccolta. Prove riuscite con SDL Surface e OpenGL. Log in %TEMP%/blackdahlia-live-cursor-lituul96 e %TEMP%/blackdahlia-live-cursor-g4deixq8.
+- Build Windows Release x64, rilevamento e modi 7 e 16 riusciti. Log in %TEMP%/blackdahlia-tests-ea6edb6074c44c43aca22cc0ec4607e0. Per altre interazioni dei cassetti riprendere da TODO.md.

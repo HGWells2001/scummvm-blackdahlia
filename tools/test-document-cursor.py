@@ -667,27 +667,38 @@ try:
         assert "verified the original crypt object sequence" in content()
         print("Original crypt item use verified:", args.crypt_object)
     elif args.revolver_drawer:
-        move(465, 340)
+        def verify_drawer_margins(image):
+            for left, top, right, bottom in ((21, 0, 619, 89), (21, 391, 619, 480),
+                                              (0, 91, 19, 389), (621, 91, 640, 389)):
+                assert image.crop((*position(left, top), *position(right, bottom))).getbbox() is None, "the sheet draws over a black margin"
+
+        move(535, 325)
         before = capture()
+        verify_drawer_margins(before)
+        sheet_area = (*position(145, 120), *position(453, 389))
         click(400, 288)
-        move(465, 340)
-        assert ImageChops.difference(before, capture()).getbbox(), "the covered revolver did not open the sheet close-up"
+        move(535, 325)
+        assert ImageChops.difference(before.crop(sheet_area), capture().crop(sheet_area)).getbbox(), "the covered revolver did not open the sheet close-up"
         assert "took the revealed P0 revolver" not in content()
         key(0x1B)
-        move(465, 340)
-        assert ImageChops.difference(before, capture()).getbbox() is None, "closing the close-up changed the sheet position"
+        move(535, 325)
+        assert ImageChops.difference(before.crop(sheet_area), capture().crop(sheet_area)).getbbox() is None, "closing the close-up changed the sheet position"
         move(280, 240)
         u.mouse_event(0x0002, 0, 0, 0, 0)
         try:
             time.sleep(0.08)
+            move(280, 233)
+            verify_drawer_margins(capture())
             move(280, 192)
         finally:
             u.mouse_event(0x0004, 0, 0, 0, 0)
         wait_for(lambda: "moved the P0 task list" in content())
-        move(465, 340)
+        move(535, 325)
+        after = capture()
+        verify_drawer_margins(after)
         x1, y1 = position(388, 283)
         x2, y2 = position(416, 307)
-        assert ImageChops.difference(before.crop((x1, y1, x2, y2)), capture().crop((x1, y1, x2, y2))).getbbox(), "the sheet still covers the revolver"
+        assert ImageChops.difference(before.crop((x1, y1, x2, y2)), after.crop((x1, y1, x2, y2))).getbbox(), "the sheet still covers the revolver"
         click(400, 288)
         assert p.wait(timeout=10) == 0
         assert "took the revealed P0 revolver" in content()
