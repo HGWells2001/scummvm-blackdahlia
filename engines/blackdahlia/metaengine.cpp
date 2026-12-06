@@ -56,6 +56,14 @@ static const int kHeight = 480;
 static const uint kLightTablePieces = 61;
 static const byte kDoorInitial[] = {0, 1, 2, 3, 4, 5, 6, 7, 4, 7, 0, 8, 1, 9, 2, 6};
 static constexpr uint kDoorSymbolKinds = 10;
+static constexpr uint kTelegramPieces = 22;
+static constexpr int kTelegramWidth = 800;
+static constexpr int kTelegramHeight = 600;
+
+struct TelegramPiece {
+	Common::Point position;
+	byte index;
+};
 
 struct AgesPanorama {
 	Common::Path script;
@@ -91,6 +99,7 @@ struct SavedGame {
 	Common::Array<byte> doorSymbols;
 	Common::Array<byte> templeFrames;
 	Common::Array<byte> caneFrames;
+	Common::Array<TelegramPiece> telegramPieces;
 	Common::Point telescopeSetting;
 	Common::Array<Common::Point> runePositions;
 	Common::Array<int8> runeSlots;
@@ -318,6 +327,7 @@ private:
 	bool verifyLosAngelesStudio(Common::FSDirectory &data);
 	bool verifyLosAngelesEvidence(Common::FSDirectory &data);
 	bool verifyLosAngelesCane(Common::FSDirectory &data);
+	bool verifyTelegram(Common::FSDirectory &data);
 	bool verifyTelescopeDials(Common::FSDirectory &data, bool transfer);
 	bool verifyHouseFire(Common::FSDirectory &data, bool escape);
 	bool verifyCuckooClock(Common::FSDirectory &data);
@@ -325,6 +335,7 @@ private:
 	bool finishHouseFire(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
 	                     const Common::Path &scriptPath);
 	bool showLosAngelesCane(Common::FSDirectory &data, bool verifyOnly);
+	bool showTelegram(Common::FSDirectory &data, int test = 0);
 	bool overlayObservatoryMap(Common::FSDirectory &data, const Common::Path &section, const Graphics::Surface &map,
 	                           const Common::Point &origin, bool verifyOnly);
 	bool showTelescopeDials(Common::FSDirectory &data, const Common::Path &section, bool verifyOnly);
@@ -436,6 +447,7 @@ private:
 	Common::Array<byte> _doorSymbols;
 	Common::Array<byte> _templeFrames;
 	Common::Array<byte> _caneFrames;
+	Common::Array<TelegramPiece> _telegramPieces;
 	Common::Point _telescopeSetting;
 	Common::Array<Common::Point> _runePositions;
 	Common::Array<int8> _runeSlots;
@@ -1282,7 +1294,7 @@ static const AgesBlock *findView(const AgesScript &script, const AgesPanorama *p
 }
 
 static constexpr uint32 kSaveMagic = MKTAG('B', 'D', 'S', 'V');
-static constexpr uint16 kSaveVersion = 11;
+static constexpr uint16 kSaveVersion = 12;
 
 static bool writeSaveString(Common::WriteStream &stream, const Common::String &value) {
 	if (value.size() > 0xffff)
@@ -1364,6 +1376,12 @@ Common::Error BlackDahliaEngine::saveGameStream(Common::WriteStream *stream, boo
 	stream->writeSint16LE(_telescopeSetting.y);
 	const bool activeFire = _fireDelay && _savePanorama.script.baseName().equalsIgnoreCase("L20.AEX");
 	stream->writeUint32LE(activeFire ? _fireDelay - MIN(_system->getMillis() - _fireStarted, _fireDelay - 1) : 0);
+	stream->writeByte(_telegramPieces.size());
+	for (const auto &piece : _telegramPieces) {
+		stream->writeSint16LE(piece.position.x);
+		stream->writeSint16LE(piece.position.y);
+		stream->writeByte(piece.index);
+	}
 	return stream->err() ? Common::kWritingFailed : Common::kNoError;
 }
 
@@ -1512,6 +1530,23 @@ Common::Error BlackDahliaEngine::loadGameStream(Common::SeekableReadStream *stre
 		    (saved->fireRemaining && !saved->panorama.script.baseName().equalsIgnoreCase("L20.AEX")))
 			return Common::kReadingFailed;
 	}
+	if (version >= 12) {
+		const uint count = stream->readByte();
+		if (count && count != kTelegramPieces)
+			return Common::kReadingFailed;
+		uint32 pieces = 0;
+		for (uint i = 0; i < count; ++i) {
+			TelegramPiece piece;
+			piece.position.x = stream->readSint16LE();
+			piece.position.y = stream->readSint16LE();
+			piece.index = stream->readByte();
+			if (piece.index >= count || (pieces & (1U << piece.index)) ||
+			    !Common::Rect(kTelegramWidth, kTelegramHeight).contains(piece.position))
+				return Common::kReadingFailed;
+			pieces |= 1U << piece.index;
+			saved->telegramPieces.push_back(piece);
+		}
+	}
 	if (stream->err() || stream->eos())
 		return Common::kReadingFailed;
 
@@ -1563,6 +1598,7 @@ bool BlackDahliaEngine::consumeLoadedGame(Common::FSDirectory &data, AgesPanoram
 	_doorSymbols = Common::move(saved->doorSymbols);
 	_templeFrames = Common::move(saved->templeFrames);
 	_caneFrames = Common::move(saved->caneFrames);
+	_telegramPieces = Common::move(saved->telegramPieces);
 	_telescopeSetting = saved->telescopeSetting;
 	_runeSlots = Common::move(saved->runeSlots);
 	_suitcaseStarted = _system->getMillis();
@@ -4220,6 +4256,10 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 	} else if (verifyOnly && document.name.equalsIgnoreCase("inv35")) {
 		if (!execute(right) || closed || !flags.getValOrDefault(149) || execute(right))
 			return false;
+	} else if (verifyOnly && document.name.equalsIgnoreCase("inv48")) {
+		if (!execute(right) || closed || !flags.getValOrDefault(331) ||
+		    !execute(right) || closed || flags.getValOrDefault(331))
+			return false;
 	} else if (verifyOnly && observatoryMap) {
 		if (!execute(0, 149) || !closed || flags.getValOrDefault(209))
 			return false;
@@ -5406,7 +5446,8 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 
 bool BlackDahliaEngine::inspectInventoryDocument(Common::FSDirectory &data, uint16 item, bool verifyOnly) {
 	AgesScript inventory;
-	if ((item != 103 && item != 118 && item != 121 && item != 135) || !_flags.getValOrDefault(item) ||
+	if ((item != 103 && item != 118 && item != 121 && item != 135 && item != 148) || !_flags.getValOrDefault(item) ||
+	    (item == 148 && !_flags.getValOrDefault(249)) ||
 	    !loadAgesScript(data, Common::Path("BDAHLIA/SCRIPT/INVENTOR.AEX"), inventory))
 		return false;
 	const auto name = Common::String::format("inv%u", item - 100);
@@ -5454,6 +5495,11 @@ bool BlackDahliaEngine::showInventory(Common::FSDirectory &data, const Common::P
 		if (!_flags.getValOrDefault(248) && !showLosAngelesCane(data, false))
 			return false;
 		return !_flags.getValOrDefault(248) || inspectInventoryDocument(data, item);
+	}
+	if (item == 148) {
+		if (!_flags.getValOrDefault(249) && !showTelegram(data))
+			return false;
+		return !_flags.getValOrDefault(249) || inspectInventoryDocument(data, item);
 	}
 	if (item == 104) {
 		const auto signal = inventorySignal(data, item, view.name, _flags, _sceneFlags);
@@ -7221,12 +7267,13 @@ bool BlackDahliaEngine::verifyPhotoHandoff(Common::FSDirectory &data) {
 
 
 
-static bool loadPaddedPbm(Common::SeekableReadStream &stream, Graphics::ManagedSurface &sprite) {
+static bool loadPaddedPbm(Common::SeekableReadStream &stream, Graphics::ManagedSurface &sprite, byte *palette = nullptr) {
 	if (stream.size() < 12 || stream.readUint32BE() != MKTAG('F', 'O', 'R', 'M') ||
 	    stream.readUint32BE() != stream.size() - 8 || stream.readUint32BE() != MKTAG('P', 'B', 'M', ' '))
 		return false;
 	uint16 width = 0, height = 0;
 	bool compressed = false;
+	bool paletteLoaded = false;
 	while (stream.size() - stream.pos() >= 8) {
 		const uint32 type = stream.readUint32BE();
 		const uint32 length = stream.readUint32BE();
@@ -7245,6 +7292,8 @@ static bool loadPaddedPbm(Common::SeekableReadStream &stream, Graphics::ManagedS
 			    planes != 8 || masking != 2 || compression > 1 || stream.readUint16BE() != 255)
 				return false;
 			compressed = compression != 0;
+		} else if (type == MKTAG('C', 'M', 'A', 'P') && palette && length == 256 * 3) {
+			paletteLoaded = stream.read(palette, length) == length;
 		} else if (type == MKTAG('B', 'O', 'D', 'Y') && width && height) {
 			// P22 PBMs align every row to two bytes, including ByteRun1 images.
 			const uint32 stride = (width + 1U) & ~1U;
@@ -7263,7 +7312,7 @@ static bool loadPaddedPbm(Common::SeekableReadStream &stream, Graphics::ManagedS
 			sprite.create(width, height, Graphics::PixelFormat::createFormatCLUT8());
 			for (uint y = 0; y < height; ++y)
 				memcpy(sprite.getBasePtr(0, y), pixels.data() + stride * y, width);
-			return true;
+			return !palette || paletteLoaded;
 		}
 		if (!stream.seek(chunk + length + (length & 1)))
 			return false;
@@ -13886,6 +13935,239 @@ bool BlackDahliaEngine::verifyLosAngelesCane(Common::FSDirectory &data) {
 	return true;
 }
 
+bool BlackDahliaEngine::showTelegram(Common::FSDirectory &data, int test) {
+	static const Common::Point initial[kTelegramPieces] = {
+		{172, 141}, {562, 142}, {407, 15}, {22, 306}, {277, 31}, {288, 436},
+		{527, 6}, {28, 2}, {669, 333}, {35, 454}, {551, 279}, {671, 224},
+		{405, 286}, {168, 423}, {269, 233}, {405, 114}, {585, 446}, {430, 396},
+		{145, 277}, {169, 13}, {25, 178}, {644, 32}
+	};
+	// Each telegram is a separate chain of pairwise offsets (Italian PE 0x499820).
+	static const Common::Point offsets[kTelegramPieces] = {
+		{0, 0}, {0, -114}, {0, -104}, {-73, 26}, {-8, 192}, {-92, 0},
+		{-9, -54}, {1, -91}, {-116, -83}, {5, 101}, {0, 127}, {0, 0},
+		{0, -76}, {0, -81}, {-91, 42}, {-2, 115}, {-106, 0}, {-1, -88},
+		{0, -93}, {-105, -10}, {17, 118}, {-16, 73}
+	};
+	const Common::Path folder("BDAHLIA/INVENTOR/PUZZLE/P68");
+	Common::ScopedPtr<Common::FSDirectory> assets(data.getSubDirectory(folder));
+	if (!assets)
+		return false;
+	const Common::Path archive("PUZZLE.PL");
+	Graphics::ManagedSurface sprites[kTelegramPieces];
+	byte palette[256 * 3];
+	for (uint i = 0; i < kTelegramPieces; ++i) {
+		Common::ScopedPtr<Common::SeekableReadStream> file(
+			openPuzzleMember(*assets, archive, Common::String::format("P68_P%u.BBM", i)));
+		if (!file || !loadPaddedPbm(*file, sprites[i], i == 0 ? palette : nullptr)) {
+			debug(1, "Black Dahlia: could not load P68 piece %u", i);
+			return false;
+		}
+	}
+	if (_telegramPieces.empty()) {
+		for (uint i = 0; i < kTelegramPieces; ++i)
+			_telegramPieces.push_back({initial[i], byte(i)});
+	}
+	const Common::Rect viewport(500, 450);
+	Common::Point camera(149, 74);
+	Common::Point anchor;
+	bool holding = false;
+	const auto hit = [&](const Common::Point &pos) -> int {
+		if (!viewport.contains(pos))
+			return -1;
+		for (int layer = kTelegramPieces - 1; layer >= 0; --layer) {
+			const auto &piece = _telegramPieces[layer];
+			const auto &sprite = sprites[piece.index];
+			const auto pixel = pos + camera - piece.position;
+			if (Common::Rect(sprite.w, sprite.h).contains(pixel) &&
+			    *static_cast<const byte *>(sprite.getBasePtr(pixel.x, pixel.y)) != 255)
+				return layer;
+		}
+		return -1;
+	};
+	const auto grab = [&](const Common::Point &pos) {
+		const int layer = hit(pos);
+		if (layer < 0)
+			return false;
+		auto piece = _telegramPieces.remove_at(layer);
+		_telegramPieces.push_back(piece);
+		anchor = pos + camera - piece.position;
+		holding = true;
+		return true;
+	};
+	const auto move = [&](const Common::Point &pos) {
+		auto &piece = _telegramPieces.back();
+		const auto &sprite = sprites[piece.index];
+		const auto target = pos + camera - anchor;
+		piece.position = Common::Point(CLIP<int>(target.x, 0, kTelegramWidth - sprite.w),
+		                              CLIP<int>(target.y, 0, kTelegramHeight - sprite.h));
+	};
+	const auto pan = [&](const Common::Point &delta) {
+		const Common::Point next(CLIP<int>(camera.x + delta.x, 0, kTelegramWidth - viewport.width()),
+		                         CLIP<int>(camera.y + delta.y, 0, kTelegramHeight - viewport.height()));
+		if (next == camera)
+			return false;
+		camera = next;
+		return true;
+	};
+	const auto solved = [&]() {
+		Common::Point positions[kTelegramPieces];
+		for (const auto &piece : _telegramPieces)
+			positions[piece.index] = piece.position;
+		for (uint i = 1; i < kTelegramPieces; ++i) {
+			if (i == 11)
+				continue;
+			const auto difference = positions[i - 1] - positions[i] - offsets[i];
+			if (ABS(difference.x) > 10 || ABS(difference.y) > 10)
+				return false;
+		}
+		return true;
+	};
+	Graphics::ManagedSurface board(kTelegramWidth, kTelegramHeight, Graphics::PixelFormat::createFormatCLUT8());
+	ScriptMouse mouse(data);
+	if (!mouse.showDefault())
+		return false;
+	_system->getPaletteManager()->setPalette(palette, 0, 256);
+	_system->fillScreen(0);
+	const auto draw = [&]() {
+		board.clear(0);
+		for (const auto &piece : _telegramPieces)
+			board.transBlitFrom(sprites[piece.index], piece.position, 255);
+		_system->copyRectToScreen(board.getBasePtr(camera.x, camera.y), board.pitch, 0, 0,
+		                          viewport.width(), viewport.height());
+	};
+	draw();
+	if (test == 1) {
+		if (solved() || !pan(Common::Point(-800, -600)) || camera != Common::Point() ||
+		    !pan(Common::Point(800, 600)) || camera != Common::Point(300, 150))
+			return false;
+		for (int y = 20; y < 430; ++y) {
+			for (int x = 20; x < 475; ++x) {
+				const Common::Point pos(x, y);
+				const int layer = hit(pos);
+				if (layer < 0 || uint(layer) == kTelegramPieces - 1)
+					continue;
+				const auto start = _telegramPieces[layer];
+				if (!grab(pos))
+					return false;
+				move(pos - Common::Point(7, 9));
+				return _telegramPieces.back().index == start.index &&
+				       _telegramPieces.back().position == start.position - Common::Point(7, 9) && !solved();
+			}
+		}
+		return false;
+	}
+	if (test == 2) {
+		Common::Point positions[kTelegramPieces];
+		positions[0] = Common::Point(5, 50);
+		positions[11] = Common::Point(405, 55);
+		for (uint i = 1; i < kTelegramPieces; ++i) {
+			if (i != 11)
+				positions[i] = positions[i - 1] - offsets[i];
+		}
+		for (auto &piece : _telegramPieces)
+			piece.position = positions[piece.index];
+		auto &piece = *Common::find_if(_telegramPieces.begin(), _telegramPieces.end(),
+		                              [](const TelegramPiece &entry) { return entry.index == 0; });
+		piece.position.x += 11;
+		if (solved())
+			return false;
+		--piece.position.x;
+		if (!solved())
+			return false;
+		_flags[249] = true;
+		return true;
+	}
+	bool closed = false;
+	bool dirty = false;
+	uint32 lastPan = _system->getMillis();
+	while (!closed && !_flags.getValOrDefault(249) && !shouldQuit()) {
+		updateSceneMusic();
+		Common::Event event;
+		while (!closed && !_flags.getValOrDefault(249) && _eventMan->pollEvent(event)) {
+			switch (event.type) {
+			case Common::EVENT_KEYDOWN:
+				closed = event.kbd.keycode == Common::KEYCODE_ESCAPE;
+				break;
+			case Common::EVENT_RBUTTONUP:
+				closed = true;
+				break;
+			case Common::EVENT_LBUTTONDOWN:
+				if (!holding && grab(event.mouse))
+					dirty = true;
+				break;
+			case Common::EVENT_MOUSEMOVE:
+				if (holding) {
+					move(event.mouse);
+					dirty = true;
+				}
+				break;
+			case Common::EVENT_LBUTTONUP:
+				if (holding) {
+					move(event.mouse);
+					holding = false;
+					dirty = true;
+					_flags[249] = solved();
+				}
+				break;
+			case Common::EVENT_FOCUS_LOST:
+				holding = false;
+				break;
+			default:
+				break;
+			}
+		}
+		const auto pos = _eventMan->getMousePos();
+		const uint32 now = _system->getMillis();
+		if (now - lastPan >= 20 && viewport.contains(pos)) {
+			const Common::Point delta(pos.x < 10 ? -5 : pos.x >= viewport.right - 10 ? 5 : 0,
+			                          pos.y < 10 ? -5 : pos.y >= viewport.bottom - 10 ? 5 : 0);
+			if (pan(delta)) {
+				if (holding)
+					move(pos);
+				dirty = true;
+			}
+			lastPan = now;
+		}
+		mouse.select(holding || hit(pos) >= 0 ? 9 : 0);
+		mouse.advance(now);
+		if (dirty) {
+			draw();
+			dirty = false;
+		}
+		_system->updateScreen();
+		_system->delayMillis(10);
+	}
+	return !shouldQuit();
+}
+
+bool BlackDahliaEngine::verifyTelegram(Common::FSDirectory &data) {
+	_flags[148] = true; // Mode 106 takes the fragments in L17.
+	if (!showTelegram(data, 1) || _flags.getValOrDefault(249))
+		return false;
+	debug(1, "Black Dahlia: P68 loaded and moved a fragment");
+	const auto pieces = _telegramPieces;
+	const auto section = readDiscSection(data, 12);
+	_savePanorama = {Common::Path("BDAHLIA/SCRIPT/L17.AEX"), section.appendComponent("L17S1.SMK"), 0x1e0c};
+	_saveAvailable = true;
+	const auto saved = saveGameState(76, "P68 telegram regression");
+	_saveAvailable = false;
+	_telegramPieces.clear();
+	AgesPanorama loaded;
+	if (saved.getCode() != Common::kNoError || loadGameState(76).getCode() != Common::kNoError ||
+	    !consumeLoadedGame(data, loaded) || _telegramPieces.size() != pieces.size())
+		return false;
+	for (uint i = 0; i < pieces.size(); ++i) {
+		if (_telegramPieces[i].index != pieces[i].index || _telegramPieces[i].position != pieces[i].position)
+			return false;
+	}
+	debug(1, "Black Dahlia: P68 restored fragment positions and drawing order");
+	if (!showTelegram(data, 2) || !_flags.getValOrDefault(249) || !inspectInventoryDocument(data, 148, true))
+		return false;
+	debug(1, "Black Dahlia: verified P68 scroll, piece order, save restoration and both telegrams");
+	return true;
+}
+
 bool BlackDahliaEngine::verifyTelescopeDials(Common::FSDirectory &data, bool transfer) {
 	const auto section = readDiscSection(data, 12);
 	const Common::Path scriptPath("BDAHLIA/SCRIPT/L17.AEX");
@@ -15260,6 +15542,7 @@ void BlackDahliaEngine::resetStory() {
 	_doorSymbols.clear();
 	_templeFrames.clear();
 	_caneFrames.clear();
+	_telegramPieces.clear();
 	_telescopeSetting = Common::Point();
 	_runeSlots.clear();
 	_runePositions.clear();
@@ -16306,6 +16589,9 @@ Common::Error BlackDahliaEngine::run() {
 		if (section.empty() || !map || !showPagedDocument(data, section, script, *map, true) ||
 		    !showPagedDocument(data, section, script, *map, true))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare la lente sulla mappa di L17.");
+	} else if (bootMode == 119) {
+		if (!verifyTelegram(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare il telegramma P68.");
 	} else if (bootMode >= 114 && bootMode <= 118) {
 		if (!verifyFinalEncounter(data, bootMode == 118 ? 2 : bootMode - 114, bootMode == 118))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il finale di L22.");

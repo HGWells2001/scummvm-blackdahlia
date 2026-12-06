@@ -11,6 +11,7 @@ import ctypes as c
 from ctypes import wintypes as w
 import os
 import pathlib
+import shutil
 import subprocess
 import tempfile
 import time
@@ -26,7 +27,10 @@ parser.add_argument("exe")
 parser.add_argument("data")
 parser.add_argument("backend", nargs="?", default="opengl")
 parser.add_argument("--fullscreen", action="store_true")
+parser.add_argument("--telegram-save", type=pathlib.Path, help="test P68 from the mode 119 save")
 args = parser.parse_args()
+if args.telegram_save and (args.fullscreen or args.backend != "opengl"):
+    parser.error("The P68 inventory test uses a windowed OpenGL build")
 capture_backend = None
 if args.fullscreen and args.backend.startswith("opengl"):
     try:
@@ -43,10 +47,16 @@ ini.write_text(
     encoding="ascii",
 )
 env = dict(os.environ, SDL_AUDIODRIVER="dummy")
+startup = "--boot-param=67"
+ready = "loaded detail c01z1a.pcx"
+if args.telegram_save:
+    shutil.copyfile(args.telegram_save, work / "blackdahlia.076")
+    startup = "-x76"
+    ready = "loaded 3 original mouse cursors"
 p = subprocess.Popen(
     [args.exe, f"--path={args.data}", f"--config={ini}", f"--savepath={work}",
      f"--logfile={log}", "--debuglevel=1",
-     "--no-console", "--boot-param=67", "blackdahlia"],
+     "--no-console", startup, "blackdahlia"],
     env=env,
 )
 
@@ -84,7 +94,7 @@ def content():
 camera = None
 try:
     hwnd = wait_for(window)
-    wait_for(lambda: "loaded detail c01z1a.pcx" in content())
+    wait_for(lambda: ready in content())
     u.SetForegroundWindow(hwnd)
     wait_for(lambda: u.GetForegroundWindow() == hwnd)
     rect, origin = w.RECT(), w.POINT()
@@ -134,22 +144,58 @@ try:
             assert delta.crop((x - 25, y - 25, x + 50, y + 50)).getbbox(), (point, "no local cursor change")
         print("Visible cursor moved", first, second, flush=True)
 
-    verify((290, 85), (350, 105))
-    verify((305, 230), (400, 260))
-    click(335, 95)
-    wait_for(lambda: "loaded detail c01z1c.pcx" in content())
-    verify((305, 90), (400, 110))
-    click(90, 60)
-    wait_for(lambda: content().count("loaded detail c01z1a.pcx") >= 2)
-    click(345, 240)
-    wait_for(lambda: "loaded detail c01z1b.pcx" in content())
-    verify((275, 125), (425, 155))
-    click(90, 60)
-    wait_for(lambda: content().count("loaded detail c01z1a.pcx") >= 3)
-    verify((305, 230), (400, 260))
-    click(90, 60)
-    assert p.wait(timeout=8) == 0
-    print("Both document close-ups and return verified.")
+    if args.telegram_save:
+        def key(code):
+            scan = u.MapVirtualKeyW(code, 0)
+            u.keybd_event(code, scan, 0, 0)
+            time.sleep(0.1)
+            u.keybd_event(code, scan, 2, 0)
+            time.sleep(0.35)
+
+        def open_telegram():
+            key(0x49)
+            click(115, 77)
+            click(533, 414)
+            move(560, 470)
+            image = capture()
+            assert image.getpixel(position(550, 150)) == (0, 0, 0), "P68 margin missing"
+            assert image.crop((*position(25, 30), *position(450, 390))).getbbox(), "P68 fragments missing"
+            return image
+
+        before = open_telegram()
+        verify((165, 55), (230, 110))
+        move(190, 70)
+        u.mouse_event(0x0002, 0, 0, 0, 0)
+        try:
+            move(234, 109)
+        finally:
+            u.mouse_event(0x0004, 0, 0, 0, 0)
+        move(560, 470)
+        after = capture()
+        fragment = (*position(150, 40), *position(290, 160))
+        assert ImageChops.difference(before, after).crop(fragment).getbbox(), "P68 fragment stayed in place"
+        key(0x1B)
+        reopened = open_telegram()
+        board = (*position(0, 0), *position(500, 450))
+        assert not ImageChops.difference(after, reopened).crop(board).getbbox(), "P68 layout changed on reopen"
+        print("P68 inventory selection, pointer movement, drag and reopen verified.")
+    else:
+        verify((290, 85), (350, 105))
+        verify((305, 230), (400, 260))
+        click(335, 95)
+        wait_for(lambda: "loaded detail c01z1c.pcx" in content())
+        verify((305, 90), (400, 110))
+        click(90, 60)
+        wait_for(lambda: content().count("loaded detail c01z1a.pcx") >= 2)
+        click(345, 240)
+        wait_for(lambda: "loaded detail c01z1b.pcx" in content())
+        verify((275, 125), (425, 155))
+        click(90, 60)
+        wait_for(lambda: content().count("loaded detail c01z1a.pcx") >= 3)
+        verify((305, 230), (400, 260))
+        click(90, 60)
+        assert p.wait(timeout=8) == 0
+        print("Both document close-ups and return verified.")
 finally:
     u.SetCursorPos(old.x, old.y)
     if p.poll() is None:
