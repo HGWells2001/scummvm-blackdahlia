@@ -1,40 +1,51 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Check the rendered cursor with Win32 mouse input on an interactive Windows desktop.
 
-Requires Pillow. The test briefly takes focus, then restores the pointer position.
+Requires Pillow and, for full-screen OpenGL, DXcam 0.3 or later.
+The test briefly takes focus, then restores the pointer position.
 Screenshots are compared in memory. ScummVM writes its log to a temporary directory.
 """
 
+import argparse
 import ctypes as c
 from ctypes import wintypes as w
 import os
 import pathlib
 import subprocess
-import sys
 import tempfile
 import time
 
-from PIL import ImageChops, ImageGrab
+from PIL import Image, ImageChops, ImageGrab
 
 u = c.windll.user32
 u.SetProcessDPIAware()
 old = w.POINT()
 u.GetCursorPos(c.byref(old))
-if len(sys.argv) not in (3, 4):
-    raise SystemExit("Usage: python tools/test-document-cursor.py SCUMMVM_EXE GAME_DATA [BACKEND]")
-exe, data = sys.argv[1:3]
-backend = sys.argv[3] if len(sys.argv) == 4 else "opengl"
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("exe")
+parser.add_argument("data")
+parser.add_argument("backend", nargs="?", default="opengl")
+parser.add_argument("--fullscreen", action="store_true")
+args = parser.parse_args()
+capture_backend = None
+if args.fullscreen and args.backend.startswith("opengl"):
+    try:
+        import dxcam as capture_backend
+    except ImportError:
+        parser.error("Full-screen OpenGL capture requires DXcam 0.3 or later")
 work = pathlib.Path(tempfile.mkdtemp(prefix="blackdahlia-live-cursor-"))
 ini, log = work / "scummvm.ini", work / "cursor.log"
 ini.write_text(
-    "[scummvm]\nfullscreen=false\nenable_unsupported_game_warning=false\n"
+    f"[scummvm]\nfullscreen={str(args.fullscreen).lower()}\n"
+    f"gfx_mode={args.backend}\n"
+    "enable_unsupported_game_warning=false\n"
     "last_window_width=960\nlast_window_height=720\n",
     encoding="ascii",
 )
 env = dict(os.environ, SDL_AUDIODRIVER="dummy")
 p = subprocess.Popen(
-    [exe, f"--path={data}", f"--config={ini}", f"--savepath={work}",
-     f"--logfile={log}", "--debuglevel=1", f"--gfx-mode={backend}",
+    [args.exe, f"--path={args.data}", f"--config={ini}", f"--savepath={work}",
+     f"--logfile={log}", "--debuglevel=1",
      "--no-console", "--boot-param=67", "blackdahlia"],
     env=env,
 )
@@ -70,6 +81,7 @@ def content():
     return log.read_text(errors="replace") if log.exists() else ""
 
 
+camera = None
 try:
     hwnd = wait_for(window)
     wait_for(lambda: "loaded detail c01z1a.pcx" in content())
@@ -79,9 +91,15 @@ try:
     u.GetClientRect(hwnd, c.byref(rect))
     u.ClientToScreen(hwnd, c.byref(origin))
     bbox = (origin.x, origin.y, origin.x + rect.right, origin.y + rect.bottom)
+    scale = min(rect.right / 640, rect.bottom / 480)
+    left = (rect.right - 640 * scale) / 2
+    top = (rect.bottom - 480 * scale) / 2
+    if capture_backend is not None:
+        # Windows GDI may return the startup screen instead of the current OpenGL frame.
+        camera = capture_backend.create(output_color="BGRA")
 
     def position(x, y):
-        return round(x * rect.right / 640), round(y * rect.bottom / 480)
+        return round(left + x * scale), round(top + y * scale)
 
     def move(x, y):
         px, py = position(x, y)
@@ -96,11 +114,19 @@ try:
         u.mouse_event(0x0002, 0, 0, 0, 0)
         u.mouse_event(0x0004, 0, 0, 0, 0)
 
+    def capture():
+        if camera is None:
+            return ImageGrab.grab(bbox)
+        frame = camera.grab(region=bbox, new_frame_only=False)
+        if frame is None:
+            raise RuntimeError("DXGI could not capture the game")
+        return Image.frombytes("RGB", (frame.shape[1], frame.shape[0]), frame.tobytes(), "raw", "BGRX")
+
     def verify(first, second):
         move(*first)
-        image1 = ImageGrab.grab(bbox)
+        image1 = capture()
         move(*second)
-        image2 = ImageGrab.grab(bbox)
+        image2 = capture()
         delta = ImageChops.difference(image1, image2)
         assert delta.getbbox(), (first, second, "cursor pixels stayed fixed")
         for point in (first, second):
