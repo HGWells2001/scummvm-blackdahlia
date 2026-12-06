@@ -75,3 +75,5 @@
 - [ ] Confrontare con l'eseguibile originale i colori, la forma del cursore di testo e l'impaginazione del campo di risposta AGES anche nelle altre localizzazioni. I modi 166 e 167 verificano le risposte digitate a C06B e T02 con gli asset del gioco.
 
 - [ ] Confrontare con l'eseguibile originale le varianti delle porte, dell'argano, dei cilindri e delle rune. I modi 157 e 158 verificano il percorso continuo da E02 a E14 e i salvataggi .059 e .058 senza predisporre indizi.
+
+- [ ] Confrontare lo scorrimento e i limiti delle altre viste di tipo 4 con il codice nativo Windows. C06B/N6 usa le dimensioni originali e il modo 166 controlla la corrispondenza tra immagine e puntatore.

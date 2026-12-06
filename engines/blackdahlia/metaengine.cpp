@@ -51,6 +51,8 @@ namespace BlackDahlia {
 
 static const int kWidth = 640;
 static const int kHeight = 480;
+static constexpr int kPanoramaWidth = 600;
+static constexpr int kPanoramaHeight = 300;
 static constexpr uint16 kDefaultHelpText = 400;
 static const uint kLightTablePieces = 61;
 static const byte kDoorInitial[] = {0, 1, 2, 3, 4, 5, 6, 7, 4, 7, 0, 8, 1, 9, 2, 6};
@@ -193,8 +195,8 @@ private:
 };
 
 void PanoramaProjection::prepare(int width, int height, int verticalOffset) {
-	const int viewWidth = 600;
-	const int viewHeight = MIN(300, height);
+	const int viewWidth = kPanoramaWidth;
+	const int viewHeight = MIN(kPanoramaHeight, height);
 	const int maxOffset = height - viewHeight;
 	const int sourceTop = verticalOffset < 0 ? maxOffset / 2 : CLIP(verticalOffset, 0, maxOffset);
 	if (width == _width && height == _height && sourceTop == _verticalOffset)
@@ -3020,11 +3022,15 @@ bool BlackDahliaEngine::visitDepotPhone(Common::FSDirectory &data, const Common:
 	    !loadSceneImage(data, current.media, image, true, 768) || !mouse.showDefault())
 		return false;
 	const auto *surface = image.getSurface();
-	const Common::Point crop(CLIP(current.horizontalOffset, 0, MAX(0, surface->w - kWidth)),
-	                         CLIP(current.verticalOffset, 0, MAX(0, surface->h - kHeight)));
-	const int width = MIN(kWidth, int(surface->w));
-	const int height = MIN(kHeight, int(surface->h));
+	// Native type 4 blits a flat crop into the same window as the cylindrical views.
+	const int width = MIN(kPanoramaWidth, int(surface->w));
+	const int height = MIN(kPanoramaHeight, int(surface->h));
+	const int maxX = surface->w - width;
+	const int maxY = surface->h - height;
 	const Common::Point origin((kWidth - width) / 2, (kHeight - height) / 2);
+	const Common::Rect viewport(origin.x, origin.y, origin.x + width, origin.y + height);
+	const Common::Point crop(CLIP(current.horizontalOffset + origin.x, 0, maxX),
+	                         current.verticalOffset < 0 ? maxY / 2 : CLIP(current.verticalOffset, 0, maxY));
 	const auto draw = [&]() {
 		_system->getPaletteManager()->setPalette(image.getPalette());
 		_system->fillScreen(0);
@@ -3074,7 +3080,8 @@ bool BlackDahliaEngine::visitDepotPhone(Common::FSDirectory &data, const Common:
 	};
 
 	draw();
-	debug(1, "Black Dahlia: entered fixed view %s", view.name.c_str());
+	debug(1, "Black Dahlia: entered fixed view %s at (%d,%d), %dx%d from (%d,%d)",
+	      view.name.c_str(), origin.x, origin.y, width, height, crop.x, crop.y);
 	if (testDial)
 		return interact(1);
 	while (!shouldQuit()) {
@@ -3085,10 +3092,15 @@ bool BlackDahliaEngine::visitDepotPhone(Common::FSDirectory &data, const Common:
 				return interact(2);
 			if (event.type != Common::EVENT_MOUSEMOVE && event.type != Common::EVENT_LBUTTONUP)
 				continue;
+			if (!viewport.contains(event.mouse)) {
+				if (event.type == Common::EVENT_MOUSEMOVE)
+					mouse.showDefault();
+				continue;
+			}
+			const Common::Point source = event.mouse - origin + crop;
 			bool hit = false;
 			for (uint index = 0; index < view.events.size(); ++index) {
-				if (!script.getHotspotBounds(view.events[index], true).contains(event.mouse.x - origin.x + crop.x,
-				                                                            event.mouse.y - origin.y + crop.y))
+				if (!script.getHotspotBounds(view.events[index], true).contains(source))
 					continue;
 				hit = true;
 				if (event.type == Common::EVENT_MOUSEMOVE)
@@ -8505,9 +8517,14 @@ bool BlackDahliaEngine::verifyDepotPhone(Common::FSDirectory &data, bool continu
 	}
 	const auto *phone = findView(script, &current, current.media);
 	AgesPanorama result;
-	if (!phone || !visitDepotPhone(data, section, script, *phone, current, result, "267259", liveReply ? nullptr : "non valido") ||
-	    !result.script.empty() || _flags.getValOrDefault(28) || _flags.getValOrDefault(208) ||
-	    !visitDepotPhone(data, section, script, *phone, current, result, "267259", liveReply ? nullptr : "  LOUIE--Fischterwald ") ||
+	if (!phone)
+		return false;
+	if (!liveReply &&
+	    (!visitDepotPhone(data, section, script, *phone, current, result, "267259", "non valido") ||
+	     !result.script.empty() || _flags.getValOrDefault(28) || _flags.getValOrDefault(208)))
+		return false;
+	if (!visitDepotPhone(data, section, script, *phone, current, result, liveReply ? nullptr : "267259",
+	                     liveReply ? nullptr : "  LOUIE--Fischterwald ") ||
 	    result.blockOffset != 0x10cc || !result.media.baseName().equalsIgnoreCase("c06s5.smk") ||
 	    !_flags.getValOrDefault(208) || !_flags.getValOrDefault(28) || !_sceneFlags.getValOrDefault("jp106h") ||
 	    !showWorldMap(data, "c06b", selected, &clubPhoto) || !selected.equalsIgnoreCase("c07b.aex")) {
@@ -20768,10 +20785,8 @@ Common::Error BlackDahliaEngine::run() {
 			} else if (choice == MainMenuChoice::kOptions) {
 				showOriginalOptions(data);
 			}
-			if (!ok) {
-				GUI::MessageDialog error("Impossibile aprire il panorama selezionato.");
-				error.runModal();
-			}
+			if (!ok)
+				warning("Black Dahlia: could not open the selected scene");
 		}
 	}
 	CursorMan.showMouse(cursorWasVisible);

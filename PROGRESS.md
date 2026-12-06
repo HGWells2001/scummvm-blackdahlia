@@ -959,3 +959,9 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - Il modo 158 usa .059. Attraversa la cripta fino a N19, ripristina la bussola, apre la terza porta e risolve i quattro cilindri. Usa il sacco già ottenuto da Helen per P2 e ripristina le posizioni delle rune. Apre gli inserti di E13, prende il pugnale e arriva in E14 dopo CIN414A. Scrive blackdahlia.058. Log in %TEMP%/blackdahlia-tests-89f9aead40704df1b40ea84a9a99ae33.
 - I salvataggi .059 e .058 sono in D:/ScummVM-BlackDahlia-Build/checkpoints con hash di copia verificati. Riprendere da E14 con i colloqui della chiesa, la base aerea e il treno.
 - La build Release x64 del checkpoint scummvm-l20-1724aee5fca54d9c861fdd7502b0aec6.exe ha superato rilevamento, modi 7, 20, 65, 75 e avvio da salvataggio. Log in %TEMP%/blackdahlia-tests-613b35c3e5534835864c2b352a3c9c52.
+
+## Inquadratura originale della cabina C06B
+
+- C06B/N6 copia un ritaglio da C06S6.PCX nella finestra panoramica da 600 × 300, centrata a (20, 90). Gli ingressi 0x1147 e 0x117d selezionano riga 244 e centro orizzontale 516. Il ritaglio inizia a (216, 244). La traduzione delle coordinate del puntatore segue il ramo a 0x40d947 e scarta i clic fuori dalla finestra.
+- Il modo 166, tramite --text-prompt phone, ha verificato entrambe le fasce, il movimento del puntatore sulla cabina, il clic all'interno, il numero digitato e le due risposte. Log in %TEMP%/blackdahlia-live-cursor-mrh2eexk. La build Release x64 scummvm-l20-16358525389e4b2eaca2ea5d8e89d4bd.exe ha superato rilevamento, modi 7, 8, 9, 10, 20, 23 e avvio da salvataggio. Log in %TEMP%/blackdahlia-tests-4ddb95f6b56d46e5af05fcce2297c803 e %TEMP%/blackdahlia-tests-225da303690a4f53baf725fb417be3c8.
+- La build Release x64 del checkpoint scummvm-l20-7798ec3b9f4a42dea338a1f7273f753b.exe ha superato rilevamento, modi 7, 8, 10, 20, 23 e avvio da salvataggio. Log in %TEMP%/blackdahlia-tests-faee11a2090549c5b0b86ec2efbdb2b0.

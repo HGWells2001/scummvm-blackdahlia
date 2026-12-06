@@ -94,7 +94,8 @@ elif args.antechamber_bars:
 elif args.text_prompt:
     style = 2 if args.text_prompt == "phone" else 1
     startup = "--boot-param=166" if style == 2 else "--boot-param=167"
-    ready = f"opened original AGES text input in style {style}"
+    prompt = f"opened original AGES text input in style {style}"
+    ready = "entered fixed view N6" if style == 2 else prompt
 p = subprocess.Popen(
     [args.exe, f"--path={args.data}", f"--config={ini}", f"--savepath={work}",
      f"--logfile={log}", "--debuglevel=1",
@@ -336,8 +337,24 @@ try:
         print("Original P32 tested with the mouse, including the stop, gauge changes and full solution.")
     elif args.text_prompt:
         if style == 2:
+            assert "entered fixed view N6 at (20,90), 600x300 from (216,244)" in content()
+            move(10, 210)
+            booth = capture()
+            assert len(booth.crop((*position(21, 20), *position(619, 89))).getcolors()) == 1
+            assert len(booth.crop((*position(21, 391), *position(619, 460))).getcolors()) == 1
+            verify((308, 192), (348, 205))
+            click(315, 60)
+            assert "loaded detail c06s7.pcx" not in content()
+            click(315, 190)
+            wait_for(lambda: "loaded detail c06s7.pcx" in content())
+            for digit in "267259":
+                key(ord(digit))
+            wait_for(lambda: content().count(prompt) == 1, timeout=90)
             key(0x1B)
-            wait_for(lambda: content().count(ready) == 2, timeout=180)
+            wait_for(lambda: "movie jp106g.ssk" in content(), timeout=90)
+            for digit in "267259":
+                key(ord(digit))
+            wait_for(lambda: content().count(prompt) == 2, timeout=90)
         layout = re.findall(r"text input in style \d at \((\d+),(\d+)\), (\d+)x(\d+)", content())
         x, y, width, height = (int(value) for value in layout[-1])
         assert y == (450 if style == 2 else 395) and height == 30
@@ -356,6 +373,9 @@ try:
         assert ImageChops.difference(before.crop(typed_area), after.crop(typed_area)).getbbox(), "Typed response was not drawn"
         assert not ImageChops.difference(before.crop(title_area), after.crop(title_area)).getbbox(), "Prompt title changed"
         key(0x0D)
+        if style == 2:
+            wait_for(lambda: "movie jp106h.ssk" in content(), timeout=90)
+            key(0x1B)
         assert p.wait(timeout=180) == 0
         print(f"Original style {style} displayed typed input and accepted the edited answer.")
     elif args.antechamber_bars:
