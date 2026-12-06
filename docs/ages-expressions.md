@@ -469,3 +469,20 @@ Nel PE italiano l'aggiornamento della vista a 0x40d590 attende 100 ms e passa a 
 Il record HOTSPOT di tipo 9 usa la parola a +19 come offset nella tabella dei letterali. Nel PE italiano, il gestore a 0x41115b trasferisce il puntatore al testo nella struttura dell'area attiva. Il ramo del mouse a 0x44ee7c–0x44eed3 verifica il cursore e la presenza di testo. A 0x44a0c0 il motore misura la stringa con il font corrente. Le dimensioni del riquadro aggiungono quattro pixel a larghezza e altezza del testo. La composizione a 0x44a1cc–0x44a282 aggiunge il riquadro sotto il bitmap del puntatore e conserva il suo punto di aggancio. L'inizializzazione seleziona SMALL.FNT a 0x40335c dopo il caricamento a 0x4031e0.
 
 In C01A, il rapporto di Finster usa i record 0x0c9a e 0x0cee del blocco police_report. I letterali 0x07bc e 0x07ed contengono le due voci italiane «Chiedi di Finster» e «Chiedi del detective». L'uscita e gli hotspot del fascicolo di copertina hanno un campo vuoto. Il modo 12 controlla le stringhe dei due record e il campo vuoto dell'uscita. Il test Windows del modo 67 controlla i pixel delle etichette e la loro scomparsa muovendo il mouse.
+
+### Censimento delle etichette
+
+`python tools/census-ages.py GAME_DATA/BDAHLIA/SCRIPT --hotspot-labels` raggruppa i record con cursore valido e letterale non vuoto, senza estrarre le risorse. Nei 122 AEX italiani ci sono 234 hotspot con etichetta su 2.344, distribuiti in 28 blocchi di otto script. Il conteggio include record condizionati dai flag e testi ripetuti.
+
+| Script | Dettagli | Scene interattive | Contenuto |
+| --- | ---: | ---: | --- |
+| C01A | 2 | 0 | Finster e il detective |
+| C30A | 0 | 1 | Lascia |
+| C30B | 0 | 1 | Vattene |
+| C31A | 19 | 0 | Articoli del fascicolo di Winslow |
+| E11 | 0 | 8 | Entrato qui, nelle viste N1 e N2 |
+| L03 | 85 | 0 | Codici delle cartelle nei tre cassetti |
+| L05 | 0 | 2 | Esci |
+| L14 | 100 | 16 | Numeri dei singoli armadietti e intervalli nel corridoio |
+
+Il percorso di ScummVM arriva a showPagedDocument per C01A, per il blocco nominato di C31A e per i dettagli l03z e l14z. La resa a schermo è stata verificata sul rapporto di C01A. Il codice delle scene interattive assegna il tipo di puntatore senza leggere ancora il letterale.

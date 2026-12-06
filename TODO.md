@@ -76,7 +76,7 @@
 - [ ] Confrontare con l'eseguibile originale i colori, la forma del cursore di testo e l'impaginazione del campo di risposta AGES anche nelle altre localizzazioni. I modi 166 e 167 verificano le risposte digitate a C06B e T02 con gli asset del gioco.
 
 - [ ] Estendere il confronto dei punti cliccabili alle altre schermate documentali e alle altre edizioni del gioco. I dettagli AGES di scena usano l'origine (20,90) come nell'eseguibile italiano.
-- [ ] Confrontare le etichette degli hotspot delle altre edizioni e verificare quali viste fuori dal runtime dei documenti richiedono lo stesso comportamento.
+- [ ] Mostrare le 28 etichette originali assegnate alle scene interattive di C30A, C30B, E11, L05 e L14. Verificare anche sul desktop le etichette già collegate ai dettagli di C31A, L03 e L14 e confrontare le altre edizioni.
 
 - [ ] Confrontare con l'eseguibile originale le varianti delle porte, dell'argano, dei cilindri e delle rune. I modi 157 e 158 verificano il percorso continuo da E02 a E14 e i salvataggi .059 e .058 senza predisporre indizi.
 

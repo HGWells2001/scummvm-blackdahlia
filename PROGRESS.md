@@ -1074,3 +1074,8 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - La prova Windows con SDL Surface ha verificato il bordo, il testo, il movimento e la scomparsa di «Chiedi di Finster» e «Chiedi del detective» nel rapporto italiano. Ha inoltre aperto rapporto e cartolina e controllato entrambi i ritorni alla copertina. Log in %TEMP%/blackdahlia-live-cursor-2d12pjwk.
 - La ricostruzione del formato e della composizione del puntatore è documentata in docs/ages-expressions.md. Dopo questo checkpoint, il prossimo confronto delle etichette fuori dalle viste documentali parte dal ramo del mouse a 0x44ee7c del PE italiano.
 - La build separata Windows Release x64 ha superato il rilevamento automatico e i modi 7, 12, 34 e 39. Log in %TEMP%/blackdahlia-tests-35ef607646ce46a79f322b22ad8780b0 e %TEMP%/blackdahlia-tests-88d1b21f716b4f1bb36fb5efb772a100.
+
+## Censimento delle etichette AGES
+
+- Nei 122 script italiani, il censimento di tools/census-ages.py trova 234 hotspot con etichetta in 28 blocchi. La tabella in docs/ages-expressions.md distingue i 206 record dei dettagli dai 28 delle scene.
+- Il controllo del codice conferma che fascicolo di Winslow, cassetti di L03 e dettagli degli armadietti di L14 passano dal renderer già usato per Finster. Resta il collaudo visivo di questi tre casi. L'integrazione nelle scene deve ripartire dagli otto blocchi di C30A, C30B, E11, L05 e L14.
