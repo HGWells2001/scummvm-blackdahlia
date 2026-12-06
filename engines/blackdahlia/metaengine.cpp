@@ -19470,9 +19470,11 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	if (stillImage ? !loadSceneImage(data, media, image, true)
 	               : !openSmacker(data, media, decoder, &hasRingFrame) || decoder.getWidth() < kWidth)
 		return false;
-	const bool verifyLoop = bootMode == 28;
-	const bool loop = hasRingFrame && (bootMode == 0 || verifyLoop);
+	const bool verifyLoop = bootMode == 28 || bootMode == 177;
+	const bool loop = !stillImage && (bootMode == 0 || verifyLoop);
 	if (verifyLoop && !loop)
+		return false;
+	if (verifyLoop && hasRingFrame != (bootMode == 28))
 		return false;
 	uint loops = 0;
 	const int width = stillImage ? image.getSurface()->w : decoder.getWidth();
@@ -19648,6 +19650,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	bool done = false;
 	bool showRegions = false;
 	uint32 priorTick = _system->getMillis();
+	uint32 lastPanoramaFrame = priorTick;
 	Graphics::ManagedSurface composited;
 
 	while (!done && !shouldQuit()) {
@@ -20113,17 +20116,25 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 			_system->fillScreen(0);
 			presentPanorama(*frame, offset, showRegions ? &linkRegions : nullptr, verticalOffset, projectionProfile);
 		}
-		if (loop && decoder.endOfVideo()) {
-			if (++loops == 2 && verifyLoop)
+		// Animated panoramas advance every 100 ms in the Windows view update.
+		const uint32 frameTime = _system->getMillis();
+		const bool frameDue = !stillImage && (!frameCount || frameTime - lastPanoramaFrame >= 100);
+		if (frameDue && loop && decoder.endOfVideo()) {
+			++loops;
+			if (verifyLoop && loops == 2)
 				break;
 			if (!decoder.rewind())
-				break;
+				return false;
+			// A ring frame already presented frame zero at the end of the last cycle.
+			if (hasRingFrame && !decoder.decodeNextFrame())
+				return false;
 		}
-		const bool nextFrame = !stillImage && decoder.needsUpdate();
+		const bool nextFrame = frameDue && !decoder.endOfVideo();
 		if (nextFrame) {
 			if (const Graphics::Surface *decoded = decoder.decodeNextFrame()) {
 				frame = decoded;
 				++frameCount;
+				lastPanoramaFrame = frameTime;
 			}
 		}
 		if (!singlePass && frame) {
@@ -20165,7 +20176,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	_mixer->stopHandle(interaction.sound);
 	if (verifyLoop) {
 		debug(1, "Black Dahlia: projected %u frames in %u Smacker cycles", frameCount, loops);
-		return loops == 2 && frameCount == 2 * decoder.getFrameCount();
+		return loops == 2 && frameCount == 2 * decoder.getFrameCount() - (hasRingFrame ? 1 : 0);
 	}
 	debug(1, "Black Dahlia: scene preview displayed %u frames", frameCount);
 	return frameCount != 0 || done || shouldQuit();
@@ -21513,6 +21524,11 @@ Common::Error BlackDahliaEngine::run() {
 		const AgesPanorama panorama{Common::Path("BDAHLIA/SCRIPT/C06A.AEX"), Common::Path("P1A/C06S2A.SMK"), 0x1565};
 		if (!previewScene(data, bootMode, &panorama))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il ciclo del panorama animato.");
+	} else if (bootMode == 177) {
+		const AgesPanorama library{Common::Path("BDAHLIA/SCRIPT/C09B.AEX"), Common::Path("P1B/C09S2.SMK"), 0x3525};
+		const AgesPanorama yard{Common::Path("BDAHLIA/SCRIPT/C22C.AEX"), Common::Path("P2C/C22S1.SMK"), 0x09f9};
+		if (!previewScene(data, bootMode, &library) || !previewScene(data, bootMode, &yard))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare i cicli dei panorami senza raccordo.");
 	} else if (bootMode == 29) {
 		if (!verifyEncounter(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare l'incontro di C10B.");
