@@ -713,3 +713,8 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 ## Continuazione del cassetto P0
 
 - Il modo 16 ora prende la pistola attraverso l'evento del panorama e riprende la chiamata AGES fino al filmato JP102B. Apre la lista nel cassetto, la richiude e torna al chiamante con il flag 100 impostato. Build Windows Release x64, rilevamento e prova riusciti in `%TEMP%/blackdahlia-tests-3bd958aee3f842f089542a17f7698e27`.
+
+## Percorso continuo fino a CD1B
+
+- Il modo 120 riproduce l'apertura originale e attraversa C02A, il fascicolo di Sullivan, l'album di Merylo, Finster e i due colloqui nel deposito. Il rientro nel panorama N2 del deposito rende disponibile la mappa. Il ritorno da Sullivan imposta 105 e la scelta dell'ufficio presenta la nota e trasferisce a C09B. I flag 100, 102, 105 e la scena JP102PH sono ottenuti attraverso i gestori AGES durante la prova.
+- Build Windows Release x64, rilevamento e modi 16 e 120 superati in `%TEMP%/blackdahlia-tests-3bd958aee3f842f089542a17f7698e27`. Il percorso usa scelte e coordinate diagnostiche per i clic e tutte le sequenze originali a velocità normale. Riprendere da C09B/N1 e collegare le visite in biblioteca, il sacco di rune, i trasferimenti di WMAP2 e la catena fino a Louie.

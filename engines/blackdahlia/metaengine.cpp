@@ -249,6 +249,7 @@ private:
 	bool verifyMugBook(Common::FSDirectory &data);
 	bool verifyTelephone(Common::FSDirectory &data);
 	bool verifySecondChapterEntry(Common::FSDirectory &data);
+	bool verifyContinuousFirstChapter(Common::FSDirectory &data);
 	bool verifySaves(Common::FSDirectory &data);
 	bool verifyLibrary(Common::FSDirectory &data);
 	bool verifyDepotPhone(Common::FSDirectory &data);
@@ -7024,6 +7025,129 @@ bool BlackDahliaEngine::verifySecondChapterEntry(Common::FSDirectory &data) {
 	if (!showWorldMap(data, "c09b", selected, &lockedPhoto) || !selected.equalsIgnoreCase("c07b.aex"))
 		return false;
 	debug(1, "Black Dahlia: verified desk_note, CD1B transfer, C09B arrival and second map");
+	return true;
+}
+
+bool BlackDahliaEngine::verifyContinuousFirstChapter(Common::FSDirectory &data) {
+	const Common::Path disc("P1A");
+	Common::Array<Audio::SoundHandle> samples;
+	AgesPanorama current;
+	const auto fail = [](const char *step) {
+		warning("Black Dahlia: continuous CD1 regression failed at %s", step);
+		return false;
+	};
+	if (!playOpening(data, current, samples) || !current.script.baseName().equalsIgnoreCase("C02A.AEX"))
+		return fail("opening");
+
+	AgesScript script;
+	const AgesBlock *view = nullptr;
+	ViewInteractionState state;
+	const auto prepare = [&]() {
+		if (!loadAgesScript(data, current.script, script))
+			return false;
+		view = findView(script, &current, current.media);
+		state = ViewInteractionState();
+		state.brightness = current.brightness;
+		Image::PCXDecoder backdrop;
+		if (current.media.baseName().hasSuffixIgnoreCase(".pcx")) {
+			if (!loadSceneImage(data, current.media, backdrop, true))
+				return false;
+			state.panorama.copyFrom(*backdrop.getSurface());
+		}
+		bool display = current.initDisplay;
+		return view && enterOfficeView(data, disc, script, *view, state, display);
+	};
+	const auto walk = [&](const char *media) {
+		Common::Array<Common::String> labels;
+		Common::Array<PanoramaHotspot> regions;
+		const auto links = linkedPanoramas(data, script, &current, current.script, current.media, labels, regions,
+		                                   &_flags, &_sceneFlags);
+		const auto link = Common::find_if(links.begin(), links.end(), [media](const PanoramaLink &candidate) {
+			return candidate.view.media.baseName().equalsIgnoreCase(media);
+		});
+		if (link == links.end())
+			return false;
+		Video::SmackerDecoder movie;
+		const Graphics::Surface *frame = state.panorama.empty() ? nullptr : state.panorama.surfacePtr();
+		if (!frame) {
+			if (!openSmacker(data, current.media, movie) || !(frame = movie.decodeNextFrame()))
+				return false;
+			_system->getPaletteManager()->setPalette(movie.getPalette(), 0, 256);
+		}
+		AgesPanorama next;
+		if (!walkScriptView(data, disc, script, *view, *link, state, next, frame))
+			return false;
+		current = Common::move(next);
+		return prepare();
+	};
+	const auto travel = [&](const Common::Point &pos, const char *target, const Common::Point *detail = nullptr) {
+		bool available = false;
+		for (uint i = 0; i < view->events.size() && !available; ++i) {
+			if (view->events[i].kind != 9 || !state.enabled.getValOrDefault(i, true))
+				continue;
+			AgesFlags flags = _flags;
+			AgesSceneFlags scenes = _sceneFlags;
+			AgesEntryResult plan;
+			available = script.executeViewEvent(*view, i, flags, scenes, plan) &&
+			            plan.actions.size() == 3 && plan.actions[0].kind == AgesEntryAction::kOpenWorldMap;
+		}
+		if (!available)
+			return false;
+		const auto scriptFile = current.script.baseName();
+		const auto previous = scriptFile.substr(0, scriptFile.size() - 4);
+		Common::String selected;
+		if (!showWorldMap(data, previous, selected, &pos) || !selected.equalsIgnoreCase(target))
+			return false;
+		for (auto &sample : samples)
+			_mixer->stopHandle(sample);
+		samples.clear();
+		return runScriptChain(data, selected, {}, previous, disc, _flags, _sceneFlags, current, samples, detail);
+	};
+	const auto event = [&](uint index, const Common::Array<uint16> &choices, bool detail = false) {
+		if (!state.enabled.getValOrDefault(index, true) || !supportsViewHotspot(script, *view, index))
+			return false;
+		state.enabled[index] = true;
+		return runViewCalls(data, disc, script, *view, index, state, choices, detail, current.script);
+	};
+	if (!prepare() || !walk("C02S2.PCX") || view->offset != 0x1bc3 || _flags.getValOrDefault(100))
+		return fail("walking to the desk");
+	Common::Event take;
+	take.type = Common::EVENT_LBUTTONUP;
+	take.mouse = Common::Point(310, 290);
+	_eventMan->pushEvent(take);
+	if (!event(2, {}, true) || !_flags.getValOrDefault(100))
+		return fail("drawer and task list continuation");
+	const auto *phone = script.findDetail(0x1e9b);
+	if (!phone || _sceneFlags.getValOrDefault("jp102ph") ||
+	    !showTelephone(data, disc, script, *phone, "267404") || !_sceneFlags.getValOrDefault("jp102ph") ||
+	    !walk("C02S1.PCX"))
+		return fail("telephone and office return");
+
+	const Common::Point sullivan(300, 320), merylo(100, 300), finster(470, 160), depot(260, 140), office(500, 350);
+	if (!travel(sullivan, "c01a.aex") || !prepare() || !event(2, {0xa45}) ||
+	    !_flags.getValOrDefault(22) || !_flags.getValOrDefault(23) ||
+	    !_sceneFlags.getValOrDefault("bs101c1a") || !_sceneFlags.getValOrDefault("bs101ic2"))
+		return fail("Sullivan and the two documents");
+	if (!travel(merylo, "c03a.aex") || !prepare() || !event(2, {0x19b6}) ||
+	    !event(4, {}, true) || !_flags.getValOrDefault(102))
+		return fail("Merylo and the photo album");
+	if (!travel(finster, "c05a.aex") || !prepare() || !event(3, {0x195e, 0x19b2}) ||
+	    !_flags.getValOrDefault(24))
+		return fail("Finster and the depot destination");
+	if (!travel(depot, "c06a.aex") || !prepare() || !walk("C06S1A.SMK") ||
+	    !event(1, {0x1437}) || !event(1, {0x1483}) || !_sceneFlags.getValOrDefault("dw106ib") ||
+	    !walk("C06S2A.SMK"))
+		return fail("depot arrival and conversations");
+	if (!travel(sullivan, "c01a.aex") || !prepare() || !event(2, {0xab3}) || !_flags.getValOrDefault(105))
+		return fail("return to Sullivan");
+
+	const Common::Point pickUp(25, 240);
+	if (!travel(office, "c02a.aex", &pickUp) || !current.script.baseName().equalsIgnoreCase("c09b.aex") ||
+	    current.blockOffset != 0x30e1 || !previewScene(data, 19, &current))
+		return fail("desk note and CD1B transfer");
+	for (auto &sample : samples)
+		_mixer->stopHandle(sample);
+	debug(1, "Black Dahlia: verified continuous opening, drawer, telephone, interviews and CD1B transfer");
 	return true;
 }
 
@@ -16418,6 +16542,9 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 19) {
 		if (!verifySecondChapterEntry(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il passaggio a CD1B.");
+	} else if (bootMode == 120) {
+		if (!verifyContinuousFirstChapter(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare il percorso continuo fino a CD1B.");
 	} else if (bootMode == 20) {
 		if (!verifySaves(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare i salvataggi.");
