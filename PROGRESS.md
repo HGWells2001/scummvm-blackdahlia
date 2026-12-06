@@ -1122,3 +1122,10 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 
 - Il disegno e la presa del foglio sono ritagliati ai bordi dell'immagine originale del cassetto. Il modo 189 ha riprodotto lo sconfinamento nella build precedente e verifica ora che i quattro margini restino neri a riposo, durante il trascinamento e dopo il rilascio, fino alla raccolta. Prove riuscite con SDL Surface e OpenGL. Log in %TEMP%/blackdahlia-live-cursor-lituul96 e %TEMP%/blackdahlia-live-cursor-g4deixq8.
 - Build Windows Release x64, rilevamento e modi 7 e 16 riusciti. Log in %TEMP%/blackdahlia-tests-ea6edb6074c44c43aca22cc0ec4607e0. Per altre interazioni dei cassetti riprendere da TODO.md.
+
+
+## Foto evidenziate nelle mappe
+
+- Tutte le mappe usano il caricatore PBM con righe allineate a due byte per le foto evidenziate e per le sovrapposizioni degli sblocchi. Il censimento dei dati italiani ha trovato 83 BBM, 40 con larghezza dispari. Il caricatore mantiene dimensioni e trasparenza originali, prima della composizione e dell'illuminazione.
+- Il modo 190 ha confrontato più di 3.000 pixel opachi di Sullivan, Finster e del bar con le rispettive BBM. Tutti i campioni concordano entro la quantizzazione video con SDL Surface e OpenGL. Log in %TEMP%/blackdahlia-live-cursor-62yps3hz e %TEMP%/blackdahlia-live-cursor-g9jglls_.
+- La build separata Windows Release x64 ha superato il rilevamento e i modi 7, 13, 19, 30, 50, 56, 90 e 98. Log in %TEMP%/blackdahlia-tests-5ec536062b334715931e832d5c3b967e, %TEMP%/blackdahlia-tests-bd64397ba52d48b0b3cd6a02851aee2b, %TEMP%/blackdahlia-tests-6d3eec10586d428c8ad90e189c747157 e %TEMP%/blackdahlia-tests-24f7deb2bedf4dd684483ea57c02b18c. Resta il confronto visivo dell'illuminazione con l'eseguibile originale in tutte le varianti.

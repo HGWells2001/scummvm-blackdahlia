@@ -199,3 +199,5 @@
 - Il modo 186 collauda la raccolta del manufatto e dei pezzi di roccia, l’uso in E08 ed E10, le note e il ritorno alla cripta. Usa almeno 200 secondi. Per il mouse nei modi 187 e 188 usa `python tools/test-document-cursor.py SCUMMVM_EXE GAME_DATA surfacesdl --crypt-object rocks` oppure `--crypt-object artifact`. Esegui le due prove con il mouse in successione. Dopo cambiamenti alla persistenza esegui il modo 20.
 
 - Dopo modifiche al cassetto P0, esegui il modo 16 per il foglio, il flag 100 e la ripresa AGES. Il modo 189 verifica il trascinamento reale e i margini neri prima, durante e dopo lo spostamento con `python tools/test-document-cursor.py SCUMMVM_EXE GAME_DATA surfacesdl --revolver-drawer`.
+
+- Il modo 190 confronta le foto evidenziate della prima mappa con le BBM originali. Usa `python tools/test-document-cursor.py SCUMMVM_EXE GAME_DATA surfacesdl --map-photos`. Dopo cambiamenti al caricamento delle foto esegui anche i modi 13, 19, 30, 50, 90 e 98.

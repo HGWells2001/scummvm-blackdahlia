@@ -8760,22 +8760,19 @@ bool BlackDahliaEngine::showWorldMap(Common::FSDirectory &data, const Common::St
 	};
 	for (uint i = 0; i < locationCount; ++i) {
 		Common::File file;
-		Image::IFFDecoder icon;
 		if (!file.open(folder.appendComponent(Common::String(locations[i].name) + ".bbm"), data) ||
-		    !icon.loadStream(file) || !icon.getSurface() || icon.getSurface()->format.bytesPerPixel != 1 ||
-		    icon.getHeader()->masking != 2 || icon.getHeader()->transparentColor != 255)
+		    !loadPaddedPbm(file, highlights[i]))
 			return false;
-		highlights[i].copyFrom(*icon.getSurface());
 	}
 	for (uint i = 0; i < photoCount; ++i) {
 		if (!_flags.getValOrDefault(photos[i].flag))
 			continue;
 		Common::File alternate;
-		Image::IFFDecoder photo;
+		Graphics::ManagedSurface photo;
 		if (!alternate.open(folder.appendComponent(Common::String(photos[i].name) + ".bbm"), data) ||
-		    !photo.loadStream(alternate) || !photo.getSurface() || photo.getSurface()->format.bytesPerPixel != 1)
+		    !loadPaddedPbm(alternate, photo))
 			return false;
-		compose(background, *photo.getSurface(), photos[i].x, photos[i].y);
+		compose(background, *photo.surfacePtr(), photos[i].x, photos[i].y);
 	}
 	const Common::Point origin((kWidth - background.w) / 2, 15);
 	const auto hit = [&](const Common::Point &position) {
@@ -8862,6 +8859,7 @@ bool BlackDahliaEngine::showWorldMap(Common::FSDirectory &data, const Common::St
 	// The CD3 maps play their small overlay at the rate in the map record.
 	const Common::Rational rate = !layout.animation || layout.lightTable ?
 	                              Common::Rational(1) : Common::Rational(10) / lighting.getFrameRate();
+	debug(1, "Black Dahlia: opened world map %s", layout.image);
 	if (layout.animation)
 		lighting.setRate(rate);
 	while (!shouldQuit()) {
@@ -9971,7 +9969,7 @@ static bool loadPaddedPbm(Common::SeekableReadStream &stream, Graphics::ManagedS
 		} else if (type == MKTAG('C', 'M', 'A', 'P') && palette && length == 256 * 3) {
 			paletteLoaded = stream.read(palette, length) == length;
 		} else if (type == MKTAG('B', 'O', 'D', 'Y') && width && height) {
-			// P22 PBMs align every row to two bytes, including ByteRun1 images.
+			// These PBMs align every row to two bytes, including ByteRun1 images.
 			const uint32 stride = (width + 1U) & ~1U;
 			Common::ScopedPtr<Common::SeekableReadStream> body(stream.readStream(length));
 			Common::Array<byte> pixels;
@@ -22408,6 +22406,12 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 13) {
 		if (!verifyWorldMap(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare la prima mappa.");
+	} else if (bootMode == 190) {
+		for (uint16 flag = 20; flag <= 24; ++flag)
+			_flags[flag] = true;
+		Common::String selected;
+		if (!showWorldMap(data, "c02a", selected, nullptr) || !selected.empty())
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare le foto della prima mappa.");
 	} else if (bootMode == 14) {
 		if (!verifyC06Walks(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il percorso di C06A.");

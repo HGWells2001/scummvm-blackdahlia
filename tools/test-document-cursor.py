@@ -43,6 +43,7 @@ fixtures.add_argument("--inventory-pages", action="store_true", help="test the t
 fixtures.add_argument("--inventory-revolver", action="store_true", help="test all grip frames and retrieve the original inventory key")
 fixtures.add_argument("--office-cabinet", action="store_true", help="use the revolver safety on the original office cabinet")
 fixtures.add_argument("--revolver-drawer", action="store_true", help="move the original P0 sheet to reveal the revolver")
+fixtures.add_argument("--map-photos", action="store_true", help="compare map highlights with the original aligned bitmap rows")
 fixtures.add_argument("--crypt-object", choices=("artifact", "rocks"), help="use the original optional crypt objects")
 fixtures.add_argument("--rune-mesh", action="store_true", help="test the 3D rune board inside the original inventory")
 fixtures.add_argument("--rune-solution", type=pathlib.Path, help="replay the P2 drags recorded in a mode 75 log")
@@ -114,6 +115,9 @@ elif args.office_cabinet:
 elif args.revolver_drawer:
     startup = "--boot-param=189"
     ready = "opened the original P0 drawer with the revolver covered"
+elif args.map_photos:
+    startup = "--boot-param=190"
+    ready = "opened world map WMAP1A.PCX"
 elif args.crypt_object:
     startup = "--boot-param=188" if args.crypt_object == "artifact" else "--boot-param=187"
     ready = "movie e08mid.smk displayed" if args.crypt_object == "artifact" else "movie e10z3.smk displayed"
@@ -666,6 +670,63 @@ try:
         assert p.wait(timeout=100) == 0
         assert "verified the original crypt object sequence" in content()
         print("Original crypt item use verified:", args.crypt_object)
+    elif args.map_photos:
+        folder = pathlib.Path(args.data) / "BDAHLIA/INTERFAC/WMAP"
+        with Image.open(folder / "WMAP1A.PCX") as background:
+            palette = background.getpalette()
+        table = (folder / "WMAP1.LTB").read_bytes()
+        colors = []
+        for index in range(256):
+            lit_indices = {index} | {table[level * 256 + index] for level in range(32)}
+            colors.append([tuple(palette[i * 3:i * 3 + 3]) for i in lit_indices])
+
+        for asset, (photo_x, photo_y), pointer in (
+            ("C01A", (200, 219), (307, 327)),
+            ("C05A", (400, 107), (515, 196)),
+            ("C06A", (198, 81), (293, 145)),
+        ):
+            bitmap = (folder / f"{asset}.BBM").read_bytes()
+            width, height = struct.unpack_from(">HH", bitmap, 20)
+            stride = (width + 1) & ~1
+            offset = 12
+            while bitmap[offset:offset + 4] != b"BODY":
+                length = struct.unpack_from(">I", bitmap, offset + 4)[0]
+                offset += 8 + length + (length & 1)
+                assert offset + 8 <= len(bitmap), asset
+            length = struct.unpack_from(">I", bitmap, offset + 4)[0]
+            body = io.BytesIO(bitmap[offset + 8:offset + 8 + length])
+            pixels = bytearray()
+            while control := body.read(1):
+                if control[0] < 128:
+                    pixels.extend(body.read(control[0] + 1))
+                elif control[0] > 128:
+                    pixels.extend(body.read(1) * (257 - control[0]))
+            assert len(pixels) == stride * height, asset
+
+            samples = []
+            for y in range(3, height - 3, 5):
+                for x in range(3, width - 3, 5):
+                    px, py = photo_x + x, photo_y + y
+                    index = pixels[y * stride + x]
+                    if index == 255 or max(abs(px - pointer[0]), abs(py - pointer[1])) < 32:
+                        continue
+                    point = (int(left + (px + 0.5) * scale), int(top + (py + 0.5) * scale))
+                    samples.append((point, colors[index]))
+            assert len(samples) > 450, asset
+            for attempt in range(4):
+                move(*pointer)
+                actual = capture()
+                mismatched = 0
+                for point, expected_colors in samples:
+                    rgb = actual.getpixel(point)[:3]
+                    if not any(max(abs(a - b) for a, b in zip(rgb, expected)) <= 8 for expected in expected_colors):
+                        mismatched += 1
+                if mismatched <= len(samples) * 0.03:
+                    break
+            assert mismatched <= len(samples) * 0.03, (asset, mismatched, len(samples))
+            print(f"Map photo {asset}: {len(samples) - mismatched}/{len(samples)} matching pixels")
+        key(0x1B)
+        assert p.wait(timeout=10) == 0
     elif args.revolver_drawer:
         def verify_drawer_margins(image):
             for left, top, right, bottom in ((21, 0, 619, 89), (21, 391, 619, 480),
