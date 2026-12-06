@@ -101,6 +101,7 @@ static const char *const kDefaultToolbarKeys[kToolbarActions] = {"o", "i", "w", 
 static constexpr int kRuneUnsetPitch = -32768;
 static constexpr int kRunePitchLimit = 184;
 static constexpr int kRuneYawPeriod = 1440;
+static constexpr uint kRockPieceCount = 12;
 
 static Common::String toolbarKeySetting(uint index) {
 	return Common::String::format("blackdahlia_hotkey_%u", index + 1);
@@ -150,6 +151,7 @@ struct SavedGame {
 	Common::Point telescopeSetting;
 	Common::Point runeAngles{kRuneUnsetPitch, 0};
 	Common::Array<Common::Point> runePositions;
+	Common::Array<Common::Point> rockPositions;
 	Common::Array<int8> runeSlots;
 	uint32 suitcaseRemaining = 0;
 	uint32 fireRemaining = 0;
@@ -390,7 +392,8 @@ private:
 	bool verifyC41Candles(Common::FSDirectory &data, const AgesPanorama *arrival = nullptr, AgesPanorama *departure = nullptr);
 	bool verifySecretHall(Common::FSDirectory &data, const AgesPanorama *arrival = nullptr, AgesPanorama *departure = nullptr);
 	bool showTempleCylinders(Common::FSDirectory &data, const Common::Path &section, uint face, AgesFlags &flags,
-	                         uint16 resultFlag, bool verifyOnly);
+	                         uint16 solvedFlag, bool verifyOnly);
+	bool showRockPieces(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags, uint16 flag, bool verifyOnly);
 	bool showPlanetRings(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
 	                     uint16 resultFlag, bool verifyOnly);
 	bool showVaultLock(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
@@ -595,6 +598,7 @@ private:
 	Common::Point _telescopeSetting;
 	Common::Point _runeAngles{kRuneUnsetPitch, 0};
 	Common::Array<Common::Point> _runePositions;
+	Common::Array<Common::Point> _rockPositions;
 	Common::Array<int8> _runeSlots;
 	uint32 _suitcaseStarted = 0;
 	uint32 _suitcaseDelay = 0;
@@ -1446,7 +1450,7 @@ static const AgesBlock *findView(const AgesScript &script, const AgesPanorama *p
 }
 
 static constexpr uint32 kSaveMagic = MKTAG('B', 'D', 'S', 'V');
-static constexpr uint16 kSaveVersion = 14;
+static constexpr uint16 kSaveVersion = 15;
 
 static bool writeSaveString(Common::WriteStream &stream, const Common::String &value) {
 	if (value.size() > 0xffff)
@@ -1537,6 +1541,11 @@ Common::Error BlackDahliaEngine::saveGameStream(Common::WriteStream *stream, boo
 	stream->writeUint16LE(_helpText);
 	stream->writeSint16LE(_runeAngles.x);
 	stream->writeSint16LE(_runeAngles.y);
+	stream->writeByte(_rockPositions.size());
+	for (const auto &piece : _rockPositions) {
+		stream->writeSint16LE(piece.x);
+		stream->writeSint16LE(piece.y);
+	}
 	return stream->err() ? Common::kWritingFailed : Common::kNoError;
 }
 
@@ -1714,6 +1723,18 @@ Common::Error BlackDahliaEngine::loadGameStream(Common::SeekableReadStream *stre
 		    saved->runeAngles.y < 0 || saved->runeAngles.y >= kRuneYawPeriod)
 			return Common::kReadingFailed;
 	}
+	if (version >= 15) {
+		const uint count = stream->readByte();
+		if (count && count != kRockPieceCount)
+			return Common::kReadingFailed;
+		for (uint i = 0; i < count; ++i) {
+			const int x = stream->readSint16LE();
+			const int y = stream->readSint16LE();
+			if (!Common::Rect(kWidth, kHeight).contains(x, y))
+				return Common::kReadingFailed;
+			saved->rockPositions.push_back(Common::Point(x, y));
+		}
+	}
 	if (stream->err() || stream->eos())
 		return Common::kReadingFailed;
 
@@ -1770,6 +1791,7 @@ bool BlackDahliaEngine::consumeLoadedGame(Common::FSDirectory &data, AgesPanoram
 	_telescopeSetting = saved->telescopeSetting;
 	_runeAngles = saved->runeAngles;
 	_runeSlots = Common::move(saved->runeSlots);
+	_rockPositions = Common::move(saved->rockPositions);
 	_suitcaseStarted = _system->getMillis();
 	_suitcaseDelay = saved->suitcaseRemaining;
 	_fireStarted = _system->getMillis();
@@ -1808,6 +1830,8 @@ bool BlackDahliaEngine::verifySaves(Common::FSDirectory &data) {
 	_lightTablePieces[12] = Common::Point(397, 209);
 	_doorSymbols.assign(kDoorInitial, kDoorInitial + ARRAYSIZE(kDoorInitial));
 	SWAP(_doorSymbols[0], _doorSymbols[1]);
+	_rockPositions.resize(kRockPieceCount);
+	_rockPositions[4] = Common::Point(150, 234);
 	_sceneMusicPath = Common::Path("P1A/MUSIC/BDMUS01.SMK");
 	_sceneAmbientPath = Common::Path("P1A/C04AMB.WAV");
 	_sceneAmbientVolume = 50;
@@ -1826,6 +1850,7 @@ bool BlackDahliaEngine::verifySaves(Common::FSDirectory &data) {
 	_helpText = kDefaultHelpText;
 	_lightTablePieces.clear();
 	_doorSymbols.clear();
+	_rockPositions.clear();
 	_sceneMusicPath = Common::Path();
 	_sceneAmbientPath = Common::Path();
 	_sceneAmbientVolume = 100;
@@ -1841,6 +1866,7 @@ bool BlackDahliaEngine::verifySaves(Common::FSDirectory &data) {
 	    _notebook.size() != 1 || _notebook[0] != "Voce di collaudo" || _helpText != 424 || _sceneMusicPath.empty() ||
 	    _lightTablePieces.size() != kLightTablePieces || _lightTablePieces[12] != Common::Point(397, 209) ||
 	    _doorSymbols.size() != ARRAYSIZE(kDoorInitial) || _doorSymbols[0] != 1 || _doorSymbols[1] != 0 ||
+	    _rockPositions.size() != kRockPieceCount || _rockPositions[4] != Common::Point(150, 234) ||
 	    !_mixer->isSoundHandleActive(_sceneAmbient) || _mixer->getChannelVolume(_sceneAmbient) != Audio::Mixer::kMaxChannelVolume / 2 ||
 	    !previewScene(data, 9, &saved))
 		return false;
@@ -3337,6 +3363,13 @@ static bool isOfficeCabinetDetail(const AgesBlock &detail) {
 	                            detail.name.equalsIgnoreCase("sullivan_memo"));
 }
 
+static bool isCryptObjectDetail(const AgesBlock &detail) {
+	return detail.name.hasPrefixIgnoreCase("e07h3z") ||
+	       detail.name.equalsIgnoreCase("e08mid") || detail.name.equalsIgnoreCase("e08mid1") ||
+	       detail.name.equalsIgnoreCase("e08mid3") || detail.name.equalsIgnoreCase("e10z1") ||
+	       detail.name.equalsIgnoreCase("e10z2") || detail.name.equalsIgnoreCase("e10z3");
+}
+
 bool BlackDahliaEngine::showScriptDetail(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
                                         const AgesBlock &detail, const Common::Point *testClick, uint depth, int testEvent) {
 	if (depth >= 16)
@@ -3367,6 +3400,7 @@ bool BlackDahliaEngine::showScriptDetail(Common::FSDirectory &data, const Common
 	    isFreightOfficeDetail(detail) || isLosAngelesMuseumDetail(detail) || isLosAngelesPassDetail(detail) ||
 	    isLosAngelesRoomDetail(detail) || isLosAngelesLockerDetail(detail) || isLosAngelesStudioDetail(detail) ||
 	    isLosAngelesEvidenceDetail(detail) || isBurningHouseDetail(detail) || isOfficeCabinetDetail(detail) ||
+	    isCryptObjectDetail(detail) ||
 	    detail.media.equalsIgnoreCase("l02z1.pcx") ||
 	    detail.kind == 2 || (detail.kind == 0 && (detail.name.equalsIgnoreCase("police_report") ||
 	                                          detail.name.equalsIgnoreCase("holy_card") ||
@@ -4251,6 +4285,10 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 	const bool inventoryDetail = section == Common::Path("BDAHLIA/INVENTOR");
 	const bool cabinet = document.name.equalsIgnoreCase("c02_cabinet");
 	const bool cabinetInterior = document.name.equalsIgnoreCase("inside_cabinet");
+	const bool artifactSlot = document.name.equalsIgnoreCase("e08mid1");
+	const bool rockPool = document.name.equalsIgnoreCase("e10z3");
+	const bool cryptMovie = isCryptObjectDetail(document) &&
+	                        (document.kind == 1 || document.media.hasSuffixIgnoreCase(".tsh"));
 	if (seatingChart || baggageList || requisition || document.media.equalsIgnoreCase("l17z1a.pcx"))
 		scenes[document.name] = true;
 	Common::Array<Common::String> notes;
@@ -4286,7 +4324,7 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 	const bool armoireHandle = document.name.equalsIgnoreCase("armoir_handle");
 	const bool runeBagDetail = document.name.equalsIgnoreCase("e13z7");
 	const bool observatoryMap = document.name.equalsIgnoreCase("L17_wall_map");
-	const bool acceptsInventory = cabinet || armoireHandle || runeBagDetail || observatoryMap;
+	const bool acceptsInventory = cabinet || armoireHandle || runeBagDetail || observatoryMap || artifactSlot || rockPool;
 	const bool burningHouse = isBurningHouseDetail(document);
 	const bool airBaseTrunk = document.name.equalsIgnoreCase("trunk");
 	const bool santiniBaseboard = document.name.equalsIgnoreCase("baseboard");
@@ -4485,6 +4523,10 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 				if (!showSafeDial(data, section, pending, action.first, verifyOnly))
 					return false;
 				break;
+			case AgesEntryAction::kRockPieces:
+				if (!showRockPieces(data, section, pending, action.first, verifyOnly))
+					return false;
+				break;
 			case AgesEntryAction::kStopSample:
 				if (_sceneAmbientPath.baseName().equalsIgnoreCase(action.media)) {
 					_mixer->stopHandle(_sceneAmbient);
@@ -4505,6 +4547,8 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 				break;
 			case AgesEntryAction::kSetInteraction:
 				enabled[action.first] = action.second != 0;
+				if (rockPool)
+					debug(2, "Black Dahlia: P47 detail event %u enabled=%u", action.first, action.second);
 				break;
 			case AgesEntryAction::kSetEventCursor:
 				cursors[action.first] = action.second;
@@ -4585,9 +4629,9 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 		return false;
 	if (document.name.equalsIgnoreCase("mug_book") && !grabOpening(Common::Point(20, 14)))
 		return false;
-	if (document.kind == 0 || phoneCode || document.name.equalsIgnoreCase("todo_list_drawer")) {
+	if (document.kind == 0 || phoneCode || cryptMovie || document.name.equalsIgnoreCase("todo_list_drawer")) {
 		AgesEntryResult background;
-		if (cabinetInterior || document.name.equalsIgnoreCase("wolf_tooth") || document.name.equalsIgnoreCase("armoir_inside") ||
+		if (cabinetInterior || cryptMovie || document.name.equalsIgnoreCase("wolf_tooth") || document.name.equalsIgnoreCase("armoir_inside") ||
 		    document.name.equalsIgnoreCase("t02z1a") || isWinslowCabinDetail(document) || phoneCode || airBaseTrunk ||
 		    ((burningHouse || isFreightOfficeDetail(document) || isLosAngelesMuseumDetail(document) ||
 		      isLosAngelesRoomDetail(document) || isLosAngelesEvidenceDetail(document)) &&
@@ -4648,11 +4692,18 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 			return true;
 		};
 		bool ok = applyEvent();
-		if (ok && call.kind == AgesCall::kCommand && (call.target == 11 || call.target == 22)) {
+		AgesCall signalCaller;
+		if (ok && call.kind == AgesCall::kSignal && rockPool) {
+			signalCaller = call;
+			ok = script.executeSignalEvent(document, signalCaller.target, pending, pendingScenes, result, &call) && applyEvent();
+		}
+		if (ok && call.kind == AgesCall::kCommand && (call.target == 11 || call.target == 22 || call.target == 47)) {
 			AgesCall next;
 			ok = script.resumeCall(document, call, pending, pendingScenes, result, &next) && applyEvent();
 			call = next;
 		}
+		if (ok && signalCaller.kind && !call.kind && !closed)
+			ok = script.resumeCall(document, signalCaller, pending, pendingScenes, result) && applyEvent();
 		for (uint calls = 0; ok && call.kind == AgesCall::kDetail; ++calls) {
 			if (calls >= 16) {
 				ok = false;
@@ -5160,6 +5211,18 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 		if (!execute(1) || closed || !execute(2) || closed || !execute(0) || !closed)
 			return false;
 		debug(1, "Black Dahlia: verified both documents inside the office cabinet");
+	} else if (verifyOnly && artifactSlot) {
+		if (execute(0, 100) || !execute(0, 133) || !closed || flags.getValOrDefault(133))
+			return false;
+	} else if (verifyOnly && rockPool) {
+		if (execute(0, 100) || !execute(0, 134) || !closed || !flags.getValOrDefault(245) || flags.getValOrDefault(134))
+			return false;
+	} else if (verifyOnly && isCryptObjectDetail(document)) {
+		const bool inspect = document.name.equalsIgnoreCase("e08mid") || document.name.equalsIgnoreCase("e08mid3") ||
+		                     document.name.equalsIgnoreCase("e07h3z4") || document.name.equalsIgnoreCase("e10z1") ||
+		                     document.name.equalsIgnoreCase("e10z2");
+		if (!execute(inspect ? right : left) || (!closed && !execute(left)))
+			return false;
 	} else if (verifyOnly && (isSinglePageDocument(document) || isOfficeCabinetDetail(document))) {
 		if (page.empty() || !execute(right) || !closed)
 			return false;
@@ -5222,7 +5285,7 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 				}
 				if (acceptsInventory && requestDetailInventory(data, event)) {
 					updateLabel(-1);
-					const uint16 item = chooseInventoryItem(data, flags, cabinet ? document.name : Common::String());
+					const uint16 item = chooseInventoryItem(data, flags, (cabinet || artifactSlot || rockPool) ? document.name : Common::String());
 					const bool handled = !item || (runeBagDetail && item == 104 && !flags.getValOrDefault(220) ?
 					                               showRunePuzzle(data, flags, false) : execute(0, item));
 					if (!handled && !shouldQuit())
@@ -5233,6 +5296,8 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 				if (event.type != Common::EVENT_LBUTTONUP)
 					continue;
 				const int index = hotspotAt(event.mouse);
+				if (rockPool)
+					debug(2, "Black Dahlia: P47 detail click (%d,%d) selected %d", event.mouse.x, event.mouse.y, index);
 				if (index >= 0) {
 					updateLabel(-1);
 					execute(index);
@@ -5264,7 +5329,7 @@ static bool isPanoramaDocumentCall(const AgesScript &script, const AgesCall &cal
 	                  detail->name.equalsIgnoreCase("mug_book") || detail->name.equalsIgnoreCase("phone") ||
 	                  detail->name.equalsIgnoreCase("holy_card") || detail->name.equalsIgnoreCase("counter") ||
 	                  detail->name.equalsIgnoreCase("newspaper") || detail->name.equalsIgnoreCase("dresser_lock") ||
-	                  isOfficeCabinetDetail(*detail) ||
+	                  isOfficeCabinetDetail(*detail) || isCryptObjectDetail(*detail) ||
 	                  detail->name.equalsIgnoreCase("floorboard") || detail->name.equalsIgnoreCase("baseboard") ||
 	                  detail->name.equalsIgnoreCase("ashes") || detail->name.equalsIgnoreCase("cart_closeup") ||
 	                  detail->name.equalsIgnoreCase("vase_mid") || detail->name.equalsIgnoreCase("armoir") ||
@@ -5306,7 +5371,8 @@ static bool supportsScriptTransfer(const AgesEntryResult &result) {
 		return false;
 	for (const auto &action : result.actions) {
 		if (action.kind != AgesEntryAction::kPlayMovie && action.kind != AgesEntryAction::kSetSubtitle &&
-		    action.kind != AgesEntryAction::kStopSample && action.kind != AgesEntryAction::kClearLightingTable &&
+		    action.kind != AgesEntryAction::kStopSample && action.kind != AgesEntryAction::kSetLoopVolume &&
+		    action.kind != AgesEntryAction::kClearLightingTable &&
 		    action.kind != AgesEntryAction::kDisableFlashlight && action.kind != AgesEntryAction::kSetViewVisibility &&
 		    action.kind != AgesEntryAction::kSetNextNode && action.kind != AgesEntryAction::kSetCentering &&
 		    action.kind != AgesEntryAction::kSetHelp && action.kind != AgesEntryAction::kSetCurrentActive &&
@@ -6583,6 +6649,254 @@ void BlackDahliaEngine::playInventoryRejection(Common::FSDirectory &data) {
 	}
 }
 
+class RockPieces {
+public:
+	bool load(Common::FSDirectory &assets, bool poolView, const Common::Array<Common::Point> &saved = {}) {
+		static const Common::Point inventory[] = {
+			{406, 123}, {106, 307}, {149, 39}, {204, 158}, {393, 362}, {386, 26},
+			{16, 41}, {79, 181}, {230, 318}, {17, 267}, {309, 116}, {369, 256}
+		};
+		static const Common::Point pool[] = {
+			{385, 188}, {117, 305}, {200, 94}, {256, 225}, {332, 352}, {468, 110},
+			{36, 81}, {153, 189}, {209, 358}, {42, 217}, {318, 54}, {426, 285}
+		};
+		const int variant = poolView ? 1 : 0;
+		Common::ScopedPtr<Common::SeekableReadStream> background(openPuzzleMember(assets, Common::Path("PUZZLE.PL"),
+		                                                     Common::String::format("P47%d.PCX", variant)));
+		Image::PCXDecoder image;
+		if (!background || !image.loadStream(*background))
+			return false;
+		palette = image.getPalette();
+		const auto format = Graphics::PixelFormat::createFormatCLUT8();
+		if (poolView && (image.getSurface()->w != 600 || image.getSurface()->h != 452))
+			return false;
+		_bounds = poolView ? Common::Rect(20, 15, 620, 465) : Common::Rect(500, 450);
+		_background.create(poolView ? kWidth : 500, poolView ? kHeight : 450, format);
+		_background.clear(0);
+		if (poolView)
+			_background.blitFrom(*image.getSurface(), Common::Point(20, 15));
+		positions.clear();
+		for (uint i = 0; i < kRockPieceCount; ++i) {
+			const auto name = Common::String::format("P47%d_%u.BBM", variant, i);
+			Common::ScopedPtr<Common::SeekableReadStream> file(openPuzzleMember(assets, Common::Path("PUZZLE.PL"), name));
+			byte colors[768];
+			if (!file || !loadPaddedPbm(*file, _sprites[i], colors))
+				return false;
+			if (!poolView && !i)
+				palette = Graphics::Palette(colors, 256);
+			if (memcmp(palette.data(), colors, sizeof(colors)))
+				remapInterfaceBitmap(_sprites[i], colors, palette, 255);
+			positions.push_back(saved.size() == kRockPieceCount ? saved[i] : (poolView ? pool[i] : inventory[i]));
+			if (!fits(i, positions[i]))
+				return false;
+		}
+		_pool = poolView;
+		_held = -1;
+		return true;
+	}
+
+	int hit(const Common::Point &point) const {
+		for (int i = kRockPieceCount - 1; i >= 0; --i) {
+			const auto &piece = _sprites[i];
+			const Common::Point local = point - positions[i];
+			if (Common::Rect(piece.w, piece.h).contains(local) &&
+			    *static_cast<const byte *>(piece.getBasePtr(local.x, local.y)) != 255)
+				return i;
+		}
+		return -1;
+	}
+
+	bool press(const Common::Point &point) {
+		_held = hit(point);
+		if (_held >= 0)
+			_anchor = point - positions[_held];
+		return _held >= 0;
+	}
+
+	bool move(const Common::Point &point) {
+		if (_held < 0)
+			return false;
+		const auto &piece = _sprites[_held];
+		const Common::Point candidate(CLIP<int>(point.x - _anchor.x, _bounds.left, _bounds.right - piece.w),
+		                              CLIP<int>(point.y - _anchor.y, _bounds.top, _bounds.bottom - piece.h));
+		if (candidate == positions[_held] || (_pool && collides(_held, candidate)))
+			return false;
+		positions[_held] = candidate;
+		return true;
+	}
+
+	int held() const { return _held; }
+	void release() { _held = -1; }
+
+	void draw(Graphics::ManagedSurface &frame) const {
+		frame.copyFrom(_background);
+		for (uint i = 0; i < kRockPieceCount; ++i)
+			if (int(i) != _held)
+				frame.transBlitFrom(_sprites[i], positions[i], 255);
+		if (_held >= 0)
+			frame.transBlitFrom(_sprites[_held], positions[_held], 255);
+	}
+
+	bool solved() const {
+		for (uint column = 0; column < 4; ++column) {
+			if (column && positions[column].x <= positions[column - 1].x)
+				return false;
+			const auto offset = positions[column] - solution[column];
+			for (uint i = column + 4; i < kRockPieceCount; i += 4) {
+				const auto delta = positions[i] - solution[i] - offset;
+				if (ABS(delta.x) > 10 || ABS(delta.y) > 10)
+					return false;
+			}
+		}
+		return true;
+	}
+
+	static const Common::Point solution[kRockPieceCount];
+	Common::Array<Common::Point> positions;
+	Graphics::Palette palette;
+
+private:
+	bool fits(uint index, const Common::Point &position) const {
+		const auto &piece = _sprites[index];
+		return _bounds.contains(Common::Rect(position.x, position.y, position.x + piece.w, position.y + piece.h));
+	}
+
+	bool collides(uint index, const Common::Point &position) const {
+		const auto &piece = _sprites[index];
+		for (uint i = 0; i < kRockPieceCount; ++i) {
+			if (i == index)
+				continue;
+			const auto &other = _sprites[i];
+			const auto pt = positions[i];
+			Common::Rect overlap(position.x, position.y, position.x + piece.w, position.y + piece.h);
+			overlap.clip(Common::Rect(pt.x, pt.y, pt.x + other.w, pt.y + other.h));
+			if (overlap.isEmpty())
+				continue;
+			for (int y = overlap.top; y < overlap.bottom; ++y) {
+				const auto *a = static_cast<const byte *>(piece.getBasePtr(overlap.left - position.x, y - position.y));
+				const auto *b = static_cast<const byte *>(other.getBasePtr(overlap.left - pt.x, y - pt.y));
+				for (int x = 0; x < overlap.width(); ++x)
+					if (a[x] != 255 && b[x] != 255)
+						return true;
+			}
+		}
+		return false;
+	}
+
+	Graphics::ManagedSurface _background, _sprites[kRockPieceCount];
+	Common::Rect _bounds;
+	Common::Point _anchor;
+	int _held = -1;
+	bool _pool = false;
+};
+
+const Common::Point RockPieces::solution[kRockPieceCount] = {
+	{149, 160}, {223, 159}, {297, 161}, {372, 160}, {150, 234}, {225, 233},
+	{298, 234}, {373, 234}, {148, 306}, {223, 307}, {298, 307}, {372, 307}
+};
+
+bool BlackDahliaEngine::showRockPieces(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
+                                     uint16 flag, bool verifyOnly) {
+	const Common::Path package("PUZZLE.PL");
+	Common::ScopedPtr<Common::FSDirectory> assets(data.getSubDirectory(section.join("PUZZLE/P47")));
+	RockPieces board;
+	if (!assets || !board.load(*assets, true, _rockPositions))
+		return false;
+	Common::ScopedPtr<Common::SeekableReadStream> table(openPuzzleMember(*assets, package, "P471.LTB"));
+	Common::ScopedPtr<Common::SeekableReadStream> movie(openPuzzleMember(*assets, package, "P471_OP.SMK"));
+	byte lighting[32 * 256];
+	Video::SmackerDecoder reflection;
+	if (!table || table->size() != sizeof(lighting) || table->read(lighting, sizeof(lighting)) != sizeof(lighting) ||
+	    !movie || !reflection.loadStream(movie.release()) || reflection.getWidth() != 300 || reflection.getHeight() != 228)
+		return false;
+	ScriptMouse mouse(data);
+	if (!mouse.showDefault())
+		return false;
+	Graphics::ManagedSurface frame;
+	Audio::SoundHandle rocks;
+	_system->getPaletteManager()->setPalette(board.palette);
+	reflection.start();
+	const Graphics::Surface *mask = reflection.decodeNextFrame();
+	if (!mask)
+		return false;
+	const auto draw = [&]() {
+		board.draw(frame);
+		for (int y = 0; y < 450; ++y) {
+			auto *row = static_cast<byte *>(frame.getBasePtr(20, y + 15));
+			const auto *levels = static_cast<const byte *>(mask->getBasePtr(0, y / 2));
+			for (int x = 0; x < 600; ++x)
+				if (levels[x / 2] < 32)
+					row[x] = lighting[levels[x / 2] * 256 + row[x]];
+		}
+		_system->copyRectToScreen(frame.getPixels(), frame.pitch, 0, 0, frame.w, frame.h);
+	};
+	draw();
+	debug(1, "Black Dahlia: opened the original P47 pool with twelve rock pieces");
+	bool closed = false;
+	if (verifyOnly) {
+		if (board.solved())
+			return false;
+		board.positions.assign(RockPieces::solution, RockPieces::solution + kRockPieceCount);
+		board.positions[4].x += 12;
+		if (board.solved())
+			return false;
+		board.positions[4] = RockPieces::solution[4];
+		if (!board.solved())
+			return false;
+		closed = true;
+	}
+	while (!closed && !shouldQuit()) {
+		updateSceneMusic();
+		bool dirty = false;
+		Common::Event event;
+		while (!closed && _eventMan->pollEvent(event)) {
+			if ((event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE) ||
+			    (event.type == Common::EVENT_LBUTTONUP && board.held() < 0 && event.mouse.y < 70)) {
+				closed = true;
+			} else if (event.type == Common::EVENT_LBUTTONDOWN) {
+				dirty |= board.press(event.mouse);
+			} else if (event.type == Common::EVENT_MOUSEMOVE) {
+				dirty |= board.move(event.mouse);
+			} else if (event.type == Common::EVENT_LBUTTONUP && board.held() >= 0) {
+				board.release();
+				dirty = true;
+				closed = board.solved();
+				auto *stream = openPuzzleMember(*assets, package, "P47_ROCK.WAV");
+				if (auto *wave = stream ? Audio::makeWAVStream(stream, DisposeAfterUse::YES) : nullptr) {
+					_mixer->stopHandle(rocks);
+					_mixer->playStream(Audio::Mixer::kSFXSoundType, &rocks, wave);
+				}
+			} else if (event.type == Common::EVENT_FOCUS_LOST) {
+				board.release();
+				dirty = true;
+			}
+		}
+		if (reflection.endOfVideo() && !reflection.rewind())
+			return false;
+		if (reflection.needsUpdate()) {
+			mask = reflection.decodeNextFrame();
+			if (!mask)
+				return false;
+			dirty = true;
+		}
+		if (dirty)
+			draw();
+		const auto pt = _eventMan->getMousePos();
+		mouse.select(board.held() >= 0 || board.hit(pt) >= 0 ? 9 : pt.y < 70 ? 11 : 23);
+		mouse.advance(_system->getMillis());
+		_system->updateScreen();
+		_system->delayMillis(10);
+	}
+	_mixer->stopHandle(rocks);
+	const bool solved = !shouldQuit() && board.held() < 0 && board.solved();
+	_rockPositions = Common::move(board.positions);
+	if (solved) {
+		flags[flag] = true;
+		debug(1, "Black Dahlia: solved P47 and revealed the pool runes");
+	}
+	return !shouldQuit();
+}
+
 uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFlags &flags, const Common::String &target,
                                              const Common::Array<InventoryTestInput> *testInput) {
 	Common::Array<AgesMenuChoice> items;
@@ -6626,6 +6940,7 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 		return 0;
 	Graphics::ManagedSurface caller, frame, preview;
 	Graphics::ManagedSurface gripBackground, gripMask, gripFrames[6];
+	Common::ScopedPtr<RockPieces> rockPreview;
 	Graphics::Palette gripPalette;
 	Common::ScopedPtr<Common::FSDirectory> gripAssets;
 	const Common::Path gripPackage("PUZZLE.PL");
@@ -6765,6 +7080,11 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 		revolver.copyFrom(gripBackground);
 		revolver.blitFrom(gripFrames[index], gripOrigin);
 		copyPreview(*revolver.surfacePtr(), gripPalette.data());
+	};
+	const auto drawRockPreview = [&]() {
+		Graphics::ManagedSurface stones;
+		rockPreview->draw(stones);
+		copyPreview(*stones.surfacePtr(), rockPreview->palette.data());
 	};
 	const auto loadGrip = [&]() {
 		gripAssets.reset(data.getSubDirectory(objects.join("PUZZLE/PINV0")));
@@ -6942,6 +7262,7 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 		previewFlags = flags;
 		runeDetail = {};
 		gripAvailable = false;
+		rockPreview.reset();
 		gripPress = -1;
 		gripFrame = 0;
 		canDrag = false;
@@ -6949,6 +7270,17 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 		dragY = -1;
 		dragged = false;
 		const uint16 item = items[selected].offset;
+		if (item == 134) {
+			Common::ScopedPtr<Common::FSDirectory> assets(data.getSubDirectory(objects.join("PUZZLE/P47")));
+			rockPreview.reset(new RockPieces);
+			if (!assets || !rockPreview->load(*assets, false)) {
+				rockPreview.reset();
+				return;
+			}
+			drawRockPreview();
+			debug(1, "Black Dahlia: opened the original P47 inventory pieces");
+			return;
+		}
 		if (item == 100 && !flags.getValOrDefault(126)) {
 			gripAvailable = loadGrip();
 			return;
@@ -7076,6 +7408,10 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 		while (!closed && _eventMan->pollEvent(event)) {
 			const auto pos = event.mouse;
 			if (event.type == Common::EVENT_MOUSEMOVE) {
+				if (rockPreview && rockPreview->move(pos - previewOrigin())) {
+					drawRockPreview();
+					draw();
+				}
 				if (gripPress >= 0)
 					moveGrip(CLIP((pos.y - gripPress) / 10, 0, int(ARRAYSIZE(gripFrames)) - 1));
 				if (dragY >= 0 && (dragged || ABS(pos.y - dragY) > 4)) {
@@ -7088,6 +7424,11 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 					draw();
 				}
 			} else if (event.type == Common::EVENT_FOCUS_LOST) {
+				if (rockPreview && rockPreview->held() >= 0) {
+					rockPreview->release();
+					drawRockPreview();
+					draw();
+				}
 				if (gripPress >= 0)
 					moveGrip(0);
 				gripPress = -1;
@@ -7097,11 +7438,20 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 				closed = true;
 			} else if (event.type == Common::EVENT_LBUTTONDOWN && gripHit(pos)) {
 				gripPress = pos.y;
+			} else if (event.type == Common::EVENT_LBUTTONDOWN && rockPreview && rockPreview->press(pos - previewOrigin())) {
+				drawRockPreview();
+				draw();
 			} else if (event.type == Common::EVENT_LBUTTONDOWN && canDrag && previewArea.contains(pos)) {
 				dragY = pos.y;
 				dragCrop = cropY;
 				dragged = false;
 			} else if (event.type == Common::EVENT_LBUTTONUP) {
+				if (rockPreview && rockPreview->held() >= 0) {
+					rockPreview->release();
+					drawRockPreview();
+					draw();
+					continue;
+				}
 				if (gripPress >= 0) {
 					gripPress = -1;
 					if (gripFrame == ARRAYSIZE(gripFrames) - 1) {
@@ -7162,7 +7512,8 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 			mouse.select(cursors[page]);
 		else if (useButton.contains(pointer) || exitButton.contains(pointer) || hitItem(pointer) >= 0 ||
 		         previous.contains(pointer) || next.contains(pointer) || scrollDirection(pointer) || runeDetail.contains(pointer) ||
-		         gripPress >= 0 || gripHit(pointer))
+		         gripPress >= 0 || gripHit(pointer) ||
+		         (rockPreview && (rockPreview->held() >= 0 || rockPreview->hit(pointer - previewOrigin()) >= 0)))
 			mouse.select(9);
 		else
 			mouse.showDefault();
@@ -19609,6 +19960,10 @@ bool BlackDahliaEngine::runScriptChain(Common::FSDirectory &data, Common::String
 				case AgesEntryAction::kEnableFlashlight:
 				case AgesEntryAction::kDisableFlashlight:
 				case AgesEntryAction::kEnableTorch:
+					if (action.kind == AgesEntryAction::kEnableTorch && _lightingTable.empty() &&
+					    sceneName.equalsIgnoreCase("e07") &&
+					    !applyLightingAction(data, section, {AgesEntryAction::kLoadLightingTable, "E07.LTB"}))
+						return false;
 					if (!applyLightingAction(data, section, action))
 						return false;
 					break;
@@ -19671,6 +20026,10 @@ bool BlackDahliaEngine::runScriptChain(Common::FSDirectory &data, Common::String
 				ambient.transferred = true;
 			}
 			_sceneAmbientVolume = ambientVolume;
+			if (sceneName.equalsIgnoreCase("e07") &&
+			    (previousScript.equalsIgnoreCase("e08") || previousScript.equalsIgnoreCase("e10")) &&
+			    !applySceneAmbient(data, section, {AgesEntryAction::kPlayLoop, "torch.wav", 25}))
+				return false;
 			_flags = Common::move(flags);
 			_sceneFlags = Common::move(sceneFlags);
 			if (emergencySave && _playingStory) {
@@ -19728,6 +20087,7 @@ void BlackDahliaEngine::resetStory() {
 	_runeAngles = {kRuneUnsetPitch, 0};
 	_runeSlots.clear();
 	_runePositions.clear();
+	_rockPositions.clear();
 	_suitcaseDelay = 0;
 	_suitcaseTiedPhase = false;
 	_freightFileSelections = 0;
@@ -19925,7 +20285,8 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	const bool towerMuseum = scriptName.equalsIgnoreCase("C41A.AEX") || towerAnnex;
 	const bool thirdCity = scriptName.equalsIgnoreCase("C29A.AEX") || scriptName.equalsIgnoreCase("C30A.AEX") ||
 	                       scriptName.equalsIgnoreCase("C30B.AEX") ||
-	                       scriptName.equalsIgnoreCase("C31A.AEX") || scriptName.equalsIgnoreCase("C32B.AEX") ||
+	                       scriptName.equalsIgnoreCase("C31A.AEX") || scriptName.equalsIgnoreCase("C32A.AEX") ||
+	                       scriptName.equalsIgnoreCase("C32B.AEX") || scriptName.equalsIgnoreCase("C34A.AEX") ||
 	                       scriptName.equalsIgnoreCase("C39B.AEX") || scriptName.equalsIgnoreCase("C40.AEX");
 	const bool tunnels = scriptName.equalsIgnoreCase("C35B.AEX");
 	if (!tunnels && !crypt)
@@ -21459,6 +21820,60 @@ bool BlackDahliaEngine::runExtendedDiagnostics(Common::FSDirectory &data, int bo
 			_flags.clear();
 			chooseInventoryItem(data, _flags);
 		}
+	} else if (bootMode == 186 || bootMode == 187 || bootMode == 188) {
+		const auto section = readDiscSection(data, 8);
+		const auto checkBranch = [&](const char *name, bool live) {
+			const bool artifact = Common::String(name).equalsIgnoreCase("e08");
+			const Common::Path path = Common::Path("BDAHLIA/SCRIPT").appendComponent(Common::String(name) + ".aex");
+			AgesScript script;
+			if (section.empty() || !loadAgesScript(data, path, script))
+				return false;
+			if (live) {
+				const auto *detail = script.findDetail(artifact ? 0x09e2 : 0x0963);
+				_flags[artifact ? 133 : 134] = true;
+				return detail && showScriptDetail(data, section, script, *detail, nullptr) &&
+				       (artifact ? !_flags.getValOrDefault(133) : _flags.getValOrDefault(245));
+			}
+			AgesPanorama current, returned;
+			Common::Array<Audio::SoundHandle> samples;
+			if (!applySceneAmbient(data, section, {AgesEntryAction::kPlayLoop, "torch.wav", 25}) ||
+			    !runScriptChain(data, name, {}, "e07", section, _flags, _sceneFlags, current, samples))
+				return false;
+			const auto *room = findView(script, &current, current.media);
+			ViewInteractionState state;
+			bool display = true;
+			if (!room || !enterOfficeView(data, section, script, *room, state, display))
+				return false;
+			if (artifact) {
+				AgesScript crypt;
+				if (!loadAgesScript(data, Common::Path("BDAHLIA/SCRIPT/E07.AEX"), crypt))
+					return false;
+				const auto *relic = crypt.findDetail(0x4be7);
+				const Common::Point verify(0, 0);
+				if (!relic || !showScriptDetail(data, section, crypt, *relic, &verify) || !_flags.getValOrDefault(133))
+					return false;
+			}
+			for (uint index = 0; index < (artifact ? 1U : 2U); ++index) {
+				registerViewHotspot(script, *room, index, state);
+				if (!runViewCalls(data, section, script, *room, index, state, {}, true, current.script))
+					return false;
+			}
+			Common::String runeNote;
+			if ((artifact ? _flags.getValOrDefault(133) : !_flags.getValOrDefault(245)) ||
+			    !readGameText(data, artifact ? 328 : 330, runeNote) ||
+			    Common::find(_notebook.begin(), _notebook.end(), runeNote) == _notebook.end())
+				return false;
+			const uint door = room->events.size() - 1;
+			registerViewHotspot(script, *room, door, state);
+			return runViewCalls(data, section, script, *room, door, state, {}, false, current.script, &returned) &&
+			       returned.script.baseName().equalsIgnoreCase("e07.aex");
+		};
+		const bool ok = bootMode == 186 ? checkBranch("e08", false) && checkBranch("e10", false)
+		                               : checkBranch(bootMode == 187 ? "e10" : "e08", true);
+		if (!ok)
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare il manufatto o i pezzi di roccia.");
+		else
+			debug(1, "Black Dahlia: verified the original crypt object sequence");
 	} else if (bootMode == 184 || bootMode == 185) {
 		const auto openOfficeCabinet = [&](const char *name, const Common::Path &section, bool verify) {
 			const AgesPanorama office{Common::Path("BDAHLIA/SCRIPT").appendComponent(name),

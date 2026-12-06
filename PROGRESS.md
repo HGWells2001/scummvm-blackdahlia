@@ -1099,5 +1099,13 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 
 - C02A e C02B eseguono il segnale di inventario della sicura nel dettaglio originale dello sportello. Una volta aperto, lo stato AGES permette di rientrare dal panorama e di consultare di nuovo i due documenti.
 - La prova Windows del modo 184 verifica il rifiuto del revolver, l'uso della sicura dalla barra, l'apertura dell'inventario con il tasto rimappato, entrambi i documenti e la riapertura. Il modo 185 verifica entrambe le versioni dello sportello e ripete l'accesso a entrambi i documenti. Log in %TEMP%/blackdahlia-live-cursor-ph4umyks e %TEMP%/blackdahlia-tests-4de7e36208e3422997f790730c6b3508.
-- L'audit dei 18 blocchi con segnali di inventario è documentato in docs/ages-expressions.md. Riprendere da E08MID1 e E10Z3 per le due sequenze opzionali ancora incomplete.
+- L'audit dei 18 blocchi con segnali di inventario è documentato in docs/ages-expressions.md. Il checkpoint seguente completa E08MID1 e E10Z3.
 - Build Windows Release x64, rilevamento e modi 7, 16, 34, 39, 103, 108 e 185 riusciti. Log in %TEMP%/blackdahlia-tests-4de7e36208e3422997f790730c6b3508, %TEMP%/blackdahlia-tests-806a866251e643c6a188ba959c84195c, %TEMP%/blackdahlia-tests-3bcaa5a82dc7450c8b8c560a61683c28 e %TEMP%/blackdahlia-tests-7c76b93124064a5c92e092cda12db9e4.
+
+
+## Manufatto E08 e pezzi di roccia E10
+
+- E07 permette di raccogliere il manufatto. E08 lo accetta dall’inventario, apre la cavità e registra la nota delle rune. E10 permette di prendere i dodici pezzi, esaminarli nell’inventario e usarli nella vasca P47. La vasca carica le risorse originali, gestisce la collisione fra i pezzi e conserva la loro posizione dopo l’uscita e nei salvataggi. Al completamento riproduce JP410A e registra la nota 330.
+- Il modo 186 ha verificato raccolta, sequenze originali, note e ritorno a E07. Il modo 187 ha eseguito il trascinamento con il mouse, ha chiuso P47 con Esc, lo ha riaperto dalla vasca e lo ha risolto. Il modo 188 ha verificato l’uso del manufatto dall’inventario e un clic sulle rune con riproduzione integrale di JP408B. Log delle prove con il mouse in %TEMP%/blackdahlia-live-cursor-dji_y96n e %TEMP%/blackdahlia-live-cursor-ghl2grj6.
+- Il modo 20 include il salvataggio e il ripristino delle coordinate P47. Compilazione Windows Release x64, rilevamento, avvio da salvataggio e regressioni dei modi 7, 20, 34, 39 e 185 riusciti. Log in %TEMP%/blackdahlia-tests-67b1579db5c3415095f5547ca934eeb7 (include il modo 186) e %TEMP%/blackdahlia-tests-2d291081bd6240518d2f73980f38131a.
+- Le semantiche di P47 e i relativi indirizzi del PE italiano sono in docs/ages-expressions.md. La prova automatica entra nei due ambienti tramite il runtime dei trasferimenti. Resta il confronto visivo con l’eseguibile originale e il collaudo continuo a partire dalle porte nella cripta E07.

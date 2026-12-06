@@ -42,6 +42,7 @@ fixtures.add_argument("--inventory-scroll", action="store_true", help="test the 
 fixtures.add_argument("--inventory-pages", action="store_true", help="test the tall inventory pages and their original hot spots")
 fixtures.add_argument("--inventory-revolver", action="store_true", help="test all grip frames and retrieve the original inventory key")
 fixtures.add_argument("--office-cabinet", action="store_true", help="use the revolver safety on the original office cabinet")
+fixtures.add_argument("--crypt-object", choices=("artifact", "rocks"), help="use the original optional crypt objects")
 fixtures.add_argument("--rune-mesh", action="store_true", help="test the 3D rune board inside the original inventory")
 fixtures.add_argument("--rune-solution", type=pathlib.Path, help="replay the P2 drags recorded in a mode 75 log")
 fixtures.add_argument("--window-shutter", action="store_true", help="test the original P29 shutter drag")
@@ -109,6 +110,9 @@ elif args.inventory_revolver:
 elif args.office_cabinet:
     startup = "--boot-param=184"
     ready = "loaded 3 original mouse cursors"
+elif args.crypt_object:
+    startup = "--boot-param=188" if args.crypt_object == "artifact" else "--boot-param=187"
+    ready = "movie e08mid.smk displayed" if args.crypt_object == "artifact" else "movie e10z3.smk displayed"
 elif args.window_shutter:
     startup = "--boot-param=143"
     ready = "opened original P29 shutter 9"
@@ -136,7 +140,7 @@ elif args.text_prompt:
     startup = "--boot-param=166" if style == 2 else "--boot-param=167"
     prompt = f"opened original AGES text input in style {style}"
     ready = "entered fixed view N6" if style == 2 else prompt
-debug_level = 2 if args.text_prompt == "phone" or args.scene_labels or startup == "--boot-param=67" else 1
+debug_level = 2 if args.text_prompt == "phone" or args.scene_labels or args.crypt_object or startup == "--boot-param=67" else 1
 with (work / "engine-stdout.txt").open("wb") as console:
     p = subprocess.Popen(
         [args.exe, f"--path={args.data}", f"--config={ini}", f"--savepath={work}",
@@ -613,6 +617,51 @@ try:
         assert p.wait(timeout=45) == 0
         assert "verified the four original window views and entry to L12" in content()
         print("Original L11 viewport, cursor, scroll limits and all four window views verified.")
+    elif args.crypt_object:
+        if args.crypt_object == "artifact":
+            click(350, 215)
+            wait_for(lambda: "loaded detail e08mid1.pcx" in content())
+            key(ord("I"))
+            wait_for(lambda: "opened the original INVENTOR.PCX inventory" in content())
+            click(571, 413)
+            wait_for(lambda: "movie e08mid3.ssk displayed" in content())
+            click(320, 193)
+            wait_for(lambda: "movie jp408b.ssk displayed" in content().lower())
+            key(0x1B)
+        else:
+            def drag_piece(start, finish):
+                move(*start)
+                u.mouse_event(0x0002, 0, 0, 0, 0)
+                try:
+                    time.sleep(0.08)
+                    move(*finish)
+                finally:
+                    u.mouse_event(0x0004, 0, 0, 0, 0)
+                time.sleep(0.1)
+
+            key(ord("I"))
+            wait_for(lambda: "opened the original P47 inventory pieces" in content())
+            drag_piece((445, 162), (397, 212))
+            click(571, 413)
+            pool = "opened the original P47 pool with twelve rock pieces"
+            wait_for(lambda: pool in content())
+            key(0x1B)
+            wait_for(lambda: "P47 detail event 3 enabled=1" in content())
+            click(350, 350)
+            wait_for(lambda: content().count(pool) == 2)
+            # Move two pieces aside before filling the three rows.
+            for start, finish in (
+                ((294, 262), (150, 57)), ((237, 131), (334, 198)), ((73, 118), (335, 271)),
+                ((190, 226), (59, 57)), ((422, 225), (186, 197)), ((154, 342), (260, 196)),
+                ((150, 57), (410, 197)), ((369, 388), (187, 270)), ((504, 147), (261, 270)),
+                ((247, 395), (186, 343)), ((79, 255), (260, 345)), ((355, 92), (335, 345)),
+                ((464, 323), (410, 345)), ((59, 57), (410, 271)),
+            ):
+                drag_piece(start, finish)
+            wait_for(lambda: "solved P47 and revealed the pool runes" in content())
+        assert p.wait(timeout=100) == 0
+        assert "verified the original crypt object sequence" in content()
+        print("Original crypt item use verified:", args.crypt_object)
     elif args.office_cabinet:
         click(320, 310)
         wait_for(lambda: "loaded detail c02z8d.pcx" in content())

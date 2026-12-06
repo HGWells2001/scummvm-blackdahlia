@@ -64,7 +64,7 @@ struct AgesEntryAction {
 	            kRestorePalette, kAppendNotebook, kSetCurrentActive, kPlayLoop, kSetLoopVolume, kShowTaskList,
 	            kDialTelephone, kStopSample, kPlayOverlayMovie, kSetActivePlay, kEmergencySave, kLightTable, kReturnToCaller, kCancelEvent, kPromptText,
 	            kOpenSatchel, kLoadCursor, kUnloadCursor, kSetCursor, kSetExitSave, kAimTimedMovie, kFillRectangle, kSetToolbar, kTurnKey, kSafeDial, kSealLock, kMuseumDrawers, kLoadLightingTable, kClearLightingTable, kEnableFlashlight, kDisableFlashlight, kRefreshInventory, kSelectDisc, kSetHelp,
-	            kTowerButtons, kDoorSymbols, kSetSoundProfile, kCandlePins, kPlanetRings, kVaultLock, kTreasureKeys, kTreasureGear, kTreasureWinch, kWatchWinch, kEndGame, kEnableTorch, kShowCompass, kSetViewVisibility, kTempleCylinders, kTrunkTray, kSetMapPause, kSetMapUpdate, kWinslowCrate, kCountFreightFiles, kOverlayWallMap, kTelescopeDials, kTelescopeView,
+	            kTowerButtons, kDoorSymbols, kSetSoundProfile, kCandlePins, kPlanetRings, kVaultLock, kTreasureKeys, kTreasureGear, kTreasureWinch, kWatchWinch, kEndGame, kEnableTorch, kShowCompass, kSetViewVisibility, kTempleCylinders, kRockPieces, kTrunkTray, kSetMapPause, kSetMapUpdate, kWinslowCrate, kCountFreightFiles, kOverlayWallMap, kTelescopeDials, kTelescopeView,
 	            kCuckooClock, kFinalEncounter, kWindowShutters, kPipeValves, kAntechamberBars, kSetDrag };
 	Kind kind;
 	Common::String media;

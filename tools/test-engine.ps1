@@ -83,6 +83,9 @@ foreach ($mode in $Modes) {
     if ($mode -eq 185 -and @(Select-String -LiteralPath $log -SimpleMatch 'verified both documents inside the office cabinet').Count -ne 4) {
         throw "The cabinet and its documents did not open twice in both office variants. Logs: $testDirectory"
     }
+    if ($mode -eq 186 -and !(Select-String -LiteralPath $log -SimpleMatch 'verified the original crypt object sequence' -Quiet)) {
+        throw "The crypt object sequence did not finish. Logs: $testDirectory"
+    }
     Write-Output "Mode $mode passed."
     if ($mode -eq 20) {
         $startupLog = Join-Path $testDirectory 'saved-startup.log'

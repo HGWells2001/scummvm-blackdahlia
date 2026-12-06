@@ -595,12 +595,17 @@ bool AgesScript::executeViewEvent(const AgesBlock &view, uint index, AgesFlags &
 		const auto *record = _bytes.data() + delegate.offset;
 		if (delegate.end - delegate.offset != 6 || record[5] > 1)
 			return false;
-		index = READ_LE_UINT16(record + 3);
+		const uint target = READ_LE_UINT16(record + 3);
+		if (target >= view.events.size())
+			return false;
 		if (record[5] == 1) {
-			if (index >= view.events.size() || view.events[index].kind != 0x0b)
+			if (view.events[target].kind != 0x0b)
 				return false;
-			return executeEvent(view, view.events[index], {}, true, flags, sceneFlags, result, 0, 0, call);
+			return executeEvent(view, view.events[target], {}, true, flags, sceneFlags, result, 0, 0, call);
 		}
+		if (view.events[target].kind == 0x0b)
+			return executeEvent(view, event, {}, true, flags, sceneFlags, result, 0, 0, call);
+		index = target;
 	}
 	return false;
 }
@@ -957,7 +962,10 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 				return false;
 			const auto &called = block.events[index];
 			if (call && !record[5] && Common::find_if(called.instructions.begin(), called.instructions.end(),
-			    [](const AgesInstruction &instruction) { return instruction.opcode == kTextPrompt; }) != called.instructions.end()) {
+			    [&](const AgesInstruction &instruction) {
+				    return instruction.opcode == kTextPrompt ||
+				           (instruction.opcode == 0x1a && READ_LE_UINT16(_bytes.data() + instruction.offset + 3) == 47);
+			    }) != called.instructions.end()) {
 				suspend = {AgesCall::kSignal, pc->offset, init.offset, uint16(index), choiceEnd};
 				break;
 			}
@@ -1039,6 +1047,12 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 				if (!flag || flag > 0x7fff)
 					return false;
 				pending.actions.push_back({AgesEntryAction::kTempleCylinders, {}, argument, flag});
+				if (call)
+					suspend = {AgesCall::kCommand, pc->offset, init.offset, command, choiceEnd};
+				break;
+			}
+			if (command == 47 && argument == 1 && record[8] == 1 && READ_LE_UINT16(record + 9) == 245) {
+				pending.actions.push_back({AgesEntryAction::kRockPieces, {}, 245});
 				if (call)
 					suspend = {AgesCall::kCommand, pc->offset, init.offset, command, choiceEnd};
 				break;
