@@ -6387,6 +6387,136 @@ bool BlackDahliaEngine::verifyNotebook(Common::FSDirectory &data) {
 	return true;
 }
 
+class InterfaceFont : public Graphics::Font {
+public:
+	bool load(Common::FSDirectory &data, const Common::Path &path) {
+		Common::File file;
+		byte header[12];
+		if (!file.open(path, data) || file.read(header, sizeof(header)) != sizeof(header) ||
+		    READ_BE_UINT32(header) != MKTAG('N', 'F', '2', 'T') || !header[5] ||
+		    uint(header[4]) + header[5] > 256)
+			return false;
+
+		_first = header[4];
+		_height = header[7];
+		_maxWidth = header[8];
+		_space = header[11];
+		_glyphs.resize(header[5]);
+		for (auto &glyph : _glyphs) {
+			glyph.offset = file.readUint32LE();
+			glyph.width = file.readByte();
+			glyph.height = file.readByte();
+			glyph.x = file.readSByte();
+			glyph.y = file.readSByte();
+		}
+
+		// The glyphs share a type-2 GM bitmap with a two-entry palette.
+		byte bitmap[28];
+		if (file.read(bitmap, sizeof(bitmap)) != sizeof(bitmap) ||
+		    bitmap[0] != 2 || bitmap[1] != 1 || bitmap[3] > 1 || bitmap[4] != 2 ||
+		    READ_LE_UINT16(bitmap + 20) != 0 || READ_LE_UINT16(bitmap + 22) != 1)
+			return false;
+		_transparent = bitmap[3];
+		const uint pixelCount = READ_LE_UINT16(bitmap + 24);
+		const uint packedSize = READ_LE_UINT16(bitmap + 26);
+		if (!pixelCount || !packedSize || packedSize > file.size() - file.pos())
+			return false;
+		Common::Array<byte> packed;
+		packed.resize(packedSize);
+		if (file.read(packed.data(), packedSize) != packedSize || packed[0] > 1)
+			return false;
+		uint nibble = 2;
+		const auto readNibbles = [&packed, &nibble](uint count) {
+			uint value = 0;
+			for (uint i = 0; i < count; ++i, ++nibble)
+				value |= ((packed[nibble / 2] >> ((nibble % 2) * 4)) & 15) << (i * 4);
+			return value;
+		};
+		_pixels.resize(pixelCount);
+		_pixels[0] = packed[0];
+		for (uint pos = 1; pos < pixelCount;) {
+			if (nibble >= packedSize * 2)
+				return false;
+			const uint token = readNibbles(1);
+			uint color = _pixels[pos - 1];
+			uint run = 1;
+			if (token >= 14) {
+				if (nibble + 2 > packedSize * 2)
+					return false;
+				const uint value = readNibbles(2);
+				if (token == 15) {
+					color = value;
+				} else {
+					run = value + 2;
+					if (value == 255) {
+						if (nibble + 4 > packedSize * 2)
+							return false;
+						const uint high = readNibbles(2);
+						run = (high << 8) + readNibbles(2) + 2;
+					}
+				}
+			} else {
+				color = (color + bitmap[5 + token]) & 1;
+			}
+			if (color > 1 || run > pixelCount - pos)
+				return false;
+			memset(_pixels.data() + pos, color, run);
+			pos += run;
+		}
+		for (const auto &glyph : _glyphs)
+			if (glyph.offset > pixelCount || uint(glyph.width) * glyph.height > pixelCount - glyph.offset)
+				return false;
+		return true;
+	}
+
+	int getFontHeight() const override { return _height; }
+	int getMaxCharWidth() const override { return _maxWidth; }
+
+	int getCharWidth(uint32 chr) const override {
+		const Glyph *glyph = findGlyph(chr);
+		return glyph ? glyph->width + glyph->x + 1 : _space;
+	}
+
+	void drawChar(Graphics::Surface *dst, uint32 chr, int x, int y, uint32 color) const override {
+		const Glyph *glyph = findGlyph(chr);
+		if (!glyph)
+			return;
+		x += glyph->x;
+		y += glyph->y;
+		Common::Rect bounds(x, y, x + glyph->width, y + glyph->height);
+		bounds.clip(dst->w, dst->h);
+		for (int row = bounds.top; row < bounds.bottom; ++row) {
+			const byte *pixels = _pixels.data() + glyph->offset + (row - y) * glyph->width;
+			for (int column = bounds.left; column < bounds.right; ++column)
+				if (pixels[column - x] != _transparent)
+					dst->setPixel(column, row, color);
+		}
+	}
+
+private:
+	struct Glyph {
+		uint32 offset;
+		byte width, height;
+		int8 x, y;
+	};
+
+	const Glyph *findGlyph(uint32 chr) const {
+		if (chr >= 128) {
+			const auto encoded = Common::U32String(chr).encode(Common::kWindows1252);
+			chr = encoded.empty() ? '?' : byte(encoded[0]);
+		}
+		if (chr >= _first && chr - _first < _glyphs.size())
+			return &_glyphs[chr - _first];
+		return nullptr;
+	}
+
+	Common::Array<Glyph> _glyphs;
+	Common::Array<byte> _pixels;
+	uint _first = 0;
+	int _height = 0, _maxWidth = 0, _space = 0;
+	byte _transparent = 0;
+};
+
 void BlackDahliaEngine::showNotebook(Common::FSDirectory &data) {
 	const Common::Path path("BDAHLIA/INTERFAC/NOTEBOOK");
 	Image::PCXDecoder book;
@@ -6417,14 +6547,16 @@ void BlackDahliaEngine::showNotebook(Common::FSDirectory &data) {
 	const Common::Point down = origin + Common::Point(227, 369);
 	const Common::Rect previous(up.x, up.y, up.x + arrows[0].w, up.y + arrows[0].h);
 	const Common::Rect following(down.x, down.y, down.x + arrows[1].w, down.y + arrows[1].h);
-	const auto *font = FontMan.getFontByUsage(Graphics::FontManager::kGUIFont);
+	InterfaceFont font;
+	if (!font.load(data, Common::Path("BDAHLIA/INTERFAC/CASUAL.FNT")))
+		return;
 	const byte ink = palette.findBestColor(36, 24, 16);
 	const int lineHeight = 19;
 	const int visibleLines = 17;
 	Common::Array<Common::U32String> lines;
 	for (const auto &note : _notebook) {
 		Common::Array<Common::U32String> wrapped;
-		font->wordWrapText(Common::U32String(note.c_str(), Common::kWindows1252), 230, wrapped);
+		font.wordWrapText(Common::U32String(note.c_str(), Common::kWindows1252), 230, wrapped);
 		for (const auto &line : wrapped)
 			lines.push_back(line);
 		lines.push_back(Common::U32String());
@@ -6444,7 +6576,7 @@ void BlackDahliaEngine::showNotebook(Common::FSDirectory &data) {
 		if (first < last)
 			frame.transBlitFrom(arrows[1], down, 0);
 		for (int i = first; i < int(lines.size()) && i < first + visibleLines; ++i)
-			font->drawString(frame.surfacePtr(), lines[i], origin.x + 10, origin.y + 35 + (i - first) * lineHeight, 230, ink);
+			font.drawString(frame.surfacePtr(), lines[i], origin.x + 10, origin.y + 35 + (i - first) * lineHeight, 230, ink);
 		_system->copyRectToScreen(frame.getPixels(), frame.pitch, 0, 0, frame.w, frame.h);
 		_system->updateScreen();
 	};
