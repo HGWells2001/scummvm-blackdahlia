@@ -708,6 +708,7 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - Build Windows Release x64 `scummvm-l20-bd57475697ff4f2da425ed182a5df9c1.exe`, rilevamento, modi 7, 119 e 20 e avvio da salvataggio riusciti in `%TEMP%/blackdahlia-tests-536866df513a49c995907ee7f3057396`. La prova 119 verifica i limiti di scorrimento, la disposizione incompleta dopo il ripristino, il limite della tolleranza e le due facce. La prova con mouse Windows è partita da L17, ha aperto il telegramma dall'inventario, spostato un frammento e verificato la conservazione della disposizione alla riapertura. Log in `%TEMP%/blackdahlia-live-cursor-y4wxnsjd`.
 - Restano il confronto cromatico e geometrico con l'eseguibile originale e la soluzione completa col mouse. Riprendere dal percorso iniziale C01A → C02A → CD1B per verificare la prima consegna sulla mappa senza impostare artificialmente 100, 102, 105 o JP102PH.
 - I modi 34, 39 e 107 hanno superato le regressioni dei dettagli e della persistenza sulla build di P68. Log in `%TEMP%/blackdahlia-tests-e2a7954faaf44dd98f51d9aa88653b46`.
+- La build portatile `D:/ScummVM-BlackDahlia-Build/bb5c8cf` ha rilevato i dati originali. L'avvio della build v12 da un salvataggio v11 ha ripristinato C02A/N1 con il puntatore. Log in `%TEMP%/blackdahlia-v11-compat-d0fce9c2179f482480e8decd26dae3a3`.
 
 ## Continuazione del cassetto P0
 
