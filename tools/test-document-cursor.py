@@ -397,6 +397,10 @@ try:
         click(571, 413)
         wait_for(lambda: "played the original inventory rejection sound" in content())
         click(523, 83)
+        rows = (*position(502, 20), *position(635, 356))
+        if args.rune_mesh:
+            move(455, 420)
+            before_puzzle = capture().crop(rows)
         click(245, 180)
         wait_for(lambda: "opened the original inventory rune puzzle" in content())
         if args.rune_mesh:
@@ -425,10 +429,16 @@ try:
                 x, y = point
                 area = (*position(x - 15, y - 15), *position(x + 15, y + 15))
                 assert ImageChops.difference(rotated.crop(area), dropped.crop(area)).getbbox(), (point, "The rune did not move")
-        key(0x1B)
+            click(585, 384)
+        else:
+            key(0x1B)
         wait_for(lambda: "returned to inventory from the rune puzzle" in content())
-        rows = (*position(502, 20), *position(635, 356))
         move(455, 420)
+        if args.rune_mesh:
+            assert ImageChops.difference(before_puzzle, capture().crop(rows)).getbbox(), "The click on the scroll arrow was lost"
+            click(550, 384)
+            move(455, 420)
+            assert not ImageChops.difference(before_puzzle, capture().crop(rows)).getbbox(), "The arrow did not restore the rows"
         first_items = capture().crop(rows)
         click(585, 384)
         move(455, 420)

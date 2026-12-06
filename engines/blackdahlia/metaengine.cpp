@@ -404,7 +404,7 @@ private:
 	bool verifyTrainAndLosAngelesMaps(Common::FSDirectory &data);
 	bool pollBaggageTimer(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
 	                      const AgesBlock &room, ViewInteractionState &state, uint32 now, bool &fired);
-	bool showRunePuzzle(Common::FSDirectory &data, AgesFlags &flags, bool verifyOnly);
+	bool showRunePuzzle(Common::FSDirectory &data, AgesFlags &flags, bool verifyOnly, Common::Point *inventoryClick = nullptr);
 	bool showTreasureKeys(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
 	                      uint16 resultFlag, bool verifyOnly);
 	bool verifyTreasureKeys(Common::FSDirectory &data, int doorCount, const AgesPanorama *arrival = nullptr,
@@ -5319,7 +5319,7 @@ static bool loadRuneTexture(Common::SeekableReadStream &stream, Graphics::Manage
 	return true;
 }
 
-bool BlackDahliaEngine::showRunePuzzle(Common::FSDirectory &data, AgesFlags &flags, bool verifyOnly) {
+bool BlackDahliaEngine::showRunePuzzle(Common::FSDirectory &data, AgesFlags &flags, bool verifyOnly, Common::Point *inventoryClick) {
 	const Common::Path folder("BDAHLIA/INVENTOR/PUZZLE/P2");
 	Common::ScopedPtr<Common::FSDirectory> assets(data.getSubDirectory(folder));
 	if (!assets)
@@ -5633,13 +5633,21 @@ bool BlackDahliaEngine::showRunePuzzle(Common::FSDirectory &data, AgesFlags &fla
 						if (sample)
 							_mixer->playStream(Audio::Mixer::kSFXSoundType, &sound, sample);
 					}
-				} else if (!rotating && !area.contains(event.mouse))
+				} else if (!rotating && !area.contains(event.mouse)) {
+					if (inventoryClick)
+						*inventoryClick = event.mouse;
 					close = true;
+				}
 				rotating = false;
 				changed = true;
 				break;
 			case Common::EVENT_RBUTTONUP:
 				close = true;
+				break;
+			case Common::EVENT_FOCUS_LOST:
+				dragged = -1;
+				rotating = false;
+				changed = true;
 				break;
 			case Common::EVENT_KEYDOWN:
 				if (event.kbd.keycode == Common::KEYCODE_ESCAPE)
@@ -6491,6 +6499,25 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 		result = item;
 		closed = true;
 	};
+	const auto clickInventory = [&](const Common::Point &pos) {
+		const int scroll = scrollDirection(pos);
+		const int item = hitItem(pos);
+		if (exitButton.contains(pos))
+			closed = true;
+		else if (useButton.contains(pos) && selected >= 0)
+			useItem();
+		else if (previous.contains(pos) || next.contains(pos))
+			select(selected + (previous.contains(pos) ? -1 : 1));
+		else if (scroll) {
+			first += scroll;
+			draw();
+		} else if (item >= 0) {
+			select(item);
+		} else {
+			return false;
+		}
+		return true;
+	};
 	while (!closed && !shouldQuit()) {
 		updateSceneMusic();
 		Common::Event event;
@@ -6510,23 +6537,14 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 			} else if (event.type == Common::EVENT_RBUTTONUP) {
 				closed = true;
 			} else if (event.type == Common::EVENT_LBUTTONUP) {
-				const int scroll = scrollDirection(pos);
-				if (exitButton.contains(pos))
-					closed = true;
-				else if (useButton.contains(pos) && selected >= 0)
-					useItem();
-				else if (previous.contains(pos) || next.contains(pos)) {
-					select(selected + (previous.contains(pos) ? -1 : 1));
-				} else if (scroll) {
-					first += scroll;
-					draw();
-				} else if (runeDetail.contains(pos)) {
-					if (showRunePuzzle(data, flags, false)) {
+				if (!clickInventory(pos) && runeDetail.contains(pos)) {
+					Common::Point inventoryClick(-1, -1);
+					if (showRunePuzzle(data, flags, false, &inventoryClick)) {
 						draw();
 						debug(1, "Black Dahlia: returned to inventory from the rune puzzle");
+						if (Common::Rect(kWidth, kHeight).contains(inventoryClick))
+							clickInventory(inventoryClick);
 					}
-				} else if (hitItem(pos) >= 0) {
-					select(hitItem(pos));
 				}
 			} else if (event.type == Common::EVENT_WHEELDOWN || event.type == Common::EVENT_WHEELUP) {
 				select(selected + (event.type == Common::EVENT_WHEELUP ? -1 : 1));
@@ -19467,8 +19485,12 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 							return true;
 						}
 						if (!shouldQuit()) {
-							GUI::MessageDialog error("Impossibile riprodurre la transizione.");
-							error.runModal();
+							warning("Black Dahlia: could not play transition from %s to %s",
+							        scriptPath.toString().c_str(), link.view.script.toString().c_str());
+							if (!_playingStory) {
+								GUI::MessageDialog error("Impossibile riprodurre la transizione.");
+								error.runModal();
+							}
 						}
 					}
 				}
