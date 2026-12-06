@@ -543,9 +543,20 @@ try:
         def image():
             return capture().crop(image_area)
 
+        if scale == 1 and args.backend == "surfacesdl":
+            move(475, 420)
+            source = pathlib.Path(args.data) / "BDAHLIA" / "INVENTOR" / "INV1B.PCX"
+            with Image.open(source) as paper:
+                original = paper.convert("RGB").crop((10, 10, 450, 445))
+                difference = ImageChops.difference(original, image().convert("RGB"))
+                # SDL Surface presents this indexed frame through RGB565.
+                assert all(high <= limit for (_, high), limit in zip(difference.getextrema(), (8, 4, 8))), (
+                    "The rendered report changed the colors in the original palette")
+
         def drag_page(start_y, end_y):
             move(475, start_y)
             u.mouse_event(0x0002, 0, 0, 0, 0)
+            time.sleep(0.08)
             move(475, end_y)
             u.mouse_event(0x0004, 0, 0, 0, 0)
             time.sleep(0.25)

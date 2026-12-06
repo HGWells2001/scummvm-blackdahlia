@@ -57,6 +57,11 @@ static constexpr int kPanoramaHeight = 300;
 // AGES places scene detail hotspots relative to the standard viewport, even
 // when the detail artwork is centered in a larger rectangle.
 static const Common::Point kSceneHotspotOrigin((kWidth - kPanoramaWidth) / 2, (kHeight - kPanoramaHeight) / 2);
+
+struct InventoryMovieFrame {
+	virtual ~InventoryMovieFrame() = default;
+	virtual void draw(const Graphics::Surface &frame, const byte *palette) const = 0;
+};
 static constexpr uint16 kDefaultHelpText = 400;
 static const uint kLightTablePieces = 61;
 static const byte kDoorInitial[] = {0, 1, 2, 3, 4, 5, 6, 7, 4, 7, 0, 8, 1, 9, 2, 6};
@@ -72,6 +77,12 @@ enum class MainMenuChoice {
 	kOptions,
 	kIntroduction,
 	kExit
+};
+
+struct InventoryTestInput {
+	Common::Point position;
+	Common::EventType type;
+	InventoryTestInput(int x, int y, Common::EventType event = Common::EVENT_LBUTTONUP) : position(x, y), type(event) {}
 };
 
 enum class ToolbarChoice {
@@ -295,11 +306,11 @@ private:
 	ToolbarChoice runOriginalToolbar(Common::FSDirectory &data, const Common::Point &position);
 	void showSceneDetails(Common::FSDirectory &data, const Common::Array<Common::Path> &details);
 	bool playSceneMovie(Common::FSDirectory &data, const Common::Path &path, Common::Point *lastOrigin = nullptr,
-	                    const Common::String &subtitle = {});
+	                    const Common::String &subtitle = {}, const InventoryMovieFrame *inventoryFrame = nullptr);
 	bool playTransitionMovies(Common::FSDirectory &data, const Common::Array<Common::Path> &movies);
 	bool browsePanoramas(Common::FSDirectory &data, bool verifyOnly);
 	bool playIavf(Common::FSDirectory &data, const Common::Path &path, Common::Point *lastOrigin,
-	              const Common::String &subtitle, uint subtitleFrame);
+	              const Common::String &subtitle, uint subtitleFrame, const InventoryMovieFrame *inventoryFrame);
 	void setSubtitleTiming(uint seconds) { _subtitleFrame = MAX(1u, seconds * 15); }
 	bool verifyIavfFiles(Common::FSDirectory &data);
 	bool verifyAgesFiles(Common::FSDirectory &data);
@@ -328,7 +339,8 @@ private:
 	bool verifyDepotPhone(Common::FSDirectory &data, bool continuous = false, bool liveReply = false);
 	bool verifyHolyCard(Common::FSDirectory &data, bool continuous = false);
 	bool inspectInventoryDocument(Common::FSDirectory &data, uint16 item, bool verifyOnly = false);
-	uint16 chooseInventoryItem(Common::FSDirectory &data, AgesFlags &flags, const Common::String &target = {});
+	uint16 chooseInventoryItem(Common::FSDirectory &data, AgesFlags &flags, const Common::String &target = {},
+	                           const Common::Array<InventoryTestInput> *testInput = nullptr);
 	bool verifyErnieSatchel(Common::FSDirectory &data, AgesPanorama *departure = nullptr);
 	bool verifyPhotoIdentification(Common::FSDirectory &data, AgesPanorama *departure = nullptr);
 	bool verifyMeryloComplaint(Common::FSDirectory &data);
@@ -3725,11 +3737,11 @@ private:
 };
 
 bool BlackDahliaEngine::playSceneMovie(Common::FSDirectory &data, const Common::Path &path, Common::Point *lastOrigin,
-                                       const Common::String &subtitle) {
+                                       const Common::String &subtitle, const InventoryMovieFrame *inventoryFrame) {
 	const uint subtitleFrame = _subtitleFrame;
 	_subtitleFrame = 1;
 	if (path.baseName().hasSuffixIgnoreCase(".tsh"))
-		return playIavf(data, path, lastOrigin, subtitle, subtitleFrame);
+		return playIavf(data, path, lastOrigin, subtitle, subtitleFrame, inventoryFrame);
 
 	Video::SmackerDecoder decoder;
 	decoder.setSoundType(Audio::Mixer::kSpeechSoundType);
@@ -3739,7 +3751,8 @@ bool BlackDahliaEngine::playSceneMovie(Common::FSDirectory &data, const Common::
 	MovieSubtitles captions(data, subtitle, subtitleFrame);
 	const bool cursorWasVisible = CursorMan.isVisible();
 	CursorMan.showMouse(false);
-	_system->fillScreen(0);
+	if (!inventoryFrame)
+		_system->fillScreen(0);
 	decoder.start();
 	uint displayed = 0;
 	const Graphics::Surface *lastFrame = nullptr;
@@ -3748,7 +3761,10 @@ bool BlackDahliaEngine::playSceneMovie(Common::FSDirectory &data, const Common::
 			if (const Graphics::Surface *frame = decoder.decodeNextFrame()) {
 				lastFrame = frame;
 				++displayed;
-				present(decoder, *frame, !captions.active());
+				if (inventoryFrame)
+					inventoryFrame->draw(*frame, decoder.getPalette());
+				else
+					present(decoder, *frame, !captions.active());
 				if (captions.active()) {
 					captions.draw(*_system, decoder.getPalette(), displayed, decoder.getFrameCount());
 					_system->updateScreen();
@@ -6466,13 +6482,18 @@ void BlackDahliaEngine::playInventoryRejection(Common::FSDirectory &data) {
 	}
 }
 
-uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFlags &flags, const Common::String &target) {
+uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFlags &flags, const Common::String &target,
+                                             const Common::Array<InventoryTestInput> *testInput) {
 	Common::Array<AgesMenuChoice> items;
-	for (uint16 flag = 100; flag < 160; ++flag) {
-		Common::String label;
-		if (flags.getValOrDefault(flag) && readGameText(data, flag + 100, label) && !label.empty())
-			items.push_back({flag, Common::move(label)});
-	}
+	const auto refreshItems = [&]() {
+		items.clear();
+		for (uint16 flag = 100; flag < 160; ++flag) {
+			Common::String label;
+			if (flags.getValOrDefault(flag) && readGameText(data, flag + 100, label) && !label.empty())
+				items.push_back({flag, Common::move(label)});
+		}
+	};
+	refreshItems();
 	if (items.empty()) {
 		Common::String notice;
 		if (readGameText(data, 78, notice))
@@ -6488,11 +6509,9 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 	AgesScript script;
 	if (!loadAgesScript(data, Common::Path("BDAHLIA/SCRIPT/INVENTOR.AEX"), script))
 		return 0;
-	const bool scrollable = items.size() > 25;
 	const Common::Point buttonOrigins[] = {{519, 401}, {519, 435}, {500, 366}, {538, 377}, {572, 377}};
 	Graphics::ManagedSurface buttons[ARRAYSIZE(buttonOrigins)];
-	const uint buttonCount = scrollable ? ARRAYSIZE(buttons) : 2;
-	for (uint i = 0; i < buttonCount; ++i) {
+	for (uint i = 0; i < ARRAYSIZE(buttons); ++i) {
 		Common::File file;
 		if (!file.open(path.appendComponent(Common::String::format("INV%u.BBM", i)), data) ||
 		    !loadPaddedPbm(file, buttons[i]))
@@ -6505,6 +6524,14 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 	if (!mouse.showDefault())
 		return 0;
 	Graphics::ManagedSurface caller, frame, preview;
+	Graphics::ManagedSurface gripBackground, gripMask, gripFrames[6];
+	Graphics::Palette gripPalette;
+	Common::ScopedPtr<Common::FSDirectory> gripAssets;
+	const Common::Path gripPackage("PUZZLE.PL");
+	const Common::Point gripOrigin(140, 48), gripMaskOrigin(141, 48);
+	bool gripAvailable = false;
+	int gripPress = -1;
+	int gripFrame = 0;
 	auto *screen = _system->lockScreen();
 	if (!screen)
 		return 0;
@@ -6515,9 +6542,24 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 	const auto palette = inventory.getPalette();
 	const byte ink = palette.findBestColor(36, 24, 16);
 	const byte active = palette.findBestColor(199, 186, 148);
+	Graphics::Palette displayPalette = palette;
+	bool interfaceColors[256] = {};
+	const auto reserveColors = [&](const Graphics::Surface &surface, int transparent) {
+		for (int y = 0; y < surface.h; ++y) {
+			const auto *pixels = static_cast<const byte *>(surface.getBasePtr(0, y));
+			for (int x = 0; x < surface.w; ++x) {
+				if (pixels[x] != transparent)
+					interfaceColors[pixels[x]] = true;
+			}
+		}
+	};
+	reserveColors(*inventory.getSurface(), -1);
+	for (auto &button : buttons)
+		reserveColors(*button.surfacePtr(), 255);
+	interfaceColors[ink] = interfaceColors[active] = true;
 	const int rowHeight = font.getFontHeight() + 1;
-	const int rows = scrollable ? 24 : 25;
-	const Common::Rect list(502, 20, kWidth, 20 + rows * rowHeight);
+	const auto listRows = [&]() { return items.size() > 25 ? 24 : 25; };
+	const Common::Rect list(502, 20, kWidth, 20 + 25 * rowHeight);
 	const Common::Rect useButton(519, 401, 622, 432), exitButton(519, 435, 622, 466);
 	const Common::Rect previous(166, 452, 190, 480), next(474, 452, 500, 480);
 	const Common::Rect previewArea(500, 452);
@@ -6526,6 +6568,13 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 	int hover = -1;
 	Common::Rect runeDetail;
 	const AgesBlock *picture = nullptr;
+	AgesFlags previewFlags = flags;
+	Common::Array<bool> enabled;
+	Common::Array<uint16> cursors;
+	Audio::SoundHandle previewVoice;
+	Common::ScopedPtr<Audio::AudioStream> queuedVoice;
+	uint32 voiceDue = 0;
+	bool refreshList = false;
 	int cropY = 0;
 	int dragY = -1;
 	int dragCrop = 0;
@@ -6535,117 +6584,15 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 		return Common::Point((previewArea.width() - preview.w) / 2, MAX(0, (previewArea.height() - preview.h) / 2));
 	};
 	const auto scrollDirection = [&](const Common::Point &pos) {
-		if (!scrollable)
+		if (items.size() <= 25)
 			return 0;
 		for (uint i = 3; i < ARRAYSIZE(buttons); ++i) {
 			const auto origin = buttonOrigins[i];
 			const Common::Rect area(origin.x, origin.y, origin.x + buttons[i].w, origin.y + buttons[i].h);
 			if (area.contains(pos))
-				return i == 3 && first > 0 ? -1 : i == 4 && first + rows < items.size() ? 1 : 0;
+				return i == 3 && first > 0 ? -1 : i == 4 && first + listRows() < items.size() ? 1 : 0;
 		}
 		return 0;
-	};
-	const auto loadPreview = [&](const AgesBlock &view, const AgesEntryResult &transition, AgesFlags &pendingFlags, AgesSceneFlags &pendingScenes) {
-		Image::PCXDecoder art;
-		const bool fixed = view.kind == 4;
-		if ((!fixed && view.kind != 0) || !isLocalName(view.media, ".pcx") ||
-		    !loadSceneImage(data, objects.appendComponent(view.media), art, fixed, 800))
-			return false;
-		const auto *source = art.getSurface();
-		if (fixed && source->w != previewArea.width())
-			return false;
-		AgesEntryResult init;
-		if (fixed && (!script.executeViewInit(view, {}, pendingFlags, pendingScenes, init) || init.view || !init.script.empty()))
-			return false;
-
-		int initialRow = 0;
-		bool drag = false;
-		Common::String note;
-		Common::ScopedPtr<Audio::AudioStream> sound;
-		const AgesEntryResult *plans[] = {&transition, &init};
-		for (const auto *plan : plans) {
-			for (const auto &action : plan->actions) {
-				switch (action.kind) {
-				case AgesEntryAction::kSetNextNode:
-					initialRow = action.first;
-					break;
-				case AgesEntryAction::kSetDrag:
-					drag = action.first != 0;
-					break;
-				case AgesEntryAction::kClearScreen:
-					break;
-				case AgesEntryAction::kAppendNotebook:
-					if (!readGameText(data, action.first, note))
-						return false;
-					break;
-				case AgesEntryAction::kPlaySample: {
-					if (!isLocalName(action.media, ".wav"))
-						return false;
-					auto *file = data.createReadStreamForMember(objects.appendComponent(action.media));
-					sound.reset(file ? Audio::makeWAVStream(file, DisposeAfterUse::YES) : nullptr);
-					if (!sound)
-						return false;
-					break;
-				}
-				default:
-					return false;
-				}
-			}
-		}
-
-		const auto artPalette = art.getPalette();
-		byte translation[256] = {};
-		for (uint i = 0; i < artPalette.size(); ++i)
-			translation[i] = palette.findBestColor(artPalette.data()[3 * i], artPalette.data()[3 * i + 1], artPalette.data()[3 * i + 2]);
-		const int w = fixed ? source->w : MIN<int>(source->w, MIN<int>(previewArea.width(), previewArea.height() * source->w / source->h));
-		const int h = MAX<int>(1, w * source->h / source->w);
-		if (w <= 0)
-			return false;
-		preview.create(w, h, Graphics::PixelFormat::createFormatCLUT8());
-		for (int y = 0; y < h; ++y) {
-			const auto *src = static_cast<const byte *>(source->getBasePtr(0, y * source->h / h));
-			auto *dst = static_cast<byte *>(preview.getBasePtr(0, y));
-			for (int x = 0; x < w; ++x)
-				dst[x] = translation[src[x * source->w / w]];
-		}
-		picture = &view;
-		canDrag = drag && h > previewArea.height();
-		cropY = CLIP(initialRow, 0, MAX(0, h - previewArea.height()));
-		if (!note.empty() && Common::find(_notebook.begin(), _notebook.end(), note) == _notebook.end())
-			_notebook.push_back(Common::move(note));
-		if (sound)
-			_mixer->playStream(Audio::Mixer::kSFXSoundType, nullptr, sound.release());
-		debug(1, "Black Dahlia: opened original inventory page %s at row %d", view.media.c_str(), cropY);
-		return true;
-	};
-	const auto updatePreview = [&]() {
-		preview.free();
-		picture = nullptr;
-		runeDetail = {};
-		canDrag = false;
-		cropY = 0;
-		dragY = -1;
-		dragged = false;
-		const uint16 item = items[selected].offset;
-		if ((item == 135 && !flags.getValOrDefault(248)) || (item == 148 && !flags.getValOrDefault(249)))
-			return;
-		const auto name = Common::String::format("inv%u", item - 100);
-		for (const auto &view : script.blocks) {
-			if (!view.name.equalsIgnoreCase(name))
-				continue;
-			AgesFlags pendingFlags = flags;
-			AgesSceneFlags pendingScenes = _sceneFlags;
-			if (!loadPreview(view, {}, pendingFlags, pendingScenes))
-				return;
-			flags = Common::move(pendingFlags);
-			_sceneFlags = Common::move(pendingScenes);
-			if (item == 104 && !view.events.empty()) {
-				runeDetail = script.getHotspotBounds(view.events.front(), true);
-				const auto origin = previewOrigin();
-				runeDetail.translate(origin.x, origin.y);
-			}
-			return;
-		}
 	};
 	const auto draw = [&]() {
 		frame.copyFrom(*inventory.getSurface());
@@ -6655,19 +6602,279 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 		}
 		if (hover >= 0)
 			frame.transBlitFrom(buttons[hover], buttonOrigins[hover], 255);
-		if (scrollable) {
+		if (items.size() > 25) {
 			for (uint i = 2; i < ARRAYSIZE(buttons); ++i)
 				frame.transBlitFrom(buttons[i], buttonOrigins[i], 255);
 		}
-		for (uint i = first; i < items.size() && i < first + rows; ++i) {
+		for (uint i = first; i < items.size() && i < first + listRows(); ++i) {
 			const int y = list.top + (i - first) * rowHeight;
 			if (int(i) == selected)
 				frame.fillRect(Common::Rect(list.left, y, list.right, y + rowHeight), active);
 			font.drawString(frame.surfacePtr(), items[i].label, list.left + 5, y, list.width() - 10, ink);
 		}
-		_system->getPaletteManager()->setPalette(palette);
+		_system->getPaletteManager()->setPalette(displayPalette);
 		_system->copyRectToScreen(frame.getPixels(), frame.pitch, 0, 0, frame.w, frame.h);
 		_system->updateScreen();
+	};
+	const auto copyPreview = [&](const Graphics::Surface &source, const byte *colors) {
+		bool used[256] = {};
+		for (int y = 0; y < source.h; ++y) {
+			const auto *pixels = static_cast<const byte *>(source.getBasePtr(0, y));
+			for (int x = 0; x < source.w; ++x)
+				used[pixels[x]] = true;
+		}
+		displayPalette = palette;
+		byte translation[256] = {};
+		uint slot = 0;
+		for (uint color = 0; color < ARRAYSIZE(used); ++color) {
+			if (!used[color])
+				continue;
+			while (slot < ARRAYSIZE(interfaceColors) && interfaceColors[slot])
+				++slot;
+			const byte *rgb = colors + 3 * color;
+			if (slot == ARRAYSIZE(interfaceColors)) {
+				translation[color] = displayPalette.findBestColor(rgb[0], rgb[1], rgb[2]);
+				continue;
+			}
+			displayPalette.set(slot, rgb[0], rgb[1], rgb[2]);
+			translation[color] = slot++;
+		}
+		preview.create(source.w, source.h, Graphics::PixelFormat::createFormatCLUT8());
+		for (int y = 0; y < source.h; ++y) {
+			const auto *src = static_cast<const byte *>(source.getBasePtr(0, y));
+			auto *dst = static_cast<byte *>(preview.getBasePtr(0, y));
+			for (int x = 0; x < source.w; ++x)
+				dst[x] = translation[src[x]];
+		}
+		cropY = CLIP(cropY, 0, MAX(0, preview.h - previewArea.height()));
+	};
+	const auto renderMovieFrame = [&](const Graphics::Surface &source, const byte *colors) {
+		if (source.w <= previewArea.width() && source.h <= previewArea.height()) {
+			copyPreview(source, colors);
+			draw();
+		}
+	};
+	struct PreviewMovie final : InventoryMovieFrame {
+		explicit PreviewMovie(const decltype(renderMovieFrame) &render) : render(render) {}
+		void draw(const Graphics::Surface &source, const byte *colors) const override { render(source, colors); }
+		const decltype(renderMovieFrame) &render;
+	} previewMovie(renderMovieFrame);
+	const auto drawGrip = [&](int index) {
+		Graphics::ManagedSurface revolver;
+		revolver.copyFrom(gripBackground);
+		const int top = (previewArea.height() - revolver.h) / 2;
+		revolver.blitFrom(gripFrames[index], gripOrigin - Common::Point(0, top));
+		copyPreview(*revolver.surfacePtr(), gripPalette.data());
+	};
+	const auto loadGrip = [&]() {
+		gripAssets.reset(data.getSubDirectory(objects.join("PUZZLE/PINV0")));
+		if (!gripAssets)
+			return false;
+		const auto read = [&](const char *name, Image::PCXDecoder &image) {
+			Common::ScopedPtr<Common::SeekableReadStream> file(openPuzzleMember(*gripAssets, gripPackage, name));
+			return file && image.loadStream(*file);
+		};
+		Image::PCXDecoder background, mask;
+		if (!read("INV0.PCX", background) || !read("INV0MASK.PCX", mask) ||
+		    background.getSurface()->w != 500 || background.getSurface()->h != 450 ||
+		    mask.getSurface()->w != 107 || mask.getSurface()->h != 227)
+			return false;
+		gripBackground.copyFrom(*background.getSurface());
+		gripMask.copyFrom(*mask.getSurface());
+		gripPalette = background.getPalette();
+		for (uint i = 0; i < ARRAYSIZE(gripFrames); ++i) {
+			Image::PCXDecoder image;
+			const auto name = Common::String::format("INV0HND%u.PCX", i);
+			if (!read(name.c_str(), image) || image.getSurface()->w != 156 || image.getSurface()->h != 252)
+				return false;
+			gripFrames[i].copyFrom(*image.getSurface());
+			remapInterfaceBitmap(gripFrames[i], image.getPalette().data(), gripPalette, -1);
+		}
+		drawGrip(0);
+		return true;
+	};
+	const auto gripHit = [&](const Common::Point &pos) {
+		const Common::Point local = pos - gripMaskOrigin;
+		return gripAvailable && Common::Rect(gripMask.w, gripMask.h).contains(local) &&
+		       *static_cast<const byte *>(gripMask.getBasePtr(local.x, local.y)) != 255;
+	};
+	const auto moveGrip = [&](int index) {
+		if (gripFrame == index)
+			return;
+		gripFrame = index;
+		drawGrip(gripFrame);
+		draw();
+		if (index == 0 || index == ARRAYSIZE(gripFrames) - 1) {
+			auto *file = openPuzzleMember(*gripAssets, gripPackage, index ? "GUN2.WAV" : "GUN1.WAV");
+			if (auto *sound = file ? Audio::makeWAVStream(file, DisposeAfterUse::YES) : nullptr) {
+				_mixer->stopHandle(previewVoice);
+				_mixer->playStream(Audio::Mixer::kSFXSoundType, &previewVoice, sound);
+			}
+		}
+	};
+	const auto loadArt = [&](const Common::Path &resource, bool tall = false) {
+		const auto media = resource.baseName();
+		if (isLocalName(media, ".smk") || isLocalName(media, ".tsh"))
+			return playSceneMovie(data, resource, nullptr, {}, &previewMovie);
+		Image::PCXDecoder art;
+		if (!isLocalName(media, ".pcx") || !loadSceneImage(data, resource, art, tall, 800))
+			return false;
+		const auto *source = art.getSurface();
+		if (source->w > previewArea.width() || (!tall && source->h > previewArea.height()))
+			return false;
+		copyPreview(*source, art.getPalette().data());
+		debug(1, "Black Dahlia: opened original inventory page %s at row %d", media.c_str(), cropY);
+		return true;
+	};
+	const auto apply = [&](const AgesEntryResult &plan) {
+		uint32 delay = 0;
+		for (const auto &action : plan.actions) {
+			switch (action.kind) {
+			case AgesEntryAction::kSetNextNode:
+				cropY = action.first;
+				break;
+			case AgesEntryAction::kSetDrag:
+				canDrag = action.first != 0;
+				break;
+			case AgesEntryAction::kClearScreen:
+				preview.free();
+				displayPalette = palette;
+				break;
+			case AgesEntryAction::kSetInteraction:
+				enabled[action.first] = action.second != 0;
+				break;
+			case AgesEntryAction::kSetEventCursor:
+				cursors[action.first] = action.second;
+				break;
+			case AgesEntryAction::kRefreshInventory:
+				refreshList = true;
+				break;
+			case AgesEntryAction::kWait:
+				delay += 100 * action.first;
+				break;
+			case AgesEntryAction::kAppendNotebook: {
+				Common::String note;
+				if (!readGameText(data, action.first, note))
+					return false;
+				if (Common::find(_notebook.begin(), _notebook.end(), note) == _notebook.end())
+					_notebook.push_back(Common::move(note));
+				break;
+			}
+			case AgesEntryAction::kDrawOverlay:
+			case AgesEntryAction::kRestoreDetail:
+			case AgesEntryAction::kPlayMovie:
+				if (action.first || action.second || !loadArt(objects.appendComponent(action.media)))
+					return false;
+				break;
+			case AgesEntryAction::kPlaySample:
+			case AgesEntryAction::kPlaySpeech: {
+				if (!isLocalName(action.media, ".wav"))
+					return false;
+				auto *file = data.createReadStreamForMember(objects.appendComponent(action.media));
+				queuedVoice.reset(file ? Audio::makeWAVStream(file, DisposeAfterUse::YES) : nullptr);
+				if (!queuedVoice)
+					return false;
+				voiceDue = _system->getMillis() + delay;
+				break;
+			}
+			default:
+				return false;
+			}
+		}
+		return true;
+	};
+	const auto commit = [&](AgesFlags &pending, AgesSceneFlags &scenes) {
+		// The inventory's page switches use the same scratch flag numbers as scene details.
+		for (const auto &flag : pending) {
+			if (flag._key < 300)
+				flags[flag._key] = flag._value;
+		}
+		previewFlags = Common::move(pending);
+		_sceneFlags = Common::move(scenes);
+		if (refreshList) {
+			const uint16 current = items[selected].offset;
+			refreshItems();
+			const auto row = Common::find_if(items.begin(), items.end(), [current](const AgesMenuChoice &item) {
+				return item.offset == current;
+			});
+			selected = MIN<int>(row - items.begin(), items.size() - 1);
+			first = MIN<uint>(first, selected);
+			refreshList = false;
+		}
+	};
+	const auto loadPreview = [&](const AgesBlock &view, const AgesEntryResult &transition, AgesFlags &pending, AgesSceneFlags &scenes) {
+		AgesEntryResult init;
+		if ((view.kind != 0 && view.kind != 2 && view.kind != 4) ||
+		    !script.executeViewInit(view, {}, pending, scenes, init) || init.view || !init.script.empty())
+			return false;
+		picture = nullptr;
+		enabled.clear();
+		cursors.clear();
+		for (const auto &handler : view.events) {
+			enabled.push_back(true);
+			cursors.push_back(script.getHotspotCursor(handler));
+		}
+		cropY = 0;
+		canDrag = false;
+		if (!apply(transition) || !apply(init) ||
+		    (!view.media.empty() && !loadArt(objects.appendComponent(view.media), view.kind == 4)))
+			return false;
+		for (uint i = 0; i < view.events.size(); ++i) {
+			if (view.events[i].kind != 8)
+				continue;
+			AgesEntryResult plan;
+			if (!script.executeViewEvent(view, i, pending, scenes, plan) ||
+			    plan.view || !plan.script.empty() || !apply(plan))
+				return false;
+		}
+		picture = &view;
+		canDrag = canDrag && preview.h > previewArea.height();
+		return true;
+	};
+	const auto updatePreview = [&]() {
+		_mixer->stopHandle(previewVoice);
+		queuedVoice.reset();
+		preview.free();
+		displayPalette = palette;
+		picture = nullptr;
+		previewFlags = flags;
+		runeDetail = {};
+		gripAvailable = false;
+		gripPress = -1;
+		gripFrame = 0;
+		canDrag = false;
+		cropY = 0;
+		dragY = -1;
+		dragged = false;
+		const uint16 item = items[selected].offset;
+		if (item == 100 && !flags.getValOrDefault(126)) {
+			gripAvailable = loadGrip();
+			return;
+		}
+		if ((item == 135 && !flags.getValOrDefault(248)) || (item == 148 && !flags.getValOrDefault(249))) {
+			loadArt(objects.appendComponent(item == 135 ? "INV35.PCX" : "INV48A.PCX"));
+			return;
+		}
+		if (item == 137) {
+			loadArt(Common::Path("BDAHLIA/INTERFAC/WMAP/WMAP5A.PCX"));
+			return;
+		}
+		const auto name = Common::String::format("inv%u", item - 100);
+		for (const auto &view : script.blocks) {
+			if (!view.name.equalsIgnoreCase(name))
+				continue;
+			AgesFlags pending = previewFlags;
+			AgesSceneFlags scenes = _sceneFlags;
+			if (!loadPreview(view, {}, pending, scenes))
+				return;
+			commit(pending, scenes);
+			if (item == 104 && !view.events.empty()) {
+				runeDetail = script.getHotspotBounds(view.events.front(), true);
+				const auto origin = previewOrigin();
+				runeDetail.translate(origin.x, origin.y);
+			}
+			return;
+		}
 	};
 	const auto select = [&](int index) {
 		if (items.empty())
@@ -6675,34 +6882,32 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 		selected = CLIP(index, 0, int(items.size()) - 1);
 		if (selected < int(first))
 			first = selected;
-		else if (selected >= int(first) + rows)
-			first = selected - rows + 1;
+		else if (selected >= int(first) + listRows())
+			first = selected - listRows() + 1;
 		updatePreview();
 		draw();
 	};
 	const auto hitItem = [&](const Common::Point &pos) -> int {
 		const uint index = first + (MAX<int>(pos.y, list.top) - list.top) / rowHeight;
-		return list.contains(pos) && index < items.size() ? int(index) : -1;
+		return list.contains(pos) && index < first + listRows() && index < items.size() ? int(index) : -1;
 	};
 	const auto pageHotspot = [&](const Common::Point &pos) -> int {
-		if (!picture || (picture->kind != 4 && items[selected].offset != 101) || !previewArea.contains(pos))
+		if (!picture || !runeDetail.isEmpty() || !previewArea.contains(pos))
 			return -1;
-		const Common::Point source = pos - previewOrigin() + Common::Point(0, cropY);
+		const Common::Point source = pos + Common::Point(0, cropY);
 		for (uint i = 0; i < picture->events.size(); ++i) {
-			if (script.getHotspotBounds(picture->events[i], true).contains(source))
+			if (enabled[i] && script.getHotspotBounds(picture->events[i], true).contains(source))
 				return i;
 		}
 		return -1;
 	};
 	const auto followPage = [&](int index) {
-		AgesFlags pendingFlags = flags;
-		AgesSceneFlags pendingScenes = _sceneFlags;
+		AgesFlags pending = previewFlags;
+		AgesSceneFlags scenes = _sceneFlags;
 		AgesEntryResult transition;
-		if (script.executeViewEvent(*picture, index, pendingFlags, pendingScenes, transition) &&
-		    transition.view && transition.script.empty() &&
-		    loadPreview(*transition.view, transition, pendingFlags, pendingScenes)) {
-			flags = Common::move(pendingFlags);
-			_sceneFlags = Common::move(pendingScenes);
+		if (script.executeViewEvent(*picture, index, pending, scenes, transition) && transition.script.empty() &&
+		    (transition.view ? loadPreview(*transition.view, transition, pending, scenes) : apply(transition))) {
+			commit(pending, scenes);
 			draw();
 		}
 	};
@@ -6750,12 +6955,27 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 		}
 		return true;
 	};
+	uint testClick = 0;
 	while (!closed && !shouldQuit()) {
 		updateSceneMusic();
+		if (queuedVoice && _system->getMillis() >= voiceDue) {
+			_mixer->stopHandle(previewVoice);
+			_mixer->playStream(Audio::Mixer::kSFXSoundType, &previewVoice, queuedVoice.release());
+		}
 		Common::Event event;
+		if (testInput) {
+			if (testClick == testInput->size())
+				break;
+			const auto &input = (*testInput)[testClick++];
+			event.type = input.type;
+			event.mouse = input.position;
+			_eventMan->pushEvent(event);
+		}
 		while (!closed && _eventMan->pollEvent(event)) {
 			const auto pos = event.mouse;
 			if (event.type == Common::EVENT_MOUSEMOVE) {
+				if (gripPress >= 0)
+					moveGrip(CLIP((pos.y - gripPress) / 10, 0, int(ARRAYSIZE(gripFrames)) - 1));
 				if (dragY >= 0 && (dragged || ABS(pos.y - dragY) > 4)) {
 					dragged = true;
 					scrollPreview(dragCrop + dragY - pos.y);
@@ -6766,15 +6986,38 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 					draw();
 				}
 			} else if (event.type == Common::EVENT_FOCUS_LOST) {
+				if (gripPress >= 0)
+					moveGrip(0);
+				gripPress = -1;
 				dragY = -1;
 				dragged = false;
 			} else if (event.type == Common::EVENT_RBUTTONUP) {
 				closed = true;
+			} else if (event.type == Common::EVENT_LBUTTONDOWN && gripHit(pos)) {
+				gripPress = pos.y;
 			} else if (event.type == Common::EVENT_LBUTTONDOWN && canDrag && previewArea.contains(pos)) {
 				dragY = pos.y;
 				dragCrop = cropY;
 				dragged = false;
 			} else if (event.type == Common::EVENT_LBUTTONUP) {
+				if (gripPress >= 0) {
+					gripPress = -1;
+					if (gripFrame == ARRAYSIZE(gripFrames) - 1) {
+						const auto view = Common::find_if(script.blocks.begin(), script.blocks.end(), [](const AgesBlock &block) {
+							return block.name.equalsIgnoreCase("inv0");
+						});
+						AgesFlags pending = previewFlags;
+						AgesSceneFlags scenes = _sceneFlags;
+						if (view != script.blocks.end() && loadPreview(*view, {}, pending, scenes)) {
+							commit(pending, scenes);
+							gripAvailable = false;
+							debug(1, "Black Dahlia: opened the original revolver grip in the inventory");
+						}
+					} else {
+						moveGrip(0);
+					}
+					continue;
+				}
 				dragY = -1;
 				if (dragged) {
 					dragged = false;
@@ -6814,9 +7057,10 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 		const auto pointer = _eventMan->getMousePos();
 		const int page = pageHotspot(pointer);
 		if (page >= 0 && !dragged)
-			mouse.select(script.getHotspotCursor(picture->events[page]));
+			mouse.select(cursors[page]);
 		else if (useButton.contains(pointer) || exitButton.contains(pointer) || hitItem(pointer) >= 0 ||
-		         previous.contains(pointer) || next.contains(pointer) || scrollDirection(pointer) || runeDetail.contains(pointer))
+		         previous.contains(pointer) || next.contains(pointer) || scrollDirection(pointer) || runeDetail.contains(pointer) ||
+		         gripPress >= 0 || gripHit(pointer))
 			mouse.select(9);
 		else
 			mouse.showDefault();
@@ -6824,6 +7068,7 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 		_system->updateScreen();
 		_system->delayMillis(10);
 	}
+	_mixer->stopHandle(previewVoice);
 	_system->getPaletteManager()->setPalette(callerColors, 0, 256);
 	_system->copyRectToScreen(caller.getPixels(), caller.pitch, 0, 0, caller.w, caller.h);
 	_system->updateScreen();
@@ -20227,7 +20472,8 @@ bool BlackDahliaEngine::verifyIavfFiles(Common::FSDirectory &data) {
 }
 
 bool BlackDahliaEngine::playIavf(Common::FSDirectory &data, const Common::Path &path, Common::Point *lastOrigin,
-                                const Common::String &subtitle, uint subtitleFrame) {
+                                const Common::String &subtitle, uint subtitleFrame,
+                                const InventoryMovieFrame *inventoryFrame) {
 	Common::File file;
 	if (!file.open(path, data))
 		return false;
@@ -20266,7 +20512,8 @@ bool BlackDahliaEngine::playIavf(Common::FSDirectory &data, const Common::Path &
 			return false;
 		}
 
-		_system->fillScreen(0);
+		if (!inventoryFrame)
+			_system->fillScreen(0);
 		const Graphics::Surface *lastFrame = nullptr;
 		for (const auto &packet : segment.frames) {
 			const uint32 due = movie.toMilliseconds(packet.audioPosition);
@@ -20290,7 +20537,10 @@ bool BlackDahliaEngine::playIavf(Common::FSDirectory &data, const Common::Path &
 				return false;
 			}
 			lastFrame = frame;
-			present(decoder, *frame, !captions.active());
+			if (inventoryFrame)
+				inventoryFrame->draw(*frame, decoder.getPalette());
+			else
+				present(decoder, *frame, !captions.active());
 			if (captions.active()) {
 				captions.draw(*_system, decoder.getPalette(), ++displayed, frameCount);
 				_system->updateScreen();
@@ -21072,6 +21322,34 @@ bool BlackDahliaEngine::runExtendedDiagnostics(Common::FSDirectory &data, int bo
 			_flags.clear();
 			chooseInventoryItem(data, _flags);
 		}
+	} else if (bootMode == 178) {
+		const Common::Array<InventoryTestInput> clicks = {{252, 230}, {192, 314}, {243, 267},
+		    {529, 42}, {255, 232}, {250, 236}, {529, 56}, {251, 230}, {251, 230},
+		    {529, 70}, {269, 252}, {301, 191}, {529, 84}, {252, 230}, {529, 98},
+		    {258, 236}, {258, 236}, {258, 236}, {258, 236}, {258, 236}, {258, 236}, {258, 236},
+		    {529, 112}, {250, 241}, {250, 241}, {529, 126}, {529, 140}, {529, 154}, {252, 210},
+		    {265, 225}, {265, 225}, {567, 451}};
+		for (uint16 item : {107, 109, 111, 121, 128, 130, 133, 137, 139, 150})
+			_flags[item] = true;
+		// Test the casket separately because it inserts two rows on pickup.
+		const Common::Array<InventoryTestInput> casket = {{251, 256}, {207, 231}, {567, 451}};
+		AgesFlags casketFlags;
+		casketFlags[118] = true;
+		const Common::Array<InventoryTestInput> partialGrip = {{200, 150, Common::EVENT_LBUTTONDOWN},
+		    {200, 179, Common::EVENT_MOUSEMOVE}, {200, 179}, {84, 280}, {567, 451}};
+		const Common::Array<InventoryTestInput> fullGrip = {{200, 150, Common::EVENT_LBUTTONDOWN},
+		    {200, 215, Common::EVENT_MOUSEMOVE}, {200, 215}, {84, 280}, {250, 230}, {567, 451}};
+		AgesFlags revolverFlags;
+		revolverFlags[100] = true;
+		if (chooseInventoryItem(data, revolverFlags, {}, &partialGrip) || revolverFlags.getValOrDefault(126) ||
+		    chooseInventoryItem(data, revolverFlags, {}, &fullGrip) || !revolverFlags.getValOrDefault(126) ||
+		    chooseInventoryItem(data, _flags, {}, &clicks) ||
+		    chooseInventoryItem(data, casketFlags, {}, &casket) ||
+		    !casketFlags.getValOrDefault(119) || !casketFlags.getValOrDefault(114) ||
+		    _flags.getValOrDefault(301) || _flags.getValOrDefault(331))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare gli oggetti interattivi dell'inventario.");
+		else
+			debug(1, "Black Dahlia: verified inventory object clicks, revolver and casket pickups, and isolated page flags");
 	} else if (bootMode == 174) {
 		_flags[101] = _flags[105] = _flags[122] = _flags[123] = _flags[125] = true;
 		Common::String expected;

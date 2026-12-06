@@ -49,6 +49,34 @@ foreach ($mode in $Modes) {
     if (!(Select-String -LiteralPath $log -SimpleMatch '--- Log closed successfully.')) {
         throw "Incomplete log for mode $mode. Logs: $testDirectory"
     }
+    if ($mode -eq 178) {
+        $inventoryEvidence = @(
+            'opened the original revolver grip in the inventory',
+            'opened original inventory page inv0a.pcx',
+            'opened original inventory page inv0b.pcx',
+            'movie inv7.smk displayed 31 frames',
+            'opened original inventory page inv7a.pcx',
+            'opened original inventory page inv7b.pcx',
+            'opened original inventory page inv9a.pcx',
+            'opened original inventory page inv11a.pcx',
+            'movie inv21b1.smk displayed',
+            'movie inv21b2.smk displayed',
+            'movie inv28a.smk displayed 31 frames',
+            'opened original inventory page inv30g.pcx',
+            'movie inv33a.smk displayed',
+            'movie inv33b.smk displayed',
+            'opened original inventory page WMAP5A.PCX',
+            'opened original inventory page inv39b.pcx',
+            'opened original inventory page inv50b.pcx',
+            'IAVF BDAHLIA/INVENTOR/inv18a.tsh completed',
+            'verified inventory object clicks, revolver and casket pickups, and isolated page flags'
+        )
+        foreach ($marker in $inventoryEvidence) {
+            if (!(Select-String -LiteralPath $log -SimpleMatch $marker -Quiet)) {
+                throw "Inventory test did not reach '$marker'. Logs: $testDirectory"
+            }
+        }
+    }
     Write-Output "Mode $mode passed."
     if ($mode -eq 20) {
         $startupLog = Join-Path $testDirectory 'saved-startup.log'
