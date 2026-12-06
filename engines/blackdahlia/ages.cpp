@@ -808,6 +808,7 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 				return false;
 			const auto kind = external->media.hasSuffixIgnoreCase(".wav") ? AgesEntryAction::kPlaySpeech : AgesEntryAction::kPlayMovie;
 			pending.actions.push_back({kind, external->media});
+			readLiteral(READ_LE_UINT16(_bytes.data() + external->offset + 7), pending.actions.back().subtitle);
 			pendingScenes[external->name] = true;
 			break;
 		}
@@ -823,6 +824,7 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 			if (!pendingScenes.getValOrDefault(name)) {
 				const auto kind = media.hasSuffixIgnoreCase(".wav") ? AgesEntryAction::kPlaySpeech : AgesEntryAction::kPlayMovie;
 				pending.actions.push_back({kind, Common::move(media)});
+				readLiteral(READ_LE_UINT16(record + 7), pending.actions.back().subtitle);
 				pendingScenes[name] = true;
 			}
 			break;
@@ -874,6 +876,10 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 				pending.actions.push_back({AgesEntryAction::kPlayOverlayMovie, Common::move(media), x, y});
 			else
 				return false;
+			auto &action = pending.actions.back();
+			if (action.kind == AgesEntryAction::kPlayMovie || action.kind == AgesEntryAction::kPlayOverlayMovie ||
+			    action.kind == AgesEntryAction::kPlaySpeech)
+				readLiteral(READ_LE_UINT16(record + 7), action.subtitle);
 			Common::String name;
 			if (readSymbol(READ_LE_UINT16(record + 3), name))
 				pendingScenes[name] = true;

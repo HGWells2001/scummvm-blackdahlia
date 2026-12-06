@@ -1194,6 +1194,21 @@ static bool verifyAgesEntry(Common::FSDirectory &data, const AgesScript &scene, 
 	       other.actions[3].kind == Action::kPlayMovie && other.actions[3].media.equalsIgnoreCase("w101a.tsh");
 }
 
+static bool verifyAgesSubtitles(Common::FSDirectory &data) {
+	AgesScript library;
+	if (!loadAgesScript(data, Common::Path("BDAHLIA/SCRIPT/C09B.AEX"), library))
+		return false;
+	const auto room = Common::find_if(library.blocks.begin(), library.blocks.end(), [](const AgesBlock &block) {
+		return block.offset == 0x30e1;
+	});
+	AgesFlags flags;
+	AgesSceneFlags scenes;
+	AgesEntryResult result;
+	return room != library.blocks.end() && library.executeMenuChoice(*room, 1, 0x3149, flags, scenes, result) &&
+	       result.actions.size() == 1 && result.actions[0].kind == AgesEntryAction::kPlayMovie &&
+	       result.actions[0].media.equalsIgnoreCase("hs109ia.tsh") && result.actions[0].subtitle.size() == 793;
+}
+
 bool BlackDahliaEngine::verifyAgesFiles(Common::FSDirectory &data) {
 	const Common::Path scriptFolder("BDAHLIA/SCRIPT/");
 	Common::ArchiveMemberList members;
@@ -1250,6 +1265,11 @@ bool BlackDahliaEngine::verifyAgesFiles(Common::FSDirectory &data) {
 		return false;
 	}
 	debug(1, "Black Dahlia: executed C01A entry for a new game and both return paths");
+	if (!verifyAgesSubtitles(data)) {
+		warning("Black Dahlia: could not read the original caption for the library interview");
+		return false;
+	}
+	debug(1, "Black Dahlia: verified AGES text attached to the original library interview");
 	return true;
 }
 

@@ -72,6 +72,7 @@ struct AgesEntryAction {
 	Common::Rect bounds = {};
 	bool retainLastFrame = false;
 	uint16 third = 0;
+	Common::String subtitle = {};
 };
 
 struct AgesEntryResult {
