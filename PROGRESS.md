@@ -1060,3 +1060,10 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - Il modo 178 ha verificato il rilascio anticipato dell'impugnatura, l'apertura a fine trascinamento, il prelievo della chiave, la cassetta e il recupero dei due oggetti, il distintivo, l'invito, la foto, i fiammiferi, le sette pagine del fascicolo di Santini, il manufatto, la cianografia, la ricevuta e la lettera di Collins. Log in %TEMP%/blackdahlia-tests-dd3700b5fba84cde9470e30ed15876e1.
 - Il confronto sul desktop Windows ha verificato i pixel della pagina iniziale entro la quantizzazione RGB565, il puntatore, i limiti di scorrimento e i cambi di pagina di cinque oggetti. Le prove col mouse hanno controllato anche l'elenco, il rifiuto dell'uso, il sacco di rune e il rientro. Log in %TEMP%/blackdahlia-live-cursor-hr5gsqp8, %TEMP%/blackdahlia-live-cursor-71uvnstk e %TEMP%/blackdahlia-live-cursor-cwjip5lf.
 - I modi 7, 12, 20, 24, 34, 37, 38, 39, 107, 108 e 119 hanno superato le regressioni. I gestori originali dedicati a P26 e P47 e la navigazione dalla cianografia restano da integrare.
+
+## Rilascio del mouse durante il filmato della rotazione
+
+- JPSPINEE consuma gli eventi del mouse durante la riproduzione, compreso il rilascio del tasto che aveva avviato il trascinamento. Il panorama e il puntatore vengono ripristinati al termine.
+- Il modo 179 ha messo in coda un rilascio prima di entrare nel riproduttore usato dal panorama. La build Windows ha completato il filmato originale in circa 14 secondi. Rilevamento e modi 7, 121 e 179 riusciti in %TEMP%/blackdahlia-tests-47076d5e096d49dba7443310c7b5e06f.
+- La prova Windows con il mouse ora rilascia il tasto appena il filmato parte in ciascuna direzione. La finestra di test ha perso il focus durante i tentativi sul desktop. I modi 8, 10 e 20 e l'avvio da salvataggio sono riusciti in %TEMP%/blackdahlia-tests-e5e9a247502a4efaa74b84987d33df48.
+- Il modo 9 ha completato l'introduzione originale e i tre filmati successivi fino al primo panorama. Log in %TEMP%/blackdahlia-tests-5d0ae0ade8524f368f0a9e66681a344f.

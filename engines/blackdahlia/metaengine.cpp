@@ -296,7 +296,7 @@ public:
 	bool canSaveGameStateCurrently(Common::U32String *msg) override { return _saveAvailable; }
 
 private:
-	bool interrupted();
+	bool interrupted(bool skipOnMouseRelease = true);
 	void present(Video::SmackerDecoder &decoder, const Graphics::Surface &frame, bool update = true);
 	void presentPanorama(const Graphics::Surface &frame, int offset, const Common::Array<PanoramaHotspot> *regions = nullptr,
 	                     int verticalOffset = -1, uint16 profile = 0);
@@ -307,10 +307,12 @@ private:
 	void showSceneDetails(Common::FSDirectory &data, const Common::Array<Common::Path> &details);
 	bool playSceneMovie(Common::FSDirectory &data, const Common::Path &path, Common::Point *lastOrigin = nullptr,
 	                    const Common::String &subtitle = {}, const InventoryMovieFrame *inventoryFrame = nullptr);
+	bool playPanoramaSpinMovie(Common::FSDirectory &data);
 	bool playTransitionMovies(Common::FSDirectory &data, const Common::Array<Common::Path> &movies);
 	bool browsePanoramas(Common::FSDirectory &data, bool verifyOnly);
 	bool playIavf(Common::FSDirectory &data, const Common::Path &path, Common::Point *lastOrigin,
-	              const Common::String &subtitle, uint subtitleFrame, const InventoryMovieFrame *inventoryFrame);
+	              const Common::String &subtitle, uint subtitleFrame, const InventoryMovieFrame *inventoryFrame,
+	              bool skipOnMouseRelease = true);
 	void setSubtitleTiming(uint seconds) { _subtitleFrame = MAX(1u, seconds * 15); }
 	bool verifyIavfFiles(Common::FSDirectory &data);
 	bool verifyAgesFiles(Common::FSDirectory &data);
@@ -627,11 +629,11 @@ private:
 	int _compassHeading = 0;
 };
 
-bool BlackDahliaEngine::interrupted() {
+bool BlackDahliaEngine::interrupted(bool skipOnMouseRelease) {
 	updateSceneMusic();
 	Common::Event event;
 	while (_eventMan->pollEvent(event)) {
-		if (event.type == Common::EVENT_LBUTTONUP)
+		if (skipOnMouseRelease && event.type == Common::EVENT_LBUTTONUP)
 			return true;
 		if (event.type == Common::EVENT_KEYDOWN &&
 		    (event.kbd.keycode == Common::KEYCODE_ESCAPE || event.kbd.keycode == Common::KEYCODE_SPACE))
@@ -19940,11 +19942,8 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 		if (!singlePass && frame && mouse.crossedSpinThreshold(column, pan, width, now)) {
 			offset = _projection.normalizeOffset(offset + pan);
 			decoder.pauseVideo(true);
-			const uint subtitleFrame = _subtitleFrame;
-			const Common::Path spinMovie("BDAHLIA/INTERFAC/JPSPINEE.TSH");
-			if (!playSceneMovie(data, spinMovie))
+			if (!playPanoramaSpinMovie(data))
 				warning("Black Dahlia: could not play the panorama spin movie");
-			_subtitleFrame = subtitleFrame;
 			decoder.pauseVideo(false);
 			if (shouldQuit())
 				break;
@@ -20471,9 +20470,16 @@ bool BlackDahliaEngine::verifyIavfFiles(Common::FSDirectory &data) {
 	return !shortest.empty() && playSceneMovie(data, shortest);
 }
 
+bool BlackDahliaEngine::playPanoramaSpinMovie(Common::FSDirectory &data) {
+	const Common::Path movie("BDAHLIA/INTERFAC/JPSPINEE.TSH");
+	debug(1, "Black Dahlia: starting panorama spin movie JPSPINEE");
+	// The button used to spin is still down when the movie starts.
+	return playIavf(data, movie, nullptr, {}, 1, nullptr, false);
+}
+
 bool BlackDahliaEngine::playIavf(Common::FSDirectory &data, const Common::Path &path, Common::Point *lastOrigin,
                                 const Common::String &subtitle, uint subtitleFrame,
-                                const InventoryMovieFrame *inventoryFrame) {
+                                const InventoryMovieFrame *inventoryFrame, bool skipOnMouseRelease) {
 	Common::File file;
 	if (!file.open(path, data))
 		return false;
@@ -20518,7 +20524,7 @@ bool BlackDahliaEngine::playIavf(Common::FSDirectory &data, const Common::Path &
 		for (const auto &packet : segment.frames) {
 			const uint32 due = movie.toMilliseconds(packet.audioPosition);
 			do {
-				skip = interrupted();
+				skip = interrupted(skipOnMouseRelease);
 				if (skip)
 					break;
 				const uint32 elapsed = _mixer->isSoundHandleActive(handle) ?
@@ -20555,7 +20561,7 @@ bool BlackDahliaEngine::playIavf(Common::FSDirectory &data, const Common::Path &
 	}
 
 	while (!skip && _mixer->isSoundHandleActive(handle)) {
-		skip = interrupted();
+		skip = interrupted(skipOnMouseRelease);
 		_system->delayMillis(5);
 	}
 	_mixer->stopHandle(handle);
@@ -21322,6 +21328,13 @@ bool BlackDahliaEngine::runExtendedDiagnostics(Common::FSDirectory &data, int bo
 			_flags.clear();
 			chooseInventoryItem(data, _flags);
 		}
+	} else if (bootMode == 179) {
+		Common::Event release;
+		release.type = Common::EVENT_LBUTTONUP;
+		release.mouse = Common::Point(kWidth / 2, kHeight / 2);
+		_eventMan->pushEvent(release);
+		if (!playPanoramaSpinMovie(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile riprodurre il filmato della rotazione.");
 	} else if (bootMode == 178) {
 		const Common::Array<InventoryTestInput> clicks = {{252, 230}, {192, 314}, {243, 267},
 		    {529, 42}, {255, 232}, {250, 236}, {529, 56}, {251, 230}, {251, 230},

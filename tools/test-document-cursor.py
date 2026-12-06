@@ -487,22 +487,33 @@ try:
         def hold_turn(x):
             move(320, 220)
             u.mouse_event(0x0002, 0, 0, 0, 0)
-            move(x, 220)
+            try:
+                move(x, 220)
+            except BaseException:
+                u.mouse_event(0x0004, 0, 0, 0, 0)
+                raise
 
-        marker = "restored the panorama and cursor after JPSPINEE"
+        started = "starting panorama spin movie JPSPINEE"
+        restored = "restored the panorama and cursor after JPSPINEE"
         hold_turn(355)
-        time.sleep(2)
-        u.mouse_event(0x0004, 0, 0, 0, 0)
-        assert marker not in content()
+        try:
+            time.sleep(2)
+        finally:
+            u.mouse_event(0x0004, 0, 0, 0, 0)
+        assert started not in content()
         for count, x in enumerate((595, 45), 1):
             hold_turn(x)
-            wait_for(lambda: content().count(marker) == count, timeout=40)
-            u.mouse_event(0x0004, 0, 0, 0, 0)
+            try:
+                wait_for(lambda: content().count(started) == count, timeout=40)
+                assert content().count(restored) == count - 1
+            finally:
+                u.mouse_event(0x0004, 0, 0, 0, 0)
+            wait_for(lambda: content().count(restored) == count, timeout=40)
             verify((210, 170), (420, 230))
         assert len(re.findall(r"IAVF .*JPSPINEE\.TSH completed", content(), re.IGNORECASE)) == 2
         key(0x1B)
         assert p.wait(timeout=8) == 0
-        print("Original JPSPINEE played for fast turns in both directions and the cursor returned.")
+        print("Original JPSPINEE completed after button release in both directions and the cursor returned.")
     elif args.fire_escape_window:
         image_area = (*position(110, 125), *position(450, 365))
 
