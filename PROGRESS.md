@@ -1109,3 +1109,10 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - Il modo 186 ha verificato raccolta, sequenze originali, note e ritorno a E07. Il modo 187 ha eseguito il trascinamento con il mouse, ha chiuso P47 con Esc, lo ha riaperto dalla vasca e lo ha risolto. Il modo 188 ha verificato l’uso del manufatto dall’inventario e un clic sulle rune con riproduzione integrale di JP408B. Log delle prove con il mouse in %TEMP%/blackdahlia-live-cursor-dji_y96n e %TEMP%/blackdahlia-live-cursor-ghl2grj6.
 - Il modo 20 include il salvataggio e il ripristino delle coordinate P47. Compilazione Windows Release x64, rilevamento, avvio da salvataggio e regressioni dei modi 7, 20, 34, 39 e 185 riusciti. Log in %TEMP%/blackdahlia-tests-67b1579db5c3415095f5547ca934eeb7 (include il modo 186) e %TEMP%/blackdahlia-tests-2d291081bd6240518d2f73980f38131a.
 - Le semantiche di P47 e i relativi indirizzi del PE italiano sono in docs/ages-expressions.md. La prova automatica entra nei due ambienti tramite il runtime dei trasferimenti. Resta il confronto visivo con l’eseguibile originale e il collaudo continuo a partire dalle porte nella cripta E07.
+
+
+## Foglio sopra il revolver nel cassetto P0
+
+- Il cassetto si apre con il foglio in primo piano alle coordinate originali. Un clic apre la lista. Il trascinamento muove il foglio lungo la traiettoria diagonale originale e il rilascio mantiene la posizione. La raccolta richiede che il puntatore cada nella parte scoperta della zona interattiva del revolver.
+- Il modo 16 verifica il blocco della raccolta con il foglio fermo, il trascinamento, il flag 100 e la ripresa della sequenza AGES. Il modo 189 verifica con il mouse il primo piano, il ritorno al foglio fermo, il cambiamento dei pixel sopra il revolver e la raccolta. Log in %TEMP%/blackdahlia-live-cursor-2pfr7sbq.
+- La build separata Windows Release x64 ha superato il rilevamento e i modi 7, 11, 16 e 178. Log in %TEMP%/blackdahlia-tests-2d474bc5847c48eeabdec412be526f2d. La prova continua 120 ora simula lo spostamento prima della raccolta. Restano da verificare le altre raccolte nei cassetti animati, indicate in TODO.md.

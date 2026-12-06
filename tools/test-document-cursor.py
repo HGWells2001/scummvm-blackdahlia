@@ -42,6 +42,7 @@ fixtures.add_argument("--inventory-scroll", action="store_true", help="test the 
 fixtures.add_argument("--inventory-pages", action="store_true", help="test the tall inventory pages and their original hot spots")
 fixtures.add_argument("--inventory-revolver", action="store_true", help="test all grip frames and retrieve the original inventory key")
 fixtures.add_argument("--office-cabinet", action="store_true", help="use the revolver safety on the original office cabinet")
+fixtures.add_argument("--revolver-drawer", action="store_true", help="move the original P0 sheet to reveal the revolver")
 fixtures.add_argument("--crypt-object", choices=("artifact", "rocks"), help="use the original optional crypt objects")
 fixtures.add_argument("--rune-mesh", action="store_true", help="test the 3D rune board inside the original inventory")
 fixtures.add_argument("--rune-solution", type=pathlib.Path, help="replay the P2 drags recorded in a mode 75 log")
@@ -110,6 +111,9 @@ elif args.inventory_revolver:
 elif args.office_cabinet:
     startup = "--boot-param=184"
     ready = "loaded 3 original mouse cursors"
+elif args.revolver_drawer:
+    startup = "--boot-param=189"
+    ready = "opened the original P0 drawer with the revolver covered"
 elif args.crypt_object:
     startup = "--boot-param=188" if args.crypt_object == "artifact" else "--boot-param=187"
     ready = "movie e08mid.smk displayed" if args.crypt_object == "artifact" else "movie e10z3.smk displayed"
@@ -662,6 +666,32 @@ try:
         assert p.wait(timeout=100) == 0
         assert "verified the original crypt object sequence" in content()
         print("Original crypt item use verified:", args.crypt_object)
+    elif args.revolver_drawer:
+        move(465, 340)
+        before = capture()
+        click(400, 288)
+        move(465, 340)
+        assert ImageChops.difference(before, capture()).getbbox(), "the covered revolver did not open the sheet close-up"
+        assert "took the revealed P0 revolver" not in content()
+        key(0x1B)
+        move(465, 340)
+        assert ImageChops.difference(before, capture()).getbbox() is None, "closing the close-up changed the sheet position"
+        move(280, 240)
+        u.mouse_event(0x0002, 0, 0, 0, 0)
+        try:
+            time.sleep(0.08)
+            move(280, 192)
+        finally:
+            u.mouse_event(0x0004, 0, 0, 0, 0)
+        wait_for(lambda: "moved the P0 task list" in content())
+        move(465, 340)
+        x1, y1 = position(388, 283)
+        x2, y2 = position(416, 307)
+        assert ImageChops.difference(before.crop((x1, y1, x2, y2)), capture().crop((x1, y1, x2, y2))).getbbox(), "the sheet still covers the revolver"
+        click(400, 288)
+        assert p.wait(timeout=10) == 0
+        assert "took the revealed P0 revolver" in content()
+        print("Moved the original sheet and took the revealed revolver")
     elif args.office_cabinet:
         click(320, 310)
         wait_for(lambda: "loaded detail c02z8d.pcx" in content())

@@ -2412,17 +2412,28 @@ bool BlackDahliaEngine::showTaskList(Common::FSDirectory &data, const Common::Pa
 	}
 	const auto *base = background.getSurface();
 	const Common::Point origin((kWidth - base->w) / 2, (kHeight - base->h) / 2);
-	const Common::Rect note(211, 55, 315, 158);
 	const Common::Rect take(246, 174, 410, 240);
 	const bool alreadyTaken = flags.getValOrDefault(flag);
+	const auto &sheetImage = *sheet.getSurface();
+	// P0 constrains the sheet to the line from (174, 84) to (129, 36).
+	const int restY = 84, upperY = 36;
+	int sheetY = restY;
+	int pressY = restY;
 	ScriptMouse mouse(data);
 	if (!mouse.showDefault())
 		return false;
 	bool reading = false;
 	bool dragging = false;
-	bool moved = false;
 	Common::Point press;
-	int slide = 0;
+	const auto sheetPosition = [&] { return Common::Point(129 + (sheetY - upperY) * 45 / 48, sheetY); };
+	const auto overSheet = [&](const Common::Point &local) {
+		const auto pixel = local - sheetPosition();
+		return Common::Rect(sheetImage.w, sheetImage.h).contains(pixel) &&
+		       *static_cast<const byte *>(sheetImage.getBasePtr(pixel.x, pixel.y)) != 255;
+	};
+	const auto canTake = [&](const Common::Point &local) {
+		return !alreadyTaken && sheetY < restY && take.contains(local) && !overSheet(local);
+	};
 	Graphics::ManagedSurface frame(kWidth, kHeight, Graphics::PixelFormat::createFormatCLUT8());
 	const auto draw = [&] {
 		const Image::PCXDecoder &decoder = reading ? closeup : background;
@@ -2431,12 +2442,13 @@ bool BlackDahliaEngine::showTaskList(Common::FSDirectory &data, const Common::Pa
 		_system->getPaletteManager()->setPalette(decoder.getPalette());
 		frame.clear(0);
 		frame.blitFrom(*image, center);
-		if (dragging && moved)
-			frame.transBlitFrom(*sheet.getSurface(), Common::Point(origin.x + 129 + slide * 45 / 48, origin.y + 36 + slide), 255);
+		if (!reading)
+			frame.transBlitFrom(sheetImage, origin + sheetPosition(), 255);
 		_system->copyRectToScreen(frame.getPixels(), frame.pitch, 0, 0, frame.w, frame.h);
 		_system->updateScreen();
 	};
 	draw();
+	debug(1, "Black Dahlia: opened the original P0 drawer with the revolver covered");
 	while (!shouldQuit()) {
 		updateSceneMusic();
 		Common::Event event;
@@ -2449,30 +2461,36 @@ bool BlackDahliaEngine::showTaskList(Common::FSDirectory &data, const Common::Pa
 					return true;
 				reading = false;
 				draw();
-			} else if (event.type == Common::EVENT_LBUTTONDOWN && !reading && note.contains(local)) {
+			} else if (event.type == Common::EVENT_FOCUS_LOST) {
+				dragging = false;
+			} else if (event.type == Common::EVENT_LBUTTONDOWN && !reading && overSheet(local)) {
 				press = local;
+				pressY = sheetY;
 				dragging = true;
-				moved = false;
 			} else if (event.type == Common::EVENT_MOUSEMOVE) {
 				if (dragging) {
-					moved |= local != press;
-					slide = CLIP(48 + local.y - press.y, 0, 48);
+					sheetY = CLIP(pressY + local.y - press.y, upperY, restY);
 					draw();
 				}
-				mouse.select(reading ? 11 : note.contains(local) || (!alreadyTaken && take.contains(local)) ? 9 : 11);
 			} else if (event.type == Common::EVENT_LBUTTONUP) {
 				if (dragging) {
-					reading = !moved;
+					reading = ABS(local.x - press.x) <= 1 && ABS(local.y - press.y) <= 1;
+					sheetY = reading ? pressY : CLIP(pressY + local.y - press.y, upperY, restY);
 					dragging = false;
 					draw();
-				} else if (!alreadyTaken && take.contains(local)) {
+					if (!reading && sheetY < restY)
+						debug(1, "Black Dahlia: moved the P0 task list");
+				} else if (canTake(local)) {
 					flags[flag] = true;
+					debug(1, "Black Dahlia: took the revealed P0 revolver");
 					return true;
-				} else if (!note.contains(local)) {
+				} else if (!take.contains(local) && !overSheet(local)) {
 					return true;
 				}
 			}
 		}
+		const auto local = _eventMan->getMousePos() - origin;
+		mouse.select(!reading && (dragging || overSheet(local) || canTake(local)) ? 9 : 11);
 		mouse.advance(_system->getMillis());
 		_system->updateScreen();
 		_system->delayMillis(10);
@@ -9199,7 +9217,7 @@ bool BlackDahliaEngine::verifyTaskList(Common::FSDirectory &data) {
 		event.mouse = at;
 		_eventMan->pushEvent(event);
 	};
-	const Common::Point note(270, 190), gun(310, 290);
+	const Common::Point note(280, 240), lifted(280, 192), gun(400, 288);
 	const uint drawer = 2;
 	ViewInteractionState state;
 	Image::PCXDecoder backdrop;
@@ -9210,9 +9228,12 @@ bool BlackDahliaEngine::verifyTaskList(Common::FSDirectory &data) {
 	if (!enterOfficeView(data, section, script, *view, state, display) || !supportsViewHotspot(script, *view, drawer))
 		return fail("hotspot discovery");
 	state.enabled[drawer] = true;
+	input(Common::EVENT_LBUTTONDOWN, gun);
+	input(Common::EVENT_LBUTTONUP, gun);
+	input(Common::EVENT_RBUTTONUP, note);
 	input(Common::EVENT_RBUTTONUP, note);
 	if (!runViewCalls(data, section, script, *view, drawer, state) || _flags.getValOrDefault(100))
-		return fail("panorama call and cancellation");
+		return fail("panorama call and covered revolver");
 	AgesFlags flags = _flags;
 	AgesSceneFlags scenes = _sceneFlags;
 	AgesEntryResult plan;
@@ -9223,6 +9244,9 @@ bool BlackDahliaEngine::verifyTaskList(Common::FSDirectory &data) {
 	input(Common::EVENT_LBUTTONDOWN, note);
 	input(Common::EVENT_LBUTTONUP, note);
 	input(Common::EVENT_RBUTTONUP, note);
+	input(Common::EVENT_LBUTTONDOWN, note);
+	input(Common::EVENT_MOUSEMOVE, lifted);
+	input(Common::EVENT_LBUTTONUP, lifted);
 	input(Common::EVENT_LBUTTONDOWN, gun);
 	input(Common::EVENT_LBUTTONUP, gun);
 	if (_flags.getValOrDefault(100) || !runViewCalls(data, section, script, *view, drawer, state, {}, true) ||
@@ -9458,10 +9482,16 @@ bool BlackDahliaEngine::verifyContinuousFirstChapter(Common::FSDirectory &data, 
 	};
 	if (!prepare() || !walk("C02S2.PCX") || view->offset != 0x1bc3 || _flags.getValOrDefault(100))
 		return fail("walking to the desk");
-	Common::Event take;
-	take.type = Common::EVENT_LBUTTONUP;
-	take.mouse = Common::Point(310, 290);
-	_eventMan->pushEvent(take);
+	const auto drawerInput = [&](Common::EventType type, const Common::Point &pos) {
+		Common::Event event;
+		event.type = type;
+		event.mouse = pos;
+		_eventMan->pushEvent(event);
+	};
+	drawerInput(Common::EVENT_LBUTTONDOWN, {280, 240});
+	drawerInput(Common::EVENT_MOUSEMOVE, {280, 192});
+	drawerInput(Common::EVENT_LBUTTONUP, {280, 192});
+	drawerInput(Common::EVENT_LBUTTONUP, {400, 288});
 	if (!event(2, {}, true) || !_flags.getValOrDefault(100))
 		return fail("drawer and task list continuation");
 	const auto *phone = script.findDetail(0x1e9b);
@@ -22381,6 +22411,12 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 16) {
 		if (!verifyTaskList(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare la lista delle attivita.");
+	} else if (bootMode == 189) {
+		AgesScript script;
+		const Common::Path section("P1A");
+		const auto *detail = loadAgesScript(data, Common::Path("BDAHLIA/SCRIPT/C02A.AEX"), script) ? script.findDetail(0x221a) : nullptr;
+		if (!detail || !showScriptDetail(data, section, script, *detail, nullptr) || !_flags.getValOrDefault(100))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare lo spostamento della lista.");
 	} else if (bootMode == 17) {
 		if (!verifyMugBook(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare l'album fotografico.");
