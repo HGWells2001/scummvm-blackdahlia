@@ -4260,6 +4260,9 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 		if (!execute(right) || closed || !flags.getValOrDefault(331) ||
 		    !execute(right) || closed || flags.getValOrDefault(331))
 			return false;
+	} else if (verifyOnly && document.name.equalsIgnoreCase("todo_list_drawer")) {
+		if (!execute(right) || closed || !execute(left) || !closed)
+			return false;
 	} else if (verifyOnly && observatoryMap) {
 		if (!execute(0, 149) || !closed || flags.getValOrDefault(209))
 			return false;
@@ -6851,6 +6854,10 @@ bool BlackDahliaEngine::verifyTaskList(Common::FSDirectory &data) {
 	const Common::Point note(270, 190), gun(310, 290);
 	const uint drawer = 2;
 	ViewInteractionState state;
+	Image::PCXDecoder backdrop;
+	if (!loadSceneImage(data, section.appendComponent(view->media), backdrop, true))
+		return fail("panorama loading");
+	state.panorama.copyFrom(*backdrop.getSurface());
 	bool display = true;
 	if (!enterOfficeView(data, section, script, *view, state, display) || !supportsViewHotspot(script, *view, drawer))
 		return fail("hotspot discovery");
@@ -6870,9 +6877,9 @@ bool BlackDahliaEngine::verifyTaskList(Common::FSDirectory &data) {
 	input(Common::EVENT_RBUTTONUP, note);
 	input(Common::EVENT_LBUTTONDOWN, gun);
 	input(Common::EVENT_LBUTTONUP, gun);
-	if (_flags.getValOrDefault(100) || !showScriptDetail(data, section, script, *detail, nullptr) ||
+	if (_flags.getValOrDefault(100) || !runViewCalls(data, section, script, *view, drawer, state, {}, true) ||
 	    !_flags.getValOrDefault(100))
-		return fail("drawer selection");
+		return fail("drawer selection and task list continuation");
 	flags = _flags;
 	using Action = AgesEntryAction;
 	if (!script.resumeCall(*view, initial, flags, scenes, plan, &next) || next.kind != AgesCall::kDetail ||
