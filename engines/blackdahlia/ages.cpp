@@ -669,6 +669,13 @@ uint16 AgesScript::getHotspotCursor(const AgesEvent &event) const {
 	       READ_LE_UINT16(_bytes.data() + event.offset + 15) : 0xffff;
 }
 
+Common::String AgesScript::getHotspotLabel(const AgesEvent &event) const {
+	Common::String label;
+	if (event.kind == 9 && uint(event.offset) + 25 <= _bytes.size())
+		readLiteral(READ_LE_UINT16(_bytes.data() + event.offset + 19), label);
+	return label;
+}
+
 const AgesBlock *AgesScript::findDetail(uint16 offset) const {
 	for (const auto &block : blocks) {
 		if (block.offset == offset && (block.kind == kDetailBlock || block.kind == kNamedBlock || block.kind == kMovieViewBlock))

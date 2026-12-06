@@ -119,7 +119,7 @@ elif args.text_prompt:
     startup = "--boot-param=166" if style == 2 else "--boot-param=167"
     prompt = f"opened original AGES text input in style {style}"
     ready = "entered fixed view N6" if style == 2 else prompt
-debug_level = 2 if args.text_prompt == "phone" else 1
+debug_level = 2 if args.text_prompt == "phone" or startup == "--boot-param=67" else 1
 with (work / "engine-stdout.txt").open("wb") as console:
     p = subprocess.Popen(
         [args.exe, f"--path={args.data}", f"--config={ini}", f"--savepath={work}",
@@ -829,6 +829,26 @@ try:
         # A visible strip at the bottom of the report was below the old hitbox.
         click(348, 428)
         wait_for(lambda: "loaded detail c01z1c.pcx" in content())
+        move(95, 290)
+        unlabelled = capture()
+        for x, y in ((320, 90), (320, 425)):
+            move(x, y)
+            # Cursor 5 is 22 pixels tall. The original renders the label below it.
+            area = (*position(x - 2, y + 20), *position(x + 65, y + 42))
+            label = capture().crop(area)
+            difference = ImageChops.difference(unlabelled.crop(area), label)
+            assert difference.getbbox(), "The label was not drawn"
+            border = label.crop((round(30 * scale), 0, round(60 * scale), round(5 * scale)))
+            assert sum(max(rgb) < 30 for rgb in border.getdata()) >= round(25 * scale), (
+                difference.getbbox(), "The label should have a dark border")
+            interior = label.crop((round(5 * scale), round(5 * scale), round(57 * scale), round(16 * scale)))
+            assert sum(min(rgb) >= 240 for rgb in interior.getdata()) > 40 * scale * scale
+            assert any(max(rgb) < 30 for rgb in interior.getdata()), "The label has no text"
+            move(95, 290)
+            assert not ImageChops.difference(unlabelled.crop(area), capture().crop(area)).getbbox(), "The label stayed on the report"
+        captions = re.findall(r"document police_report mouse label: (.+)", content())
+        assert len(set(captions)) == 2, captions
+        print("Original report mouse labels verified", ", ".join(dict.fromkeys(captions)), flush=True)
         verify((305, 90), (400, 110))
         click(90, 60)
         wait_for(lambda: content().count("loaded detail c01z1a.pcx") >= 2)

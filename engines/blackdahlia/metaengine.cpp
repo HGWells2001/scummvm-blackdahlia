@@ -4294,11 +4294,46 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 		}
 		return selected;
 	};
+	InterfaceFont labelFont;
+	bool triedLabelFont = false;
+	bool hasLabelFont = false;
+	int labeledHotspot = -1;
+	const auto updateLabel = [&](int index) {
+		if (index == labeledHotspot)
+			return;
+		labeledHotspot = index;
+		Graphics::ManagedSurface label;
+		const uint16 cursor = cursors.getValOrDefault(index, 0xffff);
+		const Common::String text = index >= 0 && cursor != 0 && cursor != 0xffff ?
+		                            script.getHotspotLabel(document.events[index]) : Common::String();
+		if (!text.empty()) {
+			if (!triedLabelFont) {
+				triedLabelFont = true;
+				hasLabelFont = labelFont.load(data, Common::Path("BDAHLIA/INTERFAC/SMALL.FNT"));
+			}
+			if (hasLabelFont) {
+				const Common::U32String caption(text, Common::kWindows1252);
+				const int textWidth = labelFont.getStringWidth(caption);
+				const auto format = Graphics::PixelFormat::createFormatRGBA32();
+				const uint32 black = format.RGBToColor(0, 0, 0);
+				label.create(textWidth + 4, labelFont.getFontHeight() + 4, format);
+				label.clear(black);
+				label.fillRect(Common::Rect(1, 1, label.w - 1, label.h - 1), format.RGBToColor(255, 255, 255));
+				labelFont.drawString(label.surfacePtr(), caption, 2, 2, textWidth, black);
+				debug(2, "Black Dahlia: document %s mouse label: %s", document.name.c_str(), text.c_str());
+			}
+		}
+		mouse.setLabel(label.empty() ? nullptr : label.surfacePtr());
+	};
 	const auto updateCursor = [&](const Common::Point &position) {
-		if (trayDragX >= 0 || overTray(position))
+		if (trayDragX >= 0 || overTray(position)) {
+			updateLabel(-1);
 			return mouse.select(9);
+		}
 		const int index = hotspotAt(position);
-		return index < 0 ? mouse.showDefault() : mouse.select(cursors.getValOrDefault(index, 0xffff));
+		const bool selected = index < 0 ? mouse.showDefault() : mouse.select(cursors.getValOrDefault(index, 0xffff));
+		updateLabel(selected ? index : -1);
+		return selected;
 	};
 	const auto apply = [&](const AgesEntryResult &result, bool &closed, AgesFlags &pending) {
 		Common::String filename;
@@ -4714,7 +4749,13 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 		    !execute(right) || !closed)
 			return false;
 	} else if (verifyOnly && document.name.equalsIgnoreCase("police_report")) {
-		if (!execute(1) || execute(1) || !scenes.getValOrDefault("bs101c1a") ||
+		if (document.events.size() < 3)
+			return false;
+		const Common::String finsterLabel = script.getHotspotLabel(document.events[1]);
+		const Common::String detectiveLabel = script.getHotspotLabel(document.events[2]);
+		if (finsterLabel.empty() || detectiveLabel.empty() || finsterLabel == detectiveLabel ||
+		    !script.getHotspotLabel(document.events[right]).empty() ||
+		    !execute(1) || execute(1) || !scenes.getValOrDefault("bs101c1a") ||
 		    !execute(2) || execute(2) || !scenes.getValOrDefault("bs101ic2") ||
 		    !execute(right) || !closed)
 			return false;
@@ -5126,6 +5167,7 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 				}
 				if ((armoireHandle || runeBagDetail || observatoryMap) && event.type == Common::EVENT_KEYDOWN && !event.kbdRepeat &&
 				    event.kbd.keycode == Common::KEYCODE_i) {
+					updateLabel(-1);
 					const uint16 item = chooseInventoryItem(data, flags);
 					const bool handled = !item || (runeBagDetail && item == 104 && !flags.getValOrDefault(220) ?
 					                               showRunePuzzle(data, flags, false) : execute(0, item));
@@ -5137,8 +5179,10 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 				if (event.type != Common::EVENT_LBUTTONUP)
 					continue;
 				const int index = hotspotAt(event.mouse);
-				if (index >= 0)
+				if (index >= 0) {
+					updateLabel(-1);
 					execute(index);
+				}
 			}
 			if (!closed && !shouldQuit()) {
 				updateCursor(_eventMan->getMousePos());

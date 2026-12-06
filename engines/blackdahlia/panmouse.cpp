@@ -8,6 +8,7 @@
 #include "common/events.h"
 #include "common/file.h"
 #include "common/fs.h"
+#include "common/system.h"
 #include "graphics/cursorman.h"
 #include "graphics/pixelformat.h"
 
@@ -229,9 +230,38 @@ bool ScriptMouse::showResource(uint resource) {
 	return true;
 }
 
+void ScriptMouse::setLabel(const Graphics::Surface *label) {
+	if (_label.empty() && !label)
+		return;
+	if (label)
+		_label.copyFrom(*label);
+	else
+		_label.free();
+	if (_pushed)
+		present();
+}
+
 void ScriptMouse::present() {
 	const auto &image = _images[_resource];
 	const uint32 *pixels = image.pixels.data() + _frame * image.size.x * image.size.y;
+	if (!_label.empty()) {
+		const int width = MAX<int>(image.size.x, _label.w);
+		const int height = image.size.y + _label.h;
+		_labeledCursor.create(width, height, kCursorFormat);
+		_labeledCursor.clear(0);
+		_labeledCursor.copyRectToSurface(pixels, image.size.x * sizeof(*pixels), 0, 0, image.size.x, image.size.y);
+		_labeledCursor.copyRectToSurface(_label.getPixels(), _label.pitch, 0, image.size.y, _label.w, _label.h);
+		// SDL's color key ignores alpha and would also erase the black lettering.
+		Common::Array<byte> mask;
+		mask.resize(width * height);
+		for (int y = 0; y < height; ++y) {
+			const auto *row = static_cast<const uint32 *>(_labeledCursor.getBasePtr(0, y));
+			for (int x = 0; x < width; ++x)
+				mask[y * width + x] = row[x] ? kCursorMaskOpaque : kCursorMaskTransparent;
+		}
+		CursorMan.replaceCursor(*_labeledCursor.surfacePtr(), image.hotspot.x, image.hotspot.y, 0, mask.data());
+		return;
+	}
 	CursorMan.replaceCursor(pixels, image.size.x, image.size.y, image.hotspot.x, image.hotspot.y, 0, &kCursorFormat);
 }
 

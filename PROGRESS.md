@@ -1067,3 +1067,10 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - Il modo 179 ha messo in coda un rilascio prima di entrare nel riproduttore usato dal panorama. La build Windows ha completato il filmato originale in circa 14 secondi. Rilevamento e modi 7, 121 e 179 riusciti in %TEMP%/blackdahlia-tests-47076d5e096d49dba7443310c7b5e06f.
 - La prova Windows con il mouse ora rilascia il tasto appena il filmato parte in ciascuna direzione. La finestra di test ha perso il focus durante i tentativi sul desktop. I modi 8, 10 e 20 e l'avvio da salvataggio sono riusciti in %TEMP%/blackdahlia-tests-e5e9a247502a4efaa74b84987d33df48.
 - Il modo 9 ha completato l'introduzione originale e i tre filmati successivi fino al primo panorama. Log in %TEMP%/blackdahlia-tests-5d0ae0ade8524f368f0a9e66681a344f.
+
+## Etichette sotto il puntatore nei documenti AGES
+
+- Il runtime dei documenti legge il testo localizzato dal record HOTSPOT. Mostra il riquadro sotto il puntatore con SMALL.FNT e conserva il punto di aggancio del cursore. Al cambio di area, ricalcola l'etichetta dalla regione effettivamente selezionata. Le aree senza testo conservano il puntatore semplice.
+- La prova Windows con SDL Surface ha verificato il bordo, il testo, il movimento e la scomparsa di «Chiedi di Finster» e «Chiedi del detective» nel rapporto italiano. Ha inoltre aperto rapporto e cartolina e controllato entrambi i ritorni alla copertina. Log in %TEMP%/blackdahlia-live-cursor-2d12pjwk.
+- La ricostruzione del formato e della composizione del puntatore è documentata in docs/ages-expressions.md. Dopo questo checkpoint, il prossimo confronto delle etichette fuori dalle viste documentali parte dal ramo del mouse a 0x44ee7c del PE italiano.
+- La build separata Windows Release x64 ha superato il rilevamento automatico e i modi 7, 12, 34 e 39. Log in %TEMP%/blackdahlia-tests-35ef607646ce46a79f322b22ad8780b0 e %TEMP%/blackdahlia-tests-88d1b21f716b4f1bb36fb5efb772a100.

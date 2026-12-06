@@ -463,3 +463,9 @@ Il ramo di rotazione continua a 0x40b860 usa lo spostamento del puntatore dal pu
 ### Cadenza e ripetizione dei panorami Smacker
 
 Nel PE italiano l'aggiornamento della vista a 0x40d590 attende 100 ms e passa a SmackNextFrame a 0x40d612. La SMACKW32.DLL originale con SHA-256 b373ebe0d82fea9562ff7f9d40325d24bfeb8d345a01e1b9eb12587b06cb15bc porta l'indice a zero a 0x1000513c se manca il fotogramma di raccordo. Con il raccordo, avanza all'indice uno a 0x10005129 dopo aver già presentato l'equivalente del primo fotogramma. ScummVM porta lo stesso intervallo nei panorami e mantiene il ritmo originale dei filmati narrativi. I due panorami senza raccordo nella raccolta analizzata sono C09S2 e C22S1.
+
+## Etichette degli hotspot dei documenti
+
+Il record HOTSPOT di tipo 9 usa la parola a +19 come offset nella tabella dei letterali. Nel PE italiano, il gestore a 0x41115b trasferisce il puntatore al testo nella struttura dell'area attiva. Il ramo del mouse a 0x44ee7c–0x44eed3 verifica il cursore e la presenza di testo. A 0x44a0c0 il motore misura la stringa con il font corrente. Le dimensioni del riquadro aggiungono quattro pixel a larghezza e altezza del testo. La composizione a 0x44a1cc–0x44a282 aggiunge il riquadro sotto il bitmap del puntatore e conserva il suo punto di aggancio. L'inizializzazione seleziona SMALL.FNT a 0x40335c dopo il caricamento a 0x4031e0.
+
+In C01A, il rapporto di Finster usa i record 0x0c9a e 0x0cee del blocco police_report. I letterali 0x07bc e 0x07ed contengono le due voci italiane «Chiedi di Finster» e «Chiedi del detective». L'uscita e gli hotspot del fascicolo di copertina hanno un campo vuoto. Il modo 12 controlla le stringhe dei due record e il campo vuoto dell'uscita. Il test Windows del modo 67 controlla i pixel delle etichette e la loro scomparsa muovendo il mouse.

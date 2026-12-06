@@ -7,6 +7,7 @@
 
 #include "common/array.h"
 #include "common/rect.h"
+#include "graphics/managed_surface.h"
 
 namespace Common {
 struct Event;
@@ -78,6 +79,7 @@ public:
 	bool select(uint id);
 	bool showDefault();
 	bool loadCustom(uint id, Common::SeekableReadStream &file);
+	void setLabel(const Graphics::Surface *label);
 	void advance(uint32 now);
 	uint resource() const { return _resource; }
 	uint frame() const { return _frame; }
@@ -93,6 +95,8 @@ private:
 	bool _wasVisible;
 	uint _frame = 0;
 	uint32 _animationStart = 0;
+	Graphics::ManagedSurface _label;
+	Graphics::ManagedSurface _labeledCursor;
 };
 
 } // namespace BlackDahlia
