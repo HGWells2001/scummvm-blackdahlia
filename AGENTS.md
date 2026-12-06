@@ -173,3 +173,5 @@
 - I modi 162 e 163 riprendono da blackdahlia.055. La cabina, il rientro dal conduttore, la soluzione di P59 e il passaggio ad Alice producono .054 e .053. Usa almeno 1000 secondi per includere tutti i filmati del modo 163.
 
 - Il modo 173 apre la cassa P59 per il test Windows tools/test-document-cursor.py con --winslow-crate. La prova usa i 19 clic e passa dalle due viste interne prima di verificare JP5T3E. Dopo modifiche a P59 esegui anche il modo 92.
+
+- Per la soluzione di P2 col mouse passa `--rune-solution PERCORSO/mode-75.log` a tools/test-document-cursor.py. Rigenera il log con il modo 75 della stessa build per usare le coordinate dei 24 tasselli e alloggiamenti della proiezione corrente.

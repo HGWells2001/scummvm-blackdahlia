@@ -5357,9 +5357,15 @@ bool BlackDahliaEngine::showRunePuzzle(Common::FSDirectory &data, AgesFlags &fla
 	if (ABS(int64(initialPitch)) > kRunePitchLimit || ABS(int64(initialYaw)) > kRuneYawPeriod / 2)
 		return false;
 	const Common::Rect area(500, 450);
-	const Common::Point center(area.width() / 2, area.height() / 2);
+	const Common::Point center(250, 224);
 	const Common::Point savedCenter(kWidth / 2, kHeight / 2);
-	const Common::Point savedOffset = savedCenter - center;
+	// Earlier versions stored loose pieces in screen coordinates relative to (320,240).
+	const Common::Point savedOffset = savedCenter - Common::Point(area.width() / 2, area.height() / 2);
+	// The P2 setup at 0x4367c7 sets both focal distances and the camera and gem translations.
+	const float focalX = 512;
+	const float focalY = 480;
+	const float freeDepth = 154200;
+	const float gemDepth = freeDepth + 20000;
 	static const char *const tiers[] = {"TOP", "MID", "BOT"};
 	Graphics::ManagedSurface textures[26];
 	RuneMesh pieces[24], gem, tip;
@@ -5380,7 +5386,7 @@ bool BlackDahliaEngine::showRunePuzzle(Common::FSDirectory &data, AgesFlags &fla
 		if (x < -70000 || x > 70000 || y < -60000 || y > 60000 || z)
 			return false;
 		// The saved coordinates are relative to the 640x480 screen center in earlier saves.
-		start.push_back(Common::Point(savedCenter.x + x / 300, savedCenter.y - y / 300));
+		start.push_back(center + savedOffset + Common::Point(int(x * focalX / freeDepth), -int(y * focalY / freeDepth)));
 		const char *tier = tiers[i / 8];
 		const uint number = i % 8 + 1;
 		const auto texture = Common::String::format("%s%u", tier, number);
@@ -5396,12 +5402,13 @@ bool BlackDahliaEngine::showRunePuzzle(Common::FSDirectory &data, AgesFlags &fla
 	if (!loadMesh(gem, "GEM.GS") || gem.parts.size() != 25 || !loadMesh(tip, "TOP.GS") ||
 	    !loadTexture(textures[24], "TOP.MCG") || !loadTexture(textures[25], "TIP.MCG"))
 		return false;
-	const int32 gemX = layout.readSint32LE();
-	const int32 gemY = layout.readSint32LE();
-	const int32 gemDepth = layout.readSint32LE();
-	if (gemX < -70000 || gemX > 70000 || gemY < -60000 || gemY > 60000 || gemDepth < -70000 || gemDepth > 70000)
+	// The final record follows the 24 loose pieces. It is the attached cap's initial actor position.
+	const auto capX = layout.readSint32LE();
+	const auto capY = layout.readSint32LE();
+	const auto capZ = layout.readSint32LE();
+	if (ABS(int64(capX)) > 70000 || ABS(int64(capY)) > 60000 || ABS(int64(capZ)) > 70000)
 		return false;
-	const Common::Point gemPosition(center.x + gemX / 300, center.y - gemY / 300);
+	const Common::Point gemPosition = center;
 	if (_runeSlots.empty()) {
 		_runeSlots.resize(start.size(), -1);
 		_runePositions = start;
@@ -5451,8 +5458,7 @@ bool BlackDahliaEngine::showRunePuzzle(Common::FSDirectory &data, AgesFlags &fla
 	const auto wrapYaw = [](int angle) { return ((angle % kRuneYawPeriod) + kRuneYawPeriod) % kRuneYawPeriod; };
 	const Common::Point initialAngles(initialPitch, wrapYaw(initialYaw));
 	Common::Point angles = _runeAngles.x == kRuneUnsetPitch ? initialAngles : _runeAngles;
-	const float freeDepth = gemDepth + 8000;
-	const float unitsPerPixel = 135;
+	const float actorScale = 4;
 	Common::Array<RuneRotation> looseRotations;
 	for (uint i = 0; i < ARRAYSIZE(pieces); ++i) {
 		const auto &part = pieces[i].parts.front();
@@ -5472,7 +5478,7 @@ bool BlackDahliaEngine::showRunePuzzle(Common::FSDirectory &data, AgesFlags &fla
 	bool rotating = false;
 	Common::Point pointer = _eventMan->getMousePos();
 	const auto render = [&](const RunePart &part, const RuneVector &translation, const Common::Point &origin,
-	                        const RuneRotation &rotation, float layer, int8 object) {
+	                       const RuneRotation &rotation, float distance, int8 object) {
 		for (const auto &face : part.faces) {
 			const auto &material = part.materials[face.material];
 			const auto &mapping = part.mappings[material.mapping];
@@ -5490,13 +5496,23 @@ bool BlackDahliaEngine::showRunePuzzle(Common::FSDirectory &data, AgesFlags &fla
 			const int shade = CLIP(int((light.x + light.y + light.z * 0.5f) / 12000) + 1, 0, 2);
 			const byte color = stoneColors[shade];
 			RuneVertexOnScreen projected[3];
+			bool visible = true;
 			for (uint corner = 0; corner < 3; ++corner) {
 				const auto &local = part.vertices[face.vertices[corner]];
 				const auto camera = rotation.apply({local.x + translation.x, local.y + translation.y, local.z + translation.z});
-				projected[corner] = {origin.x + camera.x / unitsPerPixel, origin.y - camera.y / unitsPerPixel,
-				                     camera.z + layer, mapping.u(local), mapping.v(local)};
+				const float depth = distance - camera.z * actorScale;
+				if (depth < 20000) {
+					visible = false;
+					break;
+				}
+				projected[corner] = {
+					center.x + ((origin.x - center.x) * distance + focalX * camera.x * actorScale) / depth,
+					center.y + ((origin.y - center.y) * distance - focalY * camera.y * actorScale) / depth,
+					1 / depth, mapping.u(local), mapping.v(local)
+				};
 			}
-			raster.draw(projected, texture, color, object);
+			if (visible)
+				raster.draw(projected, texture, color, object);
 		}
 	};
 	const auto renderPuzzle = [&](bool showCarried = true) {
@@ -5521,45 +5537,48 @@ bool BlackDahliaEngine::showRunePuzzle(Common::FSDirectory &data, AgesFlags &fla
 			}
 		}
 		if (dragged >= 0 && showCarried)
-			render(pieces[dragged].parts.front(), zero, pointer, looseRotations[dragged], freeDepth + 100000, dragged);
+			render(pieces[dragged].parts.front(), zero, pointer, looseRotations[dragged], freeDepth - 40000, dragged);
 	};
 	renderPuzzle();
 	if (verifyOnly) {
-		uint count = 0;
-		for (uint i = 0; i < ARRAYSIZE(pieces); ++i) {
-			const auto p = start[i] - savedOffset;
-			for (int y = p.y - 20; y <= p.y + 20; ++y) {
-				for (int x = p.x - 20; x <= p.x + 20; ++x) {
-					if (raster.objectAt(Common::Point(x, y)) == int(i)) {
-						++count;
-						y = p.y + 21;
-						break;
+		const auto coveredPoint = [&](const Common::Point &middle, int radius, int object, bool socket) {
+			const auto hitAt = [&](const Common::Point &point) { return socket ? slotAt(point) : raster.objectAt(point); };
+			Common::Point best(-1, -1);
+			int distance = radius * 2 + 1;
+			for (int y = middle.y - radius; y <= middle.y + radius; ++y) {
+				for (int x = middle.x - radius; x <= middle.x + radius; ++x) {
+					const int candidate = ABS(middle.x - x) + ABS(middle.y - y);
+					const Common::Point point(x, y);
+					if (candidate < distance && hitAt(point) == object &&
+					    hitAt(point + Common::Point(-1, 0)) == object && hitAt(point + Common::Point(1, 0)) == object &&
+					    hitAt(point + Common::Point(0, -1)) == object && hitAt(point + Common::Point(0, 1)) == object) {
+						best = point;
+						distance = candidate;
 					}
 				}
 			}
-		}
-		if (count < 20)
-			return false;
-		// All notches must be reachable through the same depth-tested hit map used by the mouse.
-		bool visible[24] = {};
-		for (int angle = 0; angle < 8; ++angle) {
-			angles.y = wrapYaw(initialAngles.y + angle * kRuneYawPeriod / 8);
-			renderPuzzle();
-			for (int y = gemPosition.y - 60; y <= gemPosition.y + 60; ++y) {
-				for (int x = gemPosition.x - 60; x <= gemPosition.x + 60; ++x) {
-					const int slot = slotAt({int16(x), int16(y)});
-					if (slot >= 0)
-						visible[slot] = true;
-				}
-			}
-		}
-		for (bool found : visible) {
-			if (!found)
-				return false;
-		}
+			return best;
+		};
 		for (uint i = 0; i < _runeSlots.size(); ++i) {
-			if (!place(i, gemPosition, i / 8 * 8 + (11 - i % 8) % 8) || solved() != (i == 23))
+			const int slot = i / 8 * 8 + (11 - i % 8) % 8;
+			Common::Point from, to;
+			int turn = 0;
+			for (; turn < 8; ++turn) {
+				renderPuzzle();
+				from = coveredPoint(_runePositions[i] - savedOffset, 32, i, false);
+				dragged = i;
+				renderPuzzle(false);
+				to = coveredPoint(gemPosition, 80, slot, true);
+				dragged = -1;
+				if (from.x >= 0 && to.x >= 0)
+					break;
+				angles.y = wrapYaw(angles.y + kRuneYawPeriod / 8);
+			}
+			if (turn == 8 || !place(i, to, slotAt(to)) || solved() != (i == 23)) {
+				warning("Black Dahlia: could not reach rune %u or socket %d", i, slot);
 				return false;
+			}
+			debug(1, "Black Dahlia: P2 step %u at (%d,%d) to (%d,%d) after %d turns", i + 1, from.x, from.y, to.x, to.y, turn);
 		}
 		if (!place(0, gemPosition, 2) || solved() || !place(0, gemPosition, 3) || !solved())
 			return false;
@@ -5709,6 +5728,8 @@ bool BlackDahliaEngine::showRunePuzzle(Common::FSDirectory &data, AgesFlags &fla
 	_system->updateScreen();
 	_runeAngles = angles;
 	flags[220] = solved();
+	if (flags.getValOrDefault(220))
+		debug(1, "Black Dahlia: assembled the original P2 rune gemstone");
 	return !shouldQuit();
 }
 

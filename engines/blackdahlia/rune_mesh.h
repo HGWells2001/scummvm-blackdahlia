@@ -157,7 +157,7 @@ private:
 				if (!std::isfinite(value) || std::fabs(value) > 65536)
 					return false;
 			}
-			// Two offsets, then the U and V gradients used at 0x46aba3 and 0x46ac81.
+			// Two offsets, followed by the U and V gradients used at 0x46aba3 and 0x46ac81.
 			mapping = {values[0], values[2], values[3], values[4], values[1], values[5], values[6], values[7]};
 		}
 		for (const auto &face : part.faces) {
@@ -234,8 +234,11 @@ public:
 					continue;
 				byte pixel = color;
 				if (texture) {
-					const int u = wrap(a.u * wa + b.u * wb + c.u * wc + texture->w / 2, texture->w);
-					const int v = wrap(a.v * wa + b.v * wb + c.v * wc + texture->h / 2, texture->h);
+					const float aw = a.depth * wa;
+					const float bw = b.depth * wb;
+					const float cw = c.depth * wc;
+					const int u = wrap((a.u * aw + b.u * bw + c.u * cw) / depth + texture->w / 2, texture->w);
+					const int v = wrap((a.v * aw + b.v * bw + c.v * cw) / depth + texture->h / 2, texture->h);
 					const byte texel = *static_cast<const byte *>(texture->getBasePtr(u, v));
 					if (texel != 4 && texel != 252)
 						pixel = texel;

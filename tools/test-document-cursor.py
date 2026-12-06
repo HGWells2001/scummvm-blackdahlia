@@ -37,6 +37,7 @@ fixtures.add_argument("--dialogue", action="store_true", help="test the original
 fixtures.add_argument("--subtitles", action="store_true", help="test the subtitles of the original library interview")
 fixtures.add_argument("--inventory-scroll", action="store_true", help="test the original inventory list and scroll buttons")
 fixtures.add_argument("--rune-mesh", action="store_true", help="test the 3D rune board inside the original inventory")
+fixtures.add_argument("--rune-solution", type=pathlib.Path, help="replay the P2 drags recorded in a mode 75 log")
 fixtures.add_argument("--window-shutter", action="store_true", help="test the original P29 shutter drag")
 fixtures.add_argument("--pipe-valves", action="store_true", help="test the original P32 valve drag and solution")
 fixtures.add_argument("--antechamber-bars", action="store_true", help="test the original P34 lever clicks and bars")
@@ -81,7 +82,7 @@ elif args.dialogue:
 elif args.subtitles:
     startup = "--boot-param=127"
     ready = "showing original movie subtitles"
-elif args.inventory_scroll or args.rune_mesh:
+elif args.inventory_scroll or args.rune_mesh or args.rune_solution:
     startup = "--boot-param=139"
     ready = "opened the original INVENTOR.PCX inventory"
 elif args.window_shutter:
@@ -423,6 +424,31 @@ try:
         assert p.wait(timeout=55) == 0
         assert "verified AGES command 59, JP5T3E and the solved crate hotspot" in content()
         print("Original P59 pointer, both inspections and full mouse solution verified.")
+    elif args.rune_solution:
+        steps = re.findall(r"P2 step (\d+) at \((\d+),(\d+)\) to \((\d+),(\d+)\) after (\d+) turns",
+                           args.rune_solution.read_text(errors="replace"))
+        assert [int(step[0]) for step in steps] == list(range(1, 25)), "The mode 75 log must contain all 24 drags"
+        click(523, 83)
+        click(245, 180)
+        wait_for(lambda: "opened the original inventory rune puzzle" in content())
+        for _, source_x, source_y, target_x, target_y, turns in steps:
+            move(int(source_x), int(source_y))
+            for _ in range(int(turns)):
+                u.mouse_event(0x0800, 0, 0, 120, 0)
+                time.sleep(0.10)
+            u.mouse_event(0x0002, 0, 0, 0, 0)
+            move(int(target_x), int(target_y))
+            u.mouse_event(0x0004, 0, 0, 0, 0)
+            time.sleep(0.12)
+        key(0x1B)
+        wait_for(lambda: "assembled the original P2 rune gemstone" in content())
+        click(585, 384)
+        click(523, 27)
+        click(571, 413)
+        wait_for(lambda: "opened the original DBMENU notice 78" in content())
+        click(462, 230)
+        assert p.wait(timeout=8) == 0
+        print("Original P2 solved inside the inventory with all 24 mouse drags.")
     elif args.inventory_scroll or args.rune_mesh:
         click(571, 413)
         wait_for(lambda: "played the original inventory rejection sound" in content())
@@ -440,22 +466,22 @@ try:
             board = (*position(0, 0), *position(500, 450))
             assert (0, 255, 0) not in initial.crop(board).getdata(), "A P2 transparency key was drawn as green"
             initial.save(work / "rune-board.png")
-            model = (*position(210, 115), *position(290, 200))
-            move(250, 156)
+            model = (*position(190, 160), *position(310, 285))
+            move(250, 220)
             u.mouse_event(0x0002, 0, 0, 0, 0)
-            move(290, 169)
+            move(290, 233)
             u.mouse_event(0x0004, 0, 0, 0, 0)
             move(550, 384)
             rotated = capture()
             assert ImageChops.difference(initial.crop(model), rotated.crop(model)).getbbox(), "The gem did not turn"
             rotated.save(work / "rune-board-rotated.png")
-            move(419, 92)
+            move(418, 100)
             u.mouse_event(0x0002, 0, 0, 0, 0)
             move(400, 180)
             u.mouse_event(0x0004, 0, 0, 0, 0)
             move(550, 384)
             dropped = capture()
-            for point in ((419, 92), (400, 180)):
+            for point in ((418, 100), (400, 180)):
                 x, y = point
                 area = (*position(x - 15, y - 15), *position(x + 15, y + 15))
                 assert ImageChops.difference(rotated.crop(area), dropped.crop(area)).getbbox(), (point, "The rune did not move")
