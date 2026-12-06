@@ -4,6 +4,7 @@ param(
     [Parameter(Mandatory)][string]$Engine,
     [Parameter(Mandatory)][string]$GameData,
     [string]$DllDirectory,
+    [string]$SaveFixture,
     [int[]]$Modes = @(7, 12),
     [int]$TimeoutSeconds = 600
 )
@@ -14,6 +15,13 @@ if ($DllDirectory) { $env:PATH = "$DllDirectory;$env:PATH" }
 $env:SDL_AUDIODRIVER = 'dummy'
 $testDirectory = Join-Path ([IO.Path]::GetTempPath()) ('blackdahlia-tests-' + [guid]::NewGuid().ToString('N'))
 $null = New-Item -ItemType Directory -Path $testDirectory
+if ($SaveFixture) {
+    $fixture = Get-Item -LiteralPath $SaveFixture
+    if ($fixture.PSIsContainer -or $fixture.Name -notmatch '^blackdahlia\.[0-9]{3}$') {
+        throw 'Pass a blackdahlia.NNN save file produced by a diagnostic.'
+    }
+    Copy-Item -LiteralPath $fixture.FullName -Destination $testDirectory
+}
 $config = Join-Path $testDirectory 'scummvm.ini'
 "[scummvm]`nenable_unsupported_game_warning=false" | Set-Content -LiteralPath $config -Encoding ascii
 function Invoke-Engine([string[]]$EngineArguments, [string]$OutputName) {

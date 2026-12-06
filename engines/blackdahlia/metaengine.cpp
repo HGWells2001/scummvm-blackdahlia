@@ -286,12 +286,13 @@ private:
 	bool verifySecondChapterEntry(Common::FSDirectory &data);
 	bool verifyContinuousFirstChapter(Common::FSDirectory &data, bool throughLibrary = false);
 	bool verifySaves(Common::FSDirectory &data);
-	bool verifyLibrary(Common::FSDirectory &data, const AgesPanorama *arrival = nullptr);
-	bool verifyDepotPhone(Common::FSDirectory &data);
-	bool verifyHolyCard(Common::FSDirectory &data);
+	bool verifyLibrary(Common::FSDirectory &data, const AgesPanorama *arrival = nullptr, AgesPanorama *departure = nullptr);
+	bool verifyContinuousDepot(Common::FSDirectory &data, const AgesPanorama &library);
+	bool verifyDepotPhone(Common::FSDirectory &data, bool continuous = false);
+	bool verifyHolyCard(Common::FSDirectory &data, bool continuous = false);
 	bool inspectInventoryDocument(Common::FSDirectory &data, uint16 item, bool verifyOnly = false);
 	uint16 chooseInventoryItem(Common::FSDirectory &data, const AgesFlags &flags);
-	bool verifyErnieSatchel(Common::FSDirectory &data);
+	bool verifyErnieSatchel(Common::FSDirectory &data, bool continuous = false);
 	bool verifyPhotoIdentification(Common::FSDirectory &data);
 	bool verifyMeryloComplaint(Common::FSDirectory &data);
 	bool verifyPhotoHandoff(Common::FSDirectory &data);
@@ -474,6 +475,8 @@ private:
 	                          const AgesBlock &view, ViewInteractionState &state, uint32 now, bool &fired);
 	void fadePaletteToBlack(int steps);
 	bool supportsViewHotspot(const AgesScript &script, const AgesBlock &view, uint index) const;
+	void registerViewHotspot(const AgesScript &script, const AgesBlock &view, uint index, ViewInteractionState &state,
+	                         bool encounter = false) const;
 	bool pollWinchWatch(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
 	                    const AgesBlock &view, ViewInteractionState &state, const Common::Point &source, uint32 now);
 	bool applyViewEvent(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
@@ -6144,6 +6147,12 @@ bool BlackDahliaEngine::supportsViewHotspot(const AgesScript &script, const Ages
 	       }) == actions.end();
 }
 
+void BlackDahliaEngine::registerViewHotspot(const AgesScript &script, const AgesBlock &view, uint index,
+                                           ViewInteractionState &state, bool encounter) const {
+	if (!state.enabled.contains(index) && (encounter || supportsViewHotspot(script, view, index)))
+		state.enabled[index] = true;
+}
+
 bool BlackDahliaEngine::applyViewEvent(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
                                       const AgesBlock &view, uint index, ViewInteractionState &state,
                                       const Common::Point *testClick, bool delayElapsed, const char *signal) {
@@ -7981,10 +7990,19 @@ bool BlackDahliaEngine::verifyContinuousFirstChapter(Common::FSDirectory &data, 
 	return checkpoint.getCode() == Common::kNoError && verifyLibrary(data, &current);
 }
 
-bool BlackDahliaEngine::verifyDepotPhone(Common::FSDirectory &data) {
+bool BlackDahliaEngine::verifyContinuousDepot(Common::FSDirectory &data, const AgesPanorama &library) {
+	if (!library.script.baseName().equalsIgnoreCase("c09b.aex") || library.blockOffset != 0x30e1 ||
+	    !_flags.getValOrDefault(27) || !_flags.getValOrDefault(123) ||
+	    !_sceneFlags.getValOrDefault("hs109ic1") || !_sceneFlags.getValOrDefault("hs109ie1"))
+		return false;
+	return verifyDepotPhone(data, true) && verifyHolyCard(data, true) && verifyErnieSatchel(data, true);
+}
+
+bool BlackDahliaEngine::verifyDepotPhone(Common::FSDirectory &data, bool continuous) {
 	const Common::Path section = readDiscSection(data, 2);
 	const Common::Point depotPhoto(250, 115), clubPhoto(490, 140);
-	_flags[25] = _flags[27] = _flags[30] = true;
+	if (!continuous)
+		_flags[25] = _flags[27] = _flags[30] = true;
 	Common::String selected;
 	AgesPanorama current;
 	Common::Array<Audio::SoundHandle> samples;
@@ -8031,9 +8049,10 @@ bool BlackDahliaEngine::verifyDepotPhone(Common::FSDirectory &data) {
 	return true;
 }
 
-bool BlackDahliaEngine::verifyHolyCard(Common::FSDirectory &data) {
+bool BlackDahliaEngine::verifyHolyCard(Common::FSDirectory &data, bool continuous) {
 	const auto section = readDiscSection(data, 2);
-	_flags[25] = _flags[28] = true;
+	if (!continuous)
+		_flags[25] = _flags[28] = true;
 	const Common::Point clubPhoto(490, 140), erniePhoto(70, 92);
 	Common::String selected;
 	if (section.empty() || !showWorldMap(data, "c06b", selected, &erniePhoto) || !selected.empty() ||
@@ -8057,8 +8076,9 @@ bool BlackDahliaEngine::verifyHolyCard(Common::FSDirectory &data) {
 	if (!view || view->events.size() <= card || view->events[card].offset != 0x17bb ||
 	    !enterOfficeView(data, section, script, *view, state, display) || !supportsViewHotspot(script, *view, card))
 		return false;
-	state.enabled[card] = true;
-	if (!runViewCalls(data, section, script, *view, card, state, {}, true) || !_flags.getValOrDefault(103) ||
+	registerViewHotspot(script, *view, card, state);
+	if (!state.enabled.getValOrDefault(card) ||
+	    !runViewCalls(data, section, script, *view, card, state, {}, true) || !_flags.getValOrDefault(103) ||
 	    state.enabled.getValOrDefault(card, true) || _flags.getValOrDefault(29) || !inspectInventoryDocument(data, 103, true) ||
 	    !_flags.getValOrDefault(29) || !showWorldMap(data, "c07b", selected, &erniePhoto) ||
 	    !selected.equalsIgnoreCase("c08b.aex")) {
@@ -8069,11 +8089,12 @@ bool BlackDahliaEngine::verifyHolyCard(Common::FSDirectory &data) {
 	return true;
 }
 
-bool BlackDahliaEngine::verifyErnieSatchel(Common::FSDirectory &data) {
+bool BlackDahliaEngine::verifyErnieSatchel(Common::FSDirectory &data, bool continuous) {
 	const auto section = readDiscSection(data, 2);
 	const Common::Point erniePhoto(70, 92), clubPhoto(490, 140);
 	Common::String selected;
-	_flags[28] = _flags[29] = _flags[123] = true;
+	if (!continuous)
+		_flags[28] = _flags[29] = _flags[123] = true;
 	const auto arrive = [&](const char *previous, AgesPanorama &view) {
 		Common::Array<Audio::SoundHandle> samples;
 		const bool ok = runScriptChain(data, selected, {}, previous, section, _flags, _sceneFlags, view, samples);
@@ -8093,9 +8114,9 @@ bool BlackDahliaEngine::verifyErnieSatchel(Common::FSDirectory &data) {
 	ViewInteractionState roomState;
 	bool display = true;
 	if (!room || room->events.size() <= ernie || room->events[ernie].offset != 0x15d8 ||
-	    !enterOfficeView(data, section, script, *room, roomState, display) || !supportsViewHotspot(script, *room, ernie))
+	    !enterOfficeView(data, section, script, *room, roomState, display))
 		return false;
-	roomState.enabled[ernie] = true;
+	registerViewHotspot(script, *room, ernie, roomState);
 	AgesPanorama examine;
 	for (const uint16 choice : {0x14a8, 0x14d4, 0x14fc, 0x151a, 0x155a}) {
 		if (!runViewCalls(data, section, script, *room, ernie, roomState, {choice}, false, current.script, &examine)) {
@@ -8114,9 +8135,9 @@ bool BlackDahliaEngine::verifyErnieSatchel(Common::FSDirectory &data) {
 	const auto *view = findView(script, &examine, examine.media);
 	const uint counter = 2;
 	if (!view || view->events.size() <= counter || view->events[counter].offset != 0x1705 ||
-	    !enterOfficeView(data, section, script, *view, state, display) || !supportsViewHotspot(script, *view, counter))
+	    !enterOfficeView(data, section, script, *view, state, display))
 		return false;
-	state.enabled[counter] = true;
+	registerViewHotspot(script, *view, counter, state);
 	if (!runViewCalls(data, section, script, *view, counter, state, {}, true) || !_flags.getValOrDefault(106) ||
 	    !showWorldMap(data, "c08b", selected, &clubPhoto) || !selected.equalsIgnoreCase("c07b.aex") ||
 	    !arrive("c08b", current) || current.blockOffset != 0x1bd2) {
@@ -8124,6 +8145,8 @@ bool BlackDahliaEngine::verifyErnieSatchel(Common::FSDirectory &data) {
 		return false;
 	}
 	debug(1, "Black Dahlia: verified Ernie's dialogue, the original satchel handlers and the return to Louie");
+	if (continuous)
+		debug(1, "Black Dahlia: verified continuous progress from Helen through the depot and Ernie to Louie");
 	return true;
 }
 
@@ -15900,7 +15923,7 @@ bool BlackDahliaEngine::verifyC17Phone(Common::FSDirectory &data) {
 	return true;
 }
 
-bool BlackDahliaEngine::verifyLibrary(Common::FSDirectory &data, const AgesPanorama *arrival) {
+bool BlackDahliaEngine::verifyLibrary(Common::FSDirectory &data, const AgesPanorama *arrival, AgesPanorama *departure) {
 	const Common::Path section = readDiscSection(data, 2);
 	const Common::Path scriptPath("BDAHLIA/SCRIPT/C09B.AEX");
 	AgesScript script;
@@ -15928,6 +15951,8 @@ bool BlackDahliaEngine::verifyLibrary(Common::FSDirectory &data, const AgesPanor
 	}
 	if (!arrival)
 		state.enabled[helen] = true;
+	else
+		registerViewHotspot(script, *view, helen, state);
 	for (const uint16 document : {0x34a0, 0x34ca, 0x34f4}) {
 		const auto event = Common::find_if(view->events.begin(), view->events.end(), [document](const AgesEvent &candidate) {
 			return candidate.offset == document;
@@ -15937,8 +15962,12 @@ bool BlackDahliaEngine::verifyLibrary(Common::FSDirectory &data, const AgesPanor
 			return false;
 		if (!arrival)
 			state.enabled[index] = true;
-		if (!runViewCalls(data, section, script, *view, index, state, {}, true))
+		else
+			registerViewHotspot(script, *view, index, state);
+		if (!runViewCalls(data, section, script, *view, index, state, {}, true)) {
+			warning("Black Dahlia: could not open the library detail at 0x%x", document);
 			return false;
+		}
 	}
 	if (!runViewCalls(data, section, script, *view, helen, state, {0x3149}) || !_sceneFlags.getValOrDefault("hs109ia") ||
 	    !runViewCalls(data, section, script, *view, helen, state, {0x3167}) || !_sceneFlags.getValOrDefault("hs109ib")) {
@@ -15953,13 +15982,12 @@ bool BlackDahliaEngine::verifyLibrary(Common::FSDirectory &data, const AgesPanor
 		_flags[25] = _flags[30] = true;
 	const Common::Point officePhoto(490, 350), libraryPhoto(260, 325);
 	Common::String selected;
-	const auto reopenDialogue = [&]() {
+	const auto refreshLibrary = [&]() {
 		state.enabled.clear();
 		if (!enterOfficeView(data, section, script, *view, state, display))
 			return false;
-		if (!state.enabled.contains(helen) && supportsViewHotspot(script, *view, helen))
-			state.enabled[helen] = true;
-		return state.enabled.getValOrDefault(helen);
+		registerViewHotspot(script, *view, helen, state);
+		return true;
 	};
 	const auto choicesContain = [&](uint16 choice) {
 		Common::Array<AgesMenuChoice> choices;
@@ -16033,7 +16061,7 @@ bool BlackDahliaEngine::verifyLibrary(Common::FSDirectory &data, const AgesPanor
 		warning("Black Dahlia: could not recover the rune bag in the office");
 		return false;
 	}
-	if (arrival && (!travel(true) || !reopenDialogue())) {
+	if (arrival && (!travel(true) || !refreshLibrary())) {
 		warning("Black Dahlia: could not bring the rune bag back to the library");
 		return false;
 	}
@@ -16052,9 +16080,10 @@ bool BlackDahliaEngine::verifyLibrary(Common::FSDirectory &data, const AgesPanor
 	}
 	if (arrival && !travel(true))
 		return false;
-	if (!reopenDialogue() || !choicesContain(0x3185) ||
+	if (!refreshLibrary() || !choicesContain(0x3185) ||
 	    !runViewCalls(data, section, script, *view, helen, state, {0x3185}) ||
-	    !_sceneFlags.getValOrDefault("hs109ic1") || choicesContain(0x3185) || choicesContain(0x31e1)) {
+	    !_sceneFlags.getValOrDefault("hs109ic1") || !_flags.getValOrDefault(123) ||
+	    choicesContain(0x3185) || choicesContain(0x31e1)) {
 		warning("Black Dahlia: could not verify the rune dialogue unlocked by the second map");
 		return false;
 	}
@@ -16063,7 +16092,7 @@ bool BlackDahliaEngine::verifyLibrary(Common::FSDirectory &data, const AgesPanor
 	if (!runViewCalls(data, section, script, *view, 0, state, {}, true, {}, nullptr, 101) ||
 	    !_flags.getValOrDefault(161) || !_sceneFlags.getValOrDefault("hs109id") ||
 	    runViewCalls(data, section, script, *view, 0, state, {}, true, {}, nullptr, 101) ||
-	    !reopenDialogue() || !choicesContain(0x31e1) ||
+	    !refreshLibrary() || !choicesContain(0x31e1) ||
 	    !runViewCalls(data, section, script, *view, helen, state, {0x31e1})) {
 		warning("Black Dahlia: could not reread the library book from Helen's dialogue");
 		return false;
@@ -16100,7 +16129,10 @@ bool BlackDahliaEngine::verifyLibrary(Common::FSDirectory &data, const AgesPanor
 	ViewInteractionState revisit;
 	if (!enterOfficeView(data, section, script, *view, revisit, display) || !supportsViewHotspot(script, *view, helen))
 		return false;
-	revisit.enabled[helen] = true;
+	if (!arrival)
+		revisit.enabled[helen] = true;
+	else
+		registerViewHotspot(script, *view, helen, revisit);
 	if (!runViewCalls(data, section, script, *view, helen, revisit, {0x3224}, false, scriptPath, &dialogueDestination) ||
 	    dialogueDestination.blockOffset != 0x3525 || dialogueDestination.horizontalOffset != 10 - kWidth / 2 ||
 	    !previewScene(data, 19, &dialogueDestination))
@@ -16108,6 +16140,8 @@ bool BlackDahliaEngine::verifyLibrary(Common::FSDirectory &data, const AgesPanor
 	debug(1, "Black Dahlia: verified Helen's dialogue and the C09B round trip to the light table");
 	if (arrival)
 		debug(1, "Black Dahlia: verified continuous library progress and the original office round trips");
+	if (departure && (!walk(dialogueDestination, 0x30e1, "C09W21.SMK", *departure) || !mapAvailable(script, *departure)))
+		return false;
 	return true;
 }
 
@@ -16852,8 +16886,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 				if (bounds.isEmpty())
 					continue;
 				clickRegions.push_back({bounds, int(index), false, sceneScript.getHotspotCursor(view->events[index])});
-				if (!interaction.enabled.contains(index) && (encounter || supportsViewHotspot(sceneScript, *view, index)))
-					interaction.enabled[index] = true;
+				registerViewHotspot(sceneScript, *view, index, interaction, encounter);
 			}
 		}
 	}
@@ -17255,8 +17288,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 					}
 					for (const auto &region : clickRegions) {
 						const uint index = region.destination;
-						if (!interaction.enabled.contains(index) && supportsViewHotspot(sceneScript, *interactiveView, index))
-							interaction.enabled[index] = true;
+						registerViewHotspot(sceneScript, *interactiveView, index, interaction);
 					}
 				}
 			} else if (openNotebook) {
@@ -18119,11 +18151,25 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 120 || bootMode == 123) {
 		if (!verifyContinuousFirstChapter(data, bootMode == 123))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il percorso continuo fino a CD1B.");
-	} else if (bootMode == 124) {
-		AgesPanorama arrival;
+	} else if (bootMode == 124 || bootMode == 125) {
+		AgesPanorama arrival, departure;
+		const bool toDepot = bootMode == 125;
 		if (loadGameState(76).getCode() != Common::kNoError || !consumeLoadedGame(data, arrival) ||
-		    !verifyLibrary(data, &arrival))
+		    !verifyLibrary(data, &arrival, toDepot ? &departure : nullptr)) {
 			result = Common::Error(Common::kUnknownError, "Impossibile riprendere la prova continua da CD1B.");
+		} else if (toDepot) {
+			_savePanorama = departure;
+			_saveAvailable = true;
+			const auto checkpoint = saveGameState(75, "C09B");
+			_saveAvailable = false;
+			if (checkpoint.getCode() != Common::kNoError || !verifyContinuousDepot(data, departure))
+				result = Common::Error(Common::kUnknownError, "Impossibile proseguire da C09B a Louie.");
+		}
+	} else if (bootMode == 126) {
+		AgesPanorama library;
+		if (loadGameState(75).getCode() != Common::kNoError || !consumeLoadedGame(data, library) ||
+		    !verifyContinuousDepot(data, library))
+			result = Common::Error(Common::kUnknownError, "Impossibile riprendere la prova da C09B.");
 	} else if (bootMode == 127) {
 		AgesEntryAction clip{AgesEntryAction::kPlayMovie, {}};
 		const auto section = readDiscSection(data, 2);
