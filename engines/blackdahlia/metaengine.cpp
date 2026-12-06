@@ -348,12 +348,16 @@ private:
 	bool verifyCryptRoute(Common::FSDirectory &data, bool solveTemple, const AgesPanorama *arrival = nullptr,
 	                      AgesPanorama *departure = nullptr);
 	bool verifyRuneChamber(Common::FSDirectory &data, const AgesPanorama *arrival = nullptr, AgesPanorama *departure = nullptr);
-	bool verifyChurchDialogue(Common::FSDirectory &data);
-	bool verifyAirBase(Common::FSDirectory &data, bool trunkOnly);
-	bool verifyFirstTrain(Common::FSDirectory &data, bool throughSleepers);
-	bool verifyBaggageCar(Common::FSDirectory &data, bool afterCabin, bool liveReply = false);
-	bool verifyBaggageTimer(Common::FSDirectory &data, bool escape);
-	bool verifyConductorDesk(Common::FSDirectory &data);
+	bool verifyChurchDialogue(Common::FSDirectory &data, const AgesPanorama *arrival = nullptr, AgesPanorama *departure = nullptr);
+	bool verifyAirBase(Common::FSDirectory &data, bool trunkOnly, const AgesPanorama *arrival = nullptr,
+	                   AgesPanorama *departure = nullptr);
+	bool verifyFirstTrain(Common::FSDirectory &data, bool throughSleepers, const AgesPanorama *arrival = nullptr,
+	                      AgesPanorama *departure = nullptr);
+	bool verifyBaggageCar(Common::FSDirectory &data, bool afterCabin, const AgesPanorama *arrival = nullptr,
+	                       AgesPanorama *departure = nullptr, bool liveReply = false);
+	bool verifyBaggageTimer(Common::FSDirectory &data, bool escape, const AgesPanorama *arrival = nullptr,
+	                         AgesPanorama *departure = nullptr);
+	bool verifyConductorDesk(Common::FSDirectory &data, const AgesPanorama *arrival = nullptr, AgesPanorama *departure = nullptr);
 	bool verifyWinslowCabin(Common::FSDirectory &data, bool wrongDoors);
 	bool verifyLosAngelesArrival(Common::FSDirectory &data, bool solveCrate);
 	bool verifyLosAngelesPhone(Common::FSDirectory &data);
@@ -14499,13 +14503,19 @@ bool BlackDahliaEngine::verifyRuneChamber(Common::FSDirectory &data, const AgesP
 	return true;
 }
 
-bool BlackDahliaEngine::verifyChurchDialogue(Common::FSDirectory &data) {
+bool BlackDahliaEngine::verifyChurchDialogue(Common::FSDirectory &data, const AgesPanorama *arrival,
+                                           AgesPanorama *departure) {
 	const auto section = readDiscSection(data, 8);
 	AgesPanorama current;
+	if (arrival)
+		current = *arrival;
 	Common::Array<Audio::SoundHandle> samples;
 	AgesScript script;
-	_flags[142] = true; // The dagger is acquired on leaving E13.
-	if (!runScriptChain(data, "e14", {}, "e13", section, _flags, _sceneFlags, current, samples) ||
+	if (!arrival)
+		_flags[142] = true; // Standalone fixture for the dagger acquired on leaving E13.
+	if (!_flags.getValOrDefault(142))
+		return false;
+	if ((!arrival && !runScriptChain(data, "e14", {}, "e13", section, _flags, _sceneFlags, current, samples)) ||
 	    current.blockOffset != 0x2076 || !loadAgesScript(data, current.script, script))
 		return false;
 	const auto *view = findView(script, &current, current.media);
@@ -14517,11 +14527,16 @@ bool BlackDahliaEngine::verifyChurchDialogue(Common::FSDirectory &data) {
 	    next.blockOffset != 0x1372 || !previewScene(data, 1, &next))
 		return false;
 	debug(1, "Black Dahlia: verified both church dialogue topics and transfer to the air base");
+	if (departure)
+		*departure = next;
 	return true;
 }
 
-bool BlackDahliaEngine::verifyAirBase(Common::FSDirectory &data, bool trunkOnly) {
+bool BlackDahliaEngine::verifyAirBase(Common::FSDirectory &data, bool trunkOnly, const AgesPanorama *arrival,
+                                           AgesPanorama *departure) {
 	AgesPanorama current;
+	if (arrival)
+		current = *arrival;
 	Common::Array<Audio::SoundHandle> samples;
 	AgesScript script;
 	if (trunkOnly) {
@@ -14533,7 +14548,7 @@ bool BlackDahliaEngine::verifyAirBase(Common::FSDirectory &data, bool trunkOnly)
 		return trunk && showPagedDocument(data, readDiscSection(data, 9), script, *trunk, true, 0, nullptr, &transfer) &&
 		       transfer.script.equalsIgnoreCase("cd5a") && _flags.getValOrDefault(140) && _flags.getValOrDefault(150);
 	}
-	if (!runScriptChain(data, "e16", {}, "e14", readDiscSection(data, 8), _flags, _sceneFlags, current, samples) ||
+	if ((!arrival && !runScriptChain(data, "e16", {}, "e14", readDiscSection(data, 8), _flags, _sceneFlags, current, samples)) ||
 	    current.blockOffset != 0x1372 || !loadAgesScript(data, current.script, script))
 		return false;
 	const auto *room = findView(script, &current, current.media);
@@ -14555,17 +14570,23 @@ bool BlackDahliaEngine::verifyAirBase(Common::FSDirectory &data, bool trunkOnly)
 	    !next.script.baseName().equalsIgnoreCase("T01.AEX"))
 		return false;
 	debug(1, "Black Dahlia: verified Jennings, P52, Collins's letters and the transfer to the train");
+	if (departure)
+		*departure = next;
 	return true;
 }
 
-bool BlackDahliaEngine::verifyFirstTrain(Common::FSDirectory &data, bool throughSleepers) {
+bool BlackDahliaEngine::verifyFirstTrain(Common::FSDirectory &data, bool throughSleepers, const AgesPanorama *arrival,
+                                           AgesPanorama *departure) {
 	AgesPanorama current;
+	if (arrival)
+		current = *arrival;
 	Common::Array<Audio::SoundHandle> samples;
 	AgesScript script;
-	const auto section = readDiscSection(data, throughSleepers ? 10 : 9);
-	if (!runScriptChain(data, throughSleepers ? "t04a" : "cd5a", {}, throughSleepers ? "t01" : "e16",
-	                    section, _flags, _sceneFlags, current, samples) ||
-	    current.blockOffset != (throughSleepers ? 0x1156 : 0x2292) || !loadAgesScript(data, current.script, script))
+	const bool fromDining = !throughSleepers || (arrival && arrival->script.baseName().equalsIgnoreCase("t01.aex"));
+	const auto section = readDiscSection(data, fromDining ? 9 : 10);
+	if ((!arrival && !runScriptChain(data, fromDining ? "cd5a" : "t04a", {}, fromDining ? "e16" : "t01",
+	                                section, _flags, _sceneFlags, current, samples)) ||
+	    current.blockOffset != (fromDining ? 0x2292 : 0x1156) || !loadAgesScript(data, current.script, script))
 		return false;
 	const auto walk = [&](uint16 target) {
 		const auto section = current.media.getParent();
@@ -14624,7 +14645,7 @@ bool BlackDahliaEngine::verifyFirstTrain(Common::FSDirectory &data, bool through
 		state.enabled[index] = true;
 		return runViewCalls(data, section, script, *room, index, state, {}, true, current.script, &next);
 	};
-	if (!throughSleepers) {
+	if (fromDining) {
 		AgesPanorama next;
 		if (!walk(0x23e8) || !_sceneFlags.getValOrDefault("jp5t1e") || !_sceneFlags.getValOrDefault("jp5t1f") ||
 		    !walk(0x2520) || !click(0x2566, next) || !click(0x252e, next) ||
@@ -14635,7 +14656,7 @@ bool BlackDahliaEngine::verifyFirstTrain(Common::FSDirectory &data, bool through
 	}
 	if (!walk(0x123d) || !walk(0x1386) || !walk(0x1567))
 		return false;
-	if (!throughSleepers)
+	if (fromDining)
 		debug(1, "Black Dahlia: verified the dining car, seating chart and corridor of the first passenger car");
 	if (throughSleepers) {
 		static const uint16 sleepers[][4] = {
@@ -14661,14 +14682,19 @@ bool BlackDahliaEngine::verifyFirstTrain(Common::FSDirectory &data, bool through
 		if (!click(0x1606, baggage) || !baggage.script.baseName().equalsIgnoreCase("T03.AEX") || baggage.blockOffset != 0x1422)
 			return false;
 		debug(1, "Black Dahlia: verified all six passenger corridors and arrival at the baggage car");
+		current = Common::move(baggage);
 	}
+	if (departure)
+		*departure = current;
 	return true;
 }
 
-bool BlackDahliaEngine::verifyBaggageCar(Common::FSDirectory &data, bool afterCabin, bool liveReply) {
+bool BlackDahliaEngine::verifyBaggageCar(Common::FSDirectory &data, bool afterCabin, const AgesPanorama *arrival,
+                                         AgesPanorama *departure, bool liveReply) {
 	const auto section = readDiscSection(data, 10);
-	_sceneFlags["jp5t1e"] = true; // Mode 78 plays the ashtray scene in the dining car.
-	if (afterCabin) {
+	if (!arrival)
+		_sceneFlags["jp5t1e"] = true; // Standalone fixture for the ashtray scene in the dining car.
+	if (afterCabin && !arrival) {
 		// Modes 82 and 85 cover these earlier branches.
 		_flags[198] = true;
 		_sceneFlags["cin5t2a"] = true;
@@ -14676,9 +14702,11 @@ bool BlackDahliaEngine::verifyBaggageCar(Common::FSDirectory &data, bool afterCa
 		_sceneFlags["co5t2ib"] = true;
 	}
 	AgesPanorama current;
+	if (arrival)
+		current = *arrival;
 	Common::Array<Audio::SoundHandle> samples;
 	AgesScript script;
-	if (!runScriptChain(data, "t03", {}, "t04f", section, _flags, _sceneFlags, current, samples) ||
+	if ((!arrival && !runScriptChain(data, "t03", {}, "t04f", section, _flags, _sceneFlags, current, samples)) ||
 	    current.blockOffset != 0x1422 || !loadAgesScript(data, current.script, script))
 		return false;
 	for (const uint16 target : {0x19e0, 0x2057, 0}) {
@@ -14779,17 +14807,17 @@ bool BlackDahliaEngine::verifyBaggageCar(Common::FSDirectory &data, bool afterCa
 		        _sceneFlags.getValOrDefault("co5t2ia"), _sceneFlags.getValOrDefault("co5t2ib"));
 		return false;
 	}
+	const auto walkTo = [&](const AgesPanorama &from, const AgesBlock &view, ViewInteractionState &local,
+	                        uint16 target, AgesPanorama &to) {
+		const auto route = linkedPanoramas(data, script, &from, from.script, from.media, labels, regions, &_flags, &_sceneFlags);
+		const auto found = Common::find_if(route.begin(), route.end(), [target](const PanoramaLink &candidate) {
+			return candidate.view.blockOffset == target;
+		});
+		return found != route.end() && walkScriptView(data, section, script, view, *found, local, to);
+	};
 	if (afterCabin) {
 		if (!_sceneFlags.getValOrDefault("co5t2if"))
 			return false;
-		const auto walkTo = [&](const AgesPanorama &from, const AgesBlock &view, ViewInteractionState &local,
-		                        uint16 target, AgesPanorama &to) {
-			const auto route = linkedPanoramas(data, script, &from, from.script, from.media, labels, regions, &_flags, &_sceneFlags);
-			const auto found = Common::find_if(route.begin(), route.end(), [target](const PanoramaLink &candidate) {
-				return candidate.view.blockOffset == target;
-			});
-			return found != route.end() && walkScriptView(data, section, script, view, *found, local, to);
-		};
 		ViewInteractionState returnState;
 		if (!walkTo(destination, *room, state, 0x1a01, current) ||
 		    hall->events.size() <= 2 || hall->events[2].offset != 0x1ab6 || !supportsViewHotspot(script, *hall, 2))
@@ -14819,20 +14847,45 @@ bool BlackDahliaEngine::verifyBaggageCar(Common::FSDirectory &data, bool afterCa
 		    !_sceneFlags.getValOrDefault("baggage_chart2"))
 			return false;
 		debug(1, "Black Dahlia: verified the second conductor conversation and baggage chart inspection");
+		if (departure)
+			*departure = next;
 		return true;
 	}
+	if (departure) {
+		ViewInteractionState returnState;
+		if (!walkTo(destination, *room, state, 0x1a01, current) ||
+		    hall->events.size() <= 2 || hall->events[2].offset != 0x1ab6)
+			return false;
+		registerViewHotspot(script, *hall, 2, returnState);
+		if (!runViewCalls(data, section, script, *hall, 2, returnState, {}, true, current.script, &next) ||
+		    !next.script.baseName().equalsIgnoreCase("t03.aex") || next.blockOffset != 0x2057 ||
+		    !loadAgesScript(data, next.script, script))
+			return false;
+		for (uint16 target : {0x19e0, 0x1422}) {
+			current = Common::move(next);
+			const auto *baggage = findView(script, &current, current.media);
+			ViewInteractionState local;
+			if (!baggage || !walkTo(current, *baggage, local, target, next))
+				return false;
+		}
+		*departure = next;
+	}
+
 	debug(1, "Black Dahlia: verified the train blueprint, the initial baggage gates, and asked the conductor about Collins");
 	return true;
 }
 
-bool BlackDahliaEngine::verifyBaggageTimer(Common::FSDirectory &data, bool escape) {
+bool BlackDahliaEngine::verifyBaggageTimer(Common::FSDirectory &data, bool escape, const AgesPanorama *arrival,
+                                           AgesPanorama *departure) {
 	const auto section = readDiscSection(data, 10);
 	AgesPanorama current;
 	Common::Array<Audio::SoundHandle> samples;
 	AgesScript script;
-	// Mode 81 verifies the conversation that enables spool pickup.
-	_sceneFlags["co5t2ib"] = true;
-	if (!runScriptChain(data, "t03", {}, "t04f", section, _flags, _sceneFlags, current, samples) ||
+	if (arrival)
+		current = *arrival;
+	else
+		_sceneFlags["co5t2ib"] = true; // Standalone fixture for the conversation enabling the spool.
+	if ((!arrival && !runScriptChain(data, "t03", {}, "t04f", section, _flags, _sceneFlags, current, samples)) ||
 	    !loadAgesScript(data, current.script, script))
 		return false;
 	const auto walk = [&](const AgesBlock &room, ViewInteractionState &state, uint16 target) {
@@ -14929,32 +14982,43 @@ bool BlackDahliaEngine::verifyBaggageTimer(Common::FSDirectory &data, bool escap
 	    !next.script.baseName().equalsIgnoreCase("T02.AEX") || next.blockOffset != 0x2446 || _suitcaseDelay)
 		return false;
 	debug(1, "Black Dahlia: verified the tied suitcase, timer persistence and escape to the vacant conductor's office");
+	if (departure)
+		*departure = next;
 	return true;
 }
 
-bool BlackDahliaEngine::verifyConductorDesk(Common::FSDirectory &data) {
+bool BlackDahliaEngine::verifyConductorDesk(Common::FSDirectory &data, const AgesPanorama *arrival,
+                                            AgesPanorama *departure) {
 	const auto section = readDiscSection(data, 10);
-	_sceneFlags["cin5t2b"] = true; // Mode 82 plays the move into the vacant office.
 	AgesPanorama hallway, office, next;
+	if (arrival)
+		office = *arrival;
+	else
+		_sceneFlags["cin5t2b"] = true; // Standalone fixture for the vacant conductor's office.
 	Common::Array<Audio::SoundHandle> samples;
 	AgesScript script;
-	if (!runScriptChain(data, "t02", {}, "t03", section, _flags, _sceneFlags, hallway, samples) ||
-	    hallway.blockOffset != 0x1ae5 || !loadAgesScript(data, hallway.script, script))
-		return false;
-	const auto *hall = findView(script, &hallway, hallway.media);
-	Image::PCXDecoder image;
-	if (!hall || !loadSceneImage(data, hallway.media, image, true))
-		return false;
-	ViewInteractionState walkState;
-	_system->getPaletteManager()->setPalette(image.getPalette());
 	Common::Array<Common::String> labels;
 	Common::Array<PanoramaHotspot> regions;
-	const auto links = linkedPanoramas(data, script, &hallway, hallway.script, hallway.media, labels, regions, &_flags, &_sceneFlags);
-	const auto entrance = Common::find_if(links.begin(), links.end(), [](const PanoramaLink &candidate) {
-		return candidate.view.blockOffset == 0x2446;
-	});
-	if (entrance == links.end() || !walkScriptView(data, section, script, *hall, *entrance, walkState, office, image.getSurface()))
-		return false;
+	if (arrival) {
+		if (office.blockOffset != 0x2446 || !loadAgesScript(data, office.script, script))
+			return false;
+	} else {
+		if (!runScriptChain(data, "t02", {}, "t03", section, _flags, _sceneFlags, hallway, samples) ||
+		    hallway.blockOffset != 0x1ae5 || !loadAgesScript(data, hallway.script, script))
+			return false;
+		const auto *hall = findView(script, &hallway, hallway.media);
+		Image::PCXDecoder image;
+		if (!hall || !loadSceneImage(data, hallway.media, image, true))
+			return false;
+		ViewInteractionState walkState;
+		_system->getPaletteManager()->setPalette(image.getPalette());
+		const auto links = linkedPanoramas(data, script, &hallway, hallway.script, hallway.media, labels, regions, &_flags, &_sceneFlags);
+		const auto entrance = Common::find_if(links.begin(), links.end(), [](const PanoramaLink &candidate) {
+			return candidate.view.blockOffset == 0x2446;
+		});
+		if (entrance == links.end() || !walkScriptView(data, section, script, *hall, *entrance, walkState, office, image.getSurface()))
+			return false;
+	}
 	const auto *room = findView(script, &office, office.media);
 	ViewInteractionState state;
 	const uint desk = 0;
@@ -14967,11 +15031,13 @@ bool BlackDahliaEngine::verifyConductorDesk(Common::FSDirectory &data) {
 		return false;
 	const auto exits = linkedPanoramas(data, script, &office, office.script, office.media, labels, regions, &_flags, &_sceneFlags);
 	const auto exit = Common::find_if(exits.begin(), exits.end(), [&](const PanoramaLink &candidate) {
-		return candidate.view.blockOffset == hallway.blockOffset;
+		return candidate.view.blockOffset == 0x1ae5;
 	});
 	if (exit == exits.end() || !walkScriptView(data, section, script, *room, *exit, state, next))
 		return false;
 	debug(1, "Black Dahlia: verified the vacant conductor office, drawer, seating chart and return to the hallway");
+	if (departure)
+		*departure = next;
 	return true;
 }
 
@@ -20372,6 +20438,41 @@ bool BlackDahliaEngine::runExtendedDiagnostics(Common::FSDirectory &data, int bo
 			result = saveGameState(58, "E14");
 			_saveAvailable = false;
 		}
+	} else if (bootMode == 159) {
+		AgesPanorama church, airBase, dining;
+		if (loadGameState(58).getCode() != Common::kNoError || !consumeLoadedGame(data, church) ||
+		    !church.script.baseName().equalsIgnoreCase("e14.aex") || !verifyChurchDialogue(data, &church, &airBase) ||
+		    !verifyAirBase(data, false, &airBase, &dining)) {
+			result = Common::Error(Common::kUnknownError, "Impossibile proseguire da E14 al treno.");
+		} else {
+			_savePanorama = dining;
+			_saveAvailable = true;
+			result = saveGameState(57, "T01");
+			_saveAvailable = false;
+		}
+	} else if (bootMode == 160) {
+		AgesPanorama dining, baggage;
+		if (loadGameState(57).getCode() != Common::kNoError || !consumeLoadedGame(data, dining) ||
+		    !dining.script.baseName().equalsIgnoreCase("t01.aex") || !verifyFirstTrain(data, true, &dining, &baggage)) {
+			result = Common::Error(Common::kUnknownError, "Impossibile proseguire da T01 al vagone bagagli.");
+		} else {
+			_savePanorama = baggage;
+			_saveAvailable = true;
+			result = saveGameState(56, "T03");
+			_saveAvailable = false;
+		}
+	} else if (bootMode == 161) {
+		AgesPanorama baggage, string, office, hallway;
+		if (loadGameState(56).getCode() != Common::kNoError || !consumeLoadedGame(data, baggage) ||
+		    !baggage.script.baseName().equalsIgnoreCase("t03.aex") || !verifyBaggageCar(data, false, &baggage, &string) ||
+		    !verifyBaggageTimer(data, true, &string, &office) || !verifyConductorDesk(data, &office, &hallway)) {
+			result = Common::Error(Common::kUnknownError, "Impossibile proseguire da T03 all'ufficio vuoto.");
+		} else {
+			_savePanorama = hallway;
+			_saveAvailable = true;
+			result = saveGameState(55, "T02");
+			_saveAvailable = false;
+		}
 	} else {
 		return false;
 	}
@@ -20561,7 +20662,7 @@ Common::Error BlackDahliaEngine::run() {
 		if (!verifyBaggageTimer(data, bootMode == 82))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il timer della valigia.");
 	} else if (bootMode == 81 || bootMode == 87 || bootMode == 167) {
-		if (!verifyBaggageCar(data, bootMode == 87, bootMode == 167))
+		if (!verifyBaggageCar(data, bootMode == 87, nullptr, nullptr, bootMode == 167))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il vagone bagagli.");
 	} else if (bootMode == 84) {
 		if (!verifyConductorDesk(data))

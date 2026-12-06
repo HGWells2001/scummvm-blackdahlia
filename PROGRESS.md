@@ -965,3 +965,11 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - C06B/N6 copia un ritaglio da C06S6.PCX nella finestra panoramica da 600 × 300, centrata a (20, 90). Gli ingressi 0x1147 e 0x117d selezionano riga 244 e centro orizzontale 516. Il ritaglio inizia a (216, 244). La traduzione delle coordinate del puntatore segue il ramo a 0x40d947 e scarta i clic fuori dalla finestra.
 - Il modo 166, tramite --text-prompt phone, ha verificato entrambe le fasce, il movimento del puntatore sulla cabina, il clic all'interno, il numero digitato e le due risposte. Log in %TEMP%/blackdahlia-live-cursor-mrh2eexk. La build Release x64 scummvm-l20-16358525389e4b2eaca2ea5d8e89d4bd.exe ha superato rilevamento, modi 7, 8, 9, 10, 20, 23 e avvio da salvataggio. Log in %TEMP%/blackdahlia-tests-4ddb95f6b56d46e5af05fcce2297c803 e %TEMP%/blackdahlia-tests-225da303690a4f53baf725fb417be3c8.
 - La build Release x64 del checkpoint scummvm-l20-7798ec3b9f4a42dea338a1f7273f753b.exe ha superato rilevamento, modi 7, 8, 10, 20, 23 e avvio da salvataggio. Log in %TEMP%/blackdahlia-tests-faee11a2090549c5b0b86ec2efbdb2b0.
+
+## Dalla chiesa al registro del conduttore
+
+- I modi 159–161 riprendono da blackdahlia.058. Il modo 159 seleziona entrambi gli argomenti in E14, riproduce CIN414B e CIN416A, verifica Jennings e il baule P52, prende le lettere di Collins e riproduce CIN5T1A. Scrive blackdahlia.057 all'ingresso del vagone ristorante.
+- Il modo 160 ispeziona posacenere e pianta, percorre i sei vagoni e scrive blackdahlia.056 in T03. Il modo 161 usa la pianta, risponde al conduttore, raccoglie lo spago e lega la valigia. Verifica il ripristino del timer, arriva all'ufficio vuoto e sfoglia le tre pagine del registro prima di tornare in corridoio. Scrive blackdahlia.055.
+- Log in %TEMP%/blackdahlia-tests-89f9aead40704df1b40ea84a9a99ae33, build Release x64 scummvm-l20-3715c436c4cc49018ff1c21b2d4f1311.exe. Le copie di .057, .056 e .055 in D:/ScummVM-BlackDahlia-Build/checkpoints hanno hash verificati. Riprendere da .055 con la cabina di Winslow, il secondo colloquio e la cassa del treno.
+
+- La build Release x64 del checkpoint scummvm-l20-a545a786f87b4d129a89c920c0675d79.exe ha superato rilevamento, modi 7, 20, 81, 84 e avvio da salvataggio. Log in %TEMP%/blackdahlia-tests-5020e8b892aa4b5f90d17a20b883d2fd.
