@@ -33,6 +33,7 @@ fixtures = parser.add_mutually_exclusive_group()
 fixtures.add_argument("--telegram-save", type=pathlib.Path, help="test P68 from the mode 119 save")
 fixtures.add_argument("--menu-save", type=pathlib.Path, help="test the original menu from the mode 20 save")
 fixtures.add_argument("--dialogue", action="store_true", help="test the original dialogue scroll arrows")
+fixtures.add_argument("--subtitles", action="store_true", help="test the subtitles of the original library interview")
 args = parser.parse_args()
 if args.telegram_save and (args.fullscreen or args.backend != "opengl"):
     parser.error("The P68 inventory test uses a windowed OpenGL build")
@@ -47,6 +48,7 @@ ini, log = work / "scummvm.ini", work / "cursor.log"
 ini.write_text(
     f"[scummvm]\nfullscreen={str(args.fullscreen).lower()}\n"
     f"gfx_mode={args.backend}\n"
+    f"subtitles={str(args.subtitles).lower()}\n"
     "enable_unsupported_game_warning=false\n"
     "last_window_width=960\nlast_window_height=720\n"
     "\n[blackdahlia]\nengineid=blackdahlia\ngameid=blackdahlia\n"
@@ -68,6 +70,9 @@ elif args.menu_save:
 elif args.dialogue:
     startup = "--boot-param=122"
     ready = "opened original AGES choices in style 1"
+elif args.subtitles:
+    startup = "--boot-param=127"
+    ready = "showing original movie subtitles"
 p = subprocess.Popen(
     [args.exe, f"--path={args.data}", f"--config={ini}", f"--savepath={work}",
      f"--logfile={log}", "--debuglevel=1",
@@ -195,7 +200,19 @@ try:
         length = data[offset + 17]
         return data[offset + 18:offset + 18 + length].lower() == caption
 
-    if args.telegram_save:
+    if args.subtitles:
+        area = (*position(120, 395), *position(520, 437))
+        def subtitles_mask():
+            return capture().crop(area).convert("L").point(lambda x: 255 if x > 150 else 0)
+
+        time.sleep(0.35)
+        first = subtitles_mask()
+        assert first.getbbox(), "No visible subtitle"
+        wait_for(lambda: ImageChops.difference(first, subtitles_mask()).getbbox())
+        assert p.wait(timeout=55) == 0
+        assert "movie hs109ia.ssk displayed 616 frames, 1 audio tracks, completed" in content()
+        print("Original movie subtitles were visible and scrolled during the complete clip.")
+    elif args.telegram_save:
         def open_telegram():
             openings = content().count("opened the original INVENTOR.PCX")
             key(0x49)

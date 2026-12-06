@@ -249,7 +249,7 @@ public:
 
 private:
 	bool interrupted();
-	void present(Video::SmackerDecoder &decoder, const Graphics::Surface &frame);
+	void present(Video::SmackerDecoder &decoder, const Graphics::Surface &frame, bool update = true);
 	void presentPanorama(const Graphics::Surface &frame, int offset, const Common::Array<PanoramaHotspot> *regions = nullptr,
 	                     int verticalOffset = -1);
 	MainMenuChoice runMainMenu(Common::FSDirectory &data, const Common::Point *testClick = nullptr);
@@ -257,10 +257,13 @@ private:
 	void showOriginalOptions(Common::FSDirectory &data);
 	ToolbarChoice runOriginalToolbar(Common::FSDirectory &data, const Common::Point &position);
 	void showSceneDetails(Common::FSDirectory &data, const Common::Array<Common::Path> &details);
-	bool playSceneMovie(Common::FSDirectory &data, const Common::Path &path, Common::Point *lastOrigin = nullptr);
+	bool playSceneMovie(Common::FSDirectory &data, const Common::Path &path, Common::Point *lastOrigin = nullptr,
+	                    const Common::String &subtitle = {});
 	bool playTransitionMovies(Common::FSDirectory &data, const Common::Array<Common::Path> &movies);
 	bool browsePanoramas(Common::FSDirectory &data, bool verifyOnly);
-	bool playIavf(Common::FSDirectory &data, const Common::Path &path, Common::Point *lastOrigin = nullptr);
+	bool playIavf(Common::FSDirectory &data, const Common::Path &path, Common::Point *lastOrigin,
+	              const Common::String &subtitle, uint subtitleFrame);
+	void setSubtitleTiming(uint seconds) { _subtitleFrame = MAX(1u, seconds * 15); }
 	bool verifyIavfFiles(Common::FSDirectory &data);
 	bool verifyAgesFiles(Common::FSDirectory &data);
 	bool startGame(Common::FSDirectory &data, bool verifyOnly);
@@ -480,6 +483,7 @@ private:
 	AgesSceneFlags _sceneFlags;
 	Common::Array<Common::String> _notebook;
 	uint16 _helpText = kDefaultHelpText;
+	uint _subtitleFrame = 1;
 	Common::Array<Common::Point> _lightTablePieces;
 	Common::Array<byte> _doorSymbols;
 	Common::Array<byte> _templeFrames;
@@ -536,13 +540,14 @@ bool BlackDahliaEngine::interrupted() {
 	return shouldQuit();
 }
 
-void BlackDahliaEngine::present(Video::SmackerDecoder &decoder, const Graphics::Surface &frame) {
+void BlackDahliaEngine::present(Video::SmackerDecoder &decoder, const Graphics::Surface &frame, bool update) {
 	if (decoder.hasDirtyPalette())
 		_system->getPaletteManager()->setPalette(decoder.getPalette(), 0, 256);
 	const int x = MAX(0, (kWidth - frame.w) / 2);
 	const int y = MAX(0, (kHeight - frame.h) / 2);
 	_system->copyRectToScreen(frame.getPixels(), frame.pitch, x, y, MIN<int>(frame.w, kWidth), MIN<int>(frame.h, kHeight));
-	_system->updateScreen();
+	if (update)
+		_system->updateScreen();
 }
 
 static bool usableHotspot(const Common::Rect &region, int width) {
@@ -907,40 +912,6 @@ static int chooseSceneFile(const char *title, const Common::Array<Common::Path> 
 	return chooseSceneResource(title, names);
 }
 
-bool BlackDahliaEngine::playSceneMovie(Common::FSDirectory &data, const Common::Path &path, Common::Point *lastOrigin) {
-	if (path.baseName().hasSuffixIgnoreCase(".tsh"))
-		return playIavf(data, path, lastOrigin);
-
-	Video::SmackerDecoder decoder;
-	decoder.setSoundType(Audio::Mixer::kSpeechSoundType);
-	if (!openSmacker(data, path, decoder))
-		return false;
-
-	const bool cursorWasVisible = CursorMan.isVisible();
-	CursorMan.showMouse(false);
-	_system->fillScreen(0);
-	decoder.start();
-	uint displayed = 0;
-	while (!decoder.endOfVideo() && !interrupted()) {
-		if (decoder.needsUpdate()) {
-			if (const Graphics::Surface *frame = decoder.decodeNextFrame()) {
-				present(decoder, *frame);
-				if (lastOrigin)
-					*lastOrigin = Common::Point(MAX(0, (kWidth - frame->w) / 2), MAX(0, (kHeight - frame->h) / 2));
-				++displayed;
-			}
-		} else {
-			_system->delayMillis(5);
-		}
-	}
-	const bool completed = decoder.endOfVideo();
-	decoder.stop();
-	CursorMan.showMouse(cursorWasVisible);
-	debug(1, "Black Dahlia: movie %s displayed %u frames, %u audio tracks, %s",
-	      path.baseName().c_str(), displayed, decoder.getAudioTrackCount(), completed ? "completed" : "skipped");
-	return displayed || !completed;
-}
-
 static bool loadSceneImage(Common::SeekableReadStream &file, Image::PCXDecoder &decoder, bool panorama = false, int panoramaHeight = 512) {
 	byte header[128];
 	if (file.size() < 128 + 769 || file.read(header, sizeof(header)) != sizeof(header))
@@ -1194,7 +1165,7 @@ static bool verifyAgesEntry(Common::FSDirectory &data, const AgesScript &scene, 
 	       other.actions[3].kind == Action::kPlayMovie && other.actions[3].media.equalsIgnoreCase("w101a.tsh");
 }
 
-static bool verifyAgesSubtitles(Common::FSDirectory &data) {
+static bool verifyAgesSubtitles(Common::FSDirectory &data, AgesEntryAction *clip = nullptr) {
 	AgesScript library;
 	if (!loadAgesScript(data, Common::Path("BDAHLIA/SCRIPT/C09B.AEX"), library))
 		return false;
@@ -1204,9 +1175,13 @@ static bool verifyAgesSubtitles(Common::FSDirectory &data) {
 	AgesFlags flags;
 	AgesSceneFlags scenes;
 	AgesEntryResult result;
-	return room != library.blocks.end() && library.executeMenuChoice(*room, 1, 0x3149, flags, scenes, result) &&
-	       result.actions.size() == 1 && result.actions[0].kind == AgesEntryAction::kPlayMovie &&
-	       result.actions[0].media.equalsIgnoreCase("hs109ia.tsh") && result.actions[0].subtitle.size() == 793;
+	if (room == library.blocks.end() || !library.executeMenuChoice(*room, 1, 0x3149, flags, scenes, result) ||
+	    result.actions.size() != 1 || result.actions[0].kind != AgesEntryAction::kPlayMovie ||
+	    !result.actions[0].media.equalsIgnoreCase("hs109ia.tsh") || result.actions[0].subtitle.size() != 793)
+		return false;
+	if (clip)
+		*clip = Common::move(result.actions.front());
+	return true;
 }
 
 bool BlackDahliaEngine::verifyAgesFiles(Common::FSDirectory &data) {
@@ -2914,13 +2889,13 @@ bool BlackDahliaEngine::showTelephone(Common::FSDirectory &data, const Common::P
 				break;
 			case Action::kPlayMovie: {
 				const auto path = resolveDiscFile(data, section, listDiscSections(data), action.media, true);
-				if (path.empty() || !playSceneMovie(data, path))
+				if (path.empty() || !playSceneMovie(data, path, nullptr, action.subtitle))
 					return false;
 				draw();
 				break;
 			}
 			case Action::kSetSubtitle:
-				// Subtitle rendering for original movies is handled separately.
+				setSubtitleTiming(action.first);
 				break;
 			case Action::kSetNextNode:
 				// The containing fixed view selects the next panorama after returning.
@@ -3564,6 +3539,97 @@ private:
 	byte _transparent = 0;
 };
 
+class MovieSubtitles {
+public:
+	MovieSubtitles(Common::FSDirectory &data, const Common::String &text, uint startFrame) : _startFrame(startFrame) {
+		if (!ConfMan.getBool("subtitles") || text.empty() ||
+		    !_font.load(data, Common::Path("BDAHLIA/INTERFAC/SMALL.FNT")))
+			return;
+		_font.wordWrapText(Common::U32String(text, Common::kWindows1252), kSubtitleWidth - 10, _lines);
+		if (!_lines.empty())
+			_strip.create(kSubtitleWidth, kRows * kLineHeight, Graphics::PixelFormat::createFormatCLUT8());
+	}
+
+	bool active() const { return !_lines.empty(); }
+
+	void draw(OSystem &system, const byte *colors, uint frame, uint count) {
+		if (frame < _startFrame)
+			return;
+		// Native style 1 shows three lines under the 600x300 movie and scrolls
+		// through the remaining lines during the rest of the clip.
+		const uint last = _lines.size() > kRows ? _lines.size() - kRows : 0;
+		const uint remaining = count > _startFrame ? count - _startFrame : 0;
+		const uint interval = MAX<uint>(1, remaining / (last + 1));
+		const uint first = MIN(last, (frame - _startFrame) / interval);
+		const Graphics::Palette palette(colors, 256);
+		const byte ink = palette.findBestColor(255, 255, 255);
+		_strip.clear(palette.findBestColor(0, 0, 0));
+		for (uint row = 0; row < kRows && first + row < _lines.size(); ++row)
+			_font.drawString(_strip.surfacePtr(), _lines[first + row], 5, row * kLineHeight, kSubtitleWidth - 10, ink);
+		const int screenX = (kWidth - kSubtitleWidth) / 2;
+		system.copyRectToScreen(_strip.getPixels(), _strip.pitch, screenX, 395, _strip.w, _strip.h);
+		if (frame == _startFrame)
+			debug(1, "Black Dahlia: showing original movie subtitles from frame %u", frame);
+	}
+
+private:
+	static constexpr int kSubtitleWidth = 400;
+	static constexpr uint kRows = 3;
+	static constexpr uint kLineHeight = 14;
+	const uint _startFrame;
+	InterfaceFont _font;
+	Common::Array<Common::U32String> _lines;
+	Graphics::ManagedSurface _strip;
+};
+
+bool BlackDahliaEngine::playSceneMovie(Common::FSDirectory &data, const Common::Path &path, Common::Point *lastOrigin,
+                                       const Common::String &subtitle) {
+	const uint subtitleFrame = _subtitleFrame;
+	_subtitleFrame = 1;
+	if (path.baseName().hasSuffixIgnoreCase(".tsh"))
+		return playIavf(data, path, lastOrigin, subtitle, subtitleFrame);
+
+	Video::SmackerDecoder decoder;
+	decoder.setSoundType(Audio::Mixer::kSpeechSoundType);
+	if (!openSmacker(data, path, decoder))
+		return false;
+
+	MovieSubtitles captions(data, subtitle, subtitleFrame);
+	const bool cursorWasVisible = CursorMan.isVisible();
+	CursorMan.showMouse(false);
+	_system->fillScreen(0);
+	decoder.start();
+	uint displayed = 0;
+	const Graphics::Surface *lastFrame = nullptr;
+	while (!decoder.endOfVideo() && !interrupted()) {
+		if (decoder.needsUpdate()) {
+			if (const Graphics::Surface *frame = decoder.decodeNextFrame()) {
+				lastFrame = frame;
+				++displayed;
+				present(decoder, *frame, !captions.active());
+				if (captions.active()) {
+					captions.draw(*_system, decoder.getPalette(), displayed, decoder.getFrameCount());
+					_system->updateScreen();
+				}
+				if (lastOrigin)
+					*lastOrigin = Common::Point(MAX(0, (kWidth - frame->w) / 2), MAX(0, (kHeight - frame->h) / 2));
+			}
+		} else {
+			_system->delayMillis(5);
+		}
+	}
+	const bool completed = decoder.endOfVideo();
+	if (lastOrigin && captions.active() && lastFrame) {
+		_system->fillScreen(0);
+		present(decoder, *lastFrame);
+	}
+	decoder.stop();
+	CursorMan.showMouse(cursorWasVisible);
+	debug(1, "Black Dahlia: movie %s displayed %u frames, %u audio tracks, %s",
+	      path.baseName().c_str(), displayed, decoder.getAudioTrackCount(), completed ? "completed" : "skipped");
+	return displayed || !completed;
+}
+
 static Graphics::Palette prepareDialogPalette(Graphics::ManagedSurface &backdrop, const byte *sceneColors,
                                                byte *interfaceColors) {
 	const int firstInterfaceColor = 248;
@@ -4001,7 +4067,7 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 				break;
 			}
 			case AgesEntryAction::kSetSubtitle:
-				// Subtitle rendering for original movies is handled separately.
+				setSubtitleTiming(action.first);
 				break;
 			case AgesEntryAction::kCountFreightFiles:
 				if (!isFreightOfficeDetail(document) || !document.name.hasPrefixIgnoreCase("cabinet"))
@@ -4022,7 +4088,8 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 				                  ((document.name.equalsIgnoreCase("nsdrawer1") || document.name.equalsIgnoreCase("inv35")) &&
 				                   page.empty());
 				Common::Point topLeft(-1, -1);
-				if (path.empty() || !playSceneMovie(data, path, grab ? &topLeft : nullptr) || (grab && !grabOpening(topLeft)))
+				if (path.empty() || !playSceneMovie(data, path, grab ? &topLeft : nullptr, action.subtitle) ||
+				    (grab && !grabOpening(topLeft)))
 					return false;
 				break;
 			}
@@ -5368,7 +5435,7 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 			case AgesEntryAction::kPlayMovie: {
 				const auto path = resolveDiscFile(data, section, listDiscSections(data), action.media, true);
 				const bool retain = treasureRoom || (warehouse && action.media.equalsIgnoreCase("rc5l2ic2.tsh"));
-				if (path.empty() || !playSceneMovie(data, path, retain ? &movieOrigin : nullptr)) {
+				if (path.empty() || !playSceneMovie(data, path, retain ? &movieOrigin : nullptr, action.subtitle)) {
 					warning("Black Dahlia: could not play %s from %s", action.media.c_str(), section.toString().c_str());
 					return false;
 				}
@@ -5567,6 +5634,7 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 				break;
 			}
 			case AgesEntryAction::kSetSubtitle:
+				setSubtitleTiming(action.first);
 				break;
 			case AgesEntryAction::kPromptText:
 				promptLabel = action.media;
@@ -6094,6 +6162,7 @@ bool BlackDahliaEngine::applyViewEvent(Common::FSDirectory &data, const Common::
 	uint16 brightness = state.brightness;
 	Common::ScopedPtr<Audio::SeekableAudioStream> sample;
 	Common::Path movie;
+	Common::String subtitle;
 	const AgesBlock *detail = nullptr;
 	int fadeSteps = -1;
 	int lightTable = -1;
@@ -6138,7 +6207,7 @@ bool BlackDahliaEngine::applyViewEvent(Common::FSDirectory &data, const Common::
 			// together when the event completes.
 			break;
 		case AgesEntryAction::kSetSubtitle:
-			debug(2, "Black Dahlia: deferred subtitle timing %u", action.first);
+			setSubtitleTiming(action.first);
 			break;
 		case AgesEntryAction::kOpenDetail:
 			if (detail)
@@ -6160,6 +6229,7 @@ bool BlackDahliaEngine::applyViewEvent(Common::FSDirectory &data, const Common::
 			if (!movie.empty())
 				return false;
 			movie = resolveDiscFile(data, section, listDiscSections(data), action.media, true);
+			subtitle = action.subtitle;
 			if (movie.empty())
 				return false;
 			break;
@@ -6198,7 +6268,7 @@ bool BlackDahliaEngine::applyViewEvent(Common::FSDirectory &data, const Common::
 		_system->updateScreen();
 	}
 	const AgesFlags beforeDetail = _flags;
-	if (shouldQuit() || (!movie.empty() && !playSceneMovie(data, movie)) ||
+	if (shouldQuit() || (!movie.empty() && !playSceneMovie(data, movie, nullptr, subtitle)) ||
 	    (lightTable >= 0 && !showLightTable(data, section, lightTable != 0, testClick != nullptr)) ||
 	    (detail && !showScriptDetail(data, section, script, *detail, testClick)))
 		return false;
@@ -6359,8 +6429,10 @@ bool BlackDahliaEngine::pollBaggageTimer(Common::FSDirectory &data, const Common
 	}
 	for (const auto &action : result.actions) {
 		switch (action.kind) {
-		case AgesEntryAction::kWait:
 		case AgesEntryAction::kSetSubtitle:
+			setSubtitleTiming(action.first);
+			break;
+		case AgesEntryAction::kWait:
 		case AgesEntryAction::kCloseDetail:
 			break;
 		case AgesEntryAction::kStopSample:
@@ -6385,7 +6457,7 @@ bool BlackDahliaEngine::pollBaggageTimer(Common::FSDirectory &data, const Common
 			break;
 		case AgesEntryAction::kPlayMovie: {
 			const auto path = resolveDiscFile(data, section, listDiscSections(data), action.media, true);
-			if (path.empty() || !playSceneMovie(data, path))
+			if (path.empty() || !playSceneMovie(data, path, nullptr, action.subtitle))
 				return false;
 			break;
 		}
@@ -6508,8 +6580,14 @@ bool BlackDahliaEngine::walkScriptView(Common::FSDirectory &data, const Common::
 		_system->fillScreen(clear);
 		_system->updateScreen();
 	}
-	if (!playTransitionMovies(data, movies))
-		return false;
+	uint movieIndex = 0;
+	for (const auto &action : walk.actions) {
+		if (action.kind == AgesEntryAction::kSetSubtitle)
+			setSubtitleTiming(action.first);
+		else if (action.kind == AgesEntryAction::kPlayMovie &&
+		         (shouldQuit() || !playSceneMovie(data, movies[movieIndex++], nullptr, action.subtitle)))
+			return false;
+	}
 	_flags = Common::move(flags);
 	_sceneFlags = Common::move(sceneFlags);
 	next = Common::move(destination);
@@ -10702,7 +10780,7 @@ bool BlackDahliaEngine::applyEncounterAction(Common::FSDirectory &data, const Co
 	switch (action.kind) {
 	case AgesEntryAction::kPlayMovie: {
 		const auto path = resolveDiscFile(data, section, listDiscSections(data), action.media, true);
-		return !path.empty() && playSceneMovie(data, path);
+		return !path.empty() && playSceneMovie(data, path, nullptr, action.subtitle);
 	}
 	case AgesEntryAction::kPlaySample:
 	case AgesEntryAction::kPlayLoop: {
@@ -10736,6 +10814,7 @@ bool BlackDahliaEngine::applyEncounterAction(Common::FSDirectory &data, const Co
 		_system->fillScreen(action.first);
 		return true;
 	case AgesEntryAction::kSetSubtitle:
+		setSubtitleTiming(action.first);
 		return true;
 	default:
 		return false;
@@ -11565,7 +11644,7 @@ bool BlackDahliaEngine::visitDreamMovie(Common::FSDirectory &data, const AgesPan
 				_mixer->playStream(Audio::Mixer::kSFXSoundType, &effects, wave);
 			} else if (action.kind == AgesEntryAction::kPlayMovie) {
 				const auto path = resolveDiscFile(data, section, listDiscSections(data), action.media, true);
-				if (path.empty() || !playSceneMovie(data, path))
+				if (path.empty() || !playSceneMovie(data, path, nullptr, action.subtitle))
 					return false;
 			}
 		}
@@ -15297,7 +15376,7 @@ bool BlackDahliaEngine::runFinalEncounter(Common::FSDirectory &data, const Commo
 			switch (action.kind) {
 			case Action::kPlayMovie: {
 				const auto path = resolveDiscFile(data, section, discs, action.media, true);
-				if (path.empty() || !playSceneMovie(data, path))
+				if (path.empty() || !playSceneMovie(data, path, nullptr, action.subtitle))
 					return false;
 				break;
 			}
@@ -15311,6 +15390,8 @@ bool BlackDahliaEngine::runFinalEncounter(Common::FSDirectory &data, const Commo
 				break;
 			}
 			case Action::kSetSubtitle:
+				setSubtitleTiming(action.first);
+				break;
 			case Action::kEndGame:
 			case Action::kReturnToCaller:
 				break;
@@ -16224,7 +16305,7 @@ bool BlackDahliaEngine::runScriptChain(Common::FSDirectory &data, Common::String
 				switch (action.kind) {
 				case AgesEntryAction::kPlayMovie: {
 					const auto movie = resolveDiscFile(data, section, discs, action.media, true);
-					if (movie.empty() || !playSceneMovie(data, movie))
+					if (movie.empty() || !playSceneMovie(data, movie, nullptr, action.subtitle))
 						return false;
 					break;
 				}
@@ -16376,10 +16457,12 @@ bool BlackDahliaEngine::runScriptChain(Common::FSDirectory &data, Common::String
 				case AgesEntryAction::kSetHelp:
 					_helpText = action.first ? action.first : kDefaultHelpText;
 					break;
+				case AgesEntryAction::kSetSubtitle:
+					setSubtitleTiming(action.first);
+					break;
 				case AgesEntryAction::kSetToolbar:
 				case AgesEntryAction::kSetMapPause:
 				case AgesEntryAction::kSetMapUpdate:
-				case AgesEntryAction::kSetSubtitle:
 					debug(2, "Black Dahlia: deferred opening presentation setting %u (%u, %u)",
 					      uint(action.kind), action.first, action.second);
 					break;
@@ -17322,7 +17405,8 @@ bool BlackDahliaEngine::verifyIavfFiles(Common::FSDirectory &data) {
 	return !shortest.empty() && playSceneMovie(data, shortest);
 }
 
-bool BlackDahliaEngine::playIavf(Common::FSDirectory &data, const Common::Path &path, Common::Point *lastOrigin) {
+bool BlackDahliaEngine::playIavf(Common::FSDirectory &data, const Common::Path &path, Common::Point *lastOrigin,
+                                const Common::String &subtitle, uint subtitleFrame) {
 	Common::File file;
 	if (!file.open(path, data))
 		return false;
@@ -17330,6 +17414,12 @@ bool BlackDahliaEngine::playIavf(Common::FSDirectory &data, const Common::Path &
 	IavfMovie movie;
 	if (!movie.load(file))
 		return false;
+	MovieSubtitles captions(data, subtitle, subtitleFrame);
+	uint frameCount = 0;
+	if (captions.active())
+		for (const auto &segment : movie.segments)
+			frameCount += segment.frames.size();
+	uint displayed = 0;
 
 	const bool cursorWasVisible = CursorMan.isVisible();
 	CursorMan.showMouse(false);
@@ -17356,6 +17446,7 @@ bool BlackDahliaEngine::playIavf(Common::FSDirectory &data, const Common::Path &
 		}
 
 		_system->fillScreen(0);
+		const Graphics::Surface *lastFrame = nullptr;
 		for (const auto &packet : segment.frames) {
 			const uint32 due = movie.toMilliseconds(packet.audioPosition);
 			do {
@@ -17377,9 +17468,18 @@ bool BlackDahliaEngine::playIavf(Common::FSDirectory &data, const Common::Path &
 				CursorMan.showMouse(cursorWasVisible);
 				return false;
 			}
-			present(decoder, *frame);
+			lastFrame = frame;
+			present(decoder, *frame, !captions.active());
+			if (captions.active()) {
+				captions.draw(*_system, decoder.getPalette(), ++displayed, frameCount);
+				_system->updateScreen();
+			}
 			if (lastOrigin)
 				*lastOrigin = Common::Point(MAX(0, (kWidth - frame->w) / 2), MAX(0, (kHeight - frame->h) / 2));
+		}
+		if (lastOrigin && captions.active() && lastFrame && (skip || &segment == &movie.segments.back())) {
+			_system->fillScreen(0);
+			present(decoder, *lastFrame);
 		}
 	}
 
@@ -18024,6 +18124,14 @@ Common::Error BlackDahliaEngine::run() {
 		if (loadGameState(76).getCode() != Common::kNoError || !consumeLoadedGame(data, arrival) ||
 		    !verifyLibrary(data, &arrival))
 			result = Common::Error(Common::kUnknownError, "Impossibile riprendere la prova continua da CD1B.");
+	} else if (bootMode == 127) {
+		AgesEntryAction clip{AgesEntryAction::kPlayMovie, {}};
+		const auto section = readDiscSection(data, 2);
+		Common::Path path;
+		if (!section.empty() && verifyAgesSubtitles(data, &clip))
+			path = resolveDiscFile(data, section, listDiscSections(data), clip.media, true);
+		if (path.empty() || !playSceneMovie(data, path, nullptr, clip.subtitle))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare i sottotitoli della biblioteca.");
 	} else if (bootMode == 20) {
 		if (!verifySaves(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare i salvataggi.");

@@ -1,6 +1,6 @@
 # Stato del motore Black Dahlia
 
-Il motore è un'anteprima tecnica. La progressione completa, il finale e i salvataggi restano da verificare e implementare.
+Il motore riconosce i dati Windows esaminati. I collaudi coprono l'apertura continua fino a CD1B, diversi percorsi dei capitoli successivi, salvataggi e i rami del finale. Resta da verificare la partita completa dall'avvio ai titoli di coda.
 
 ## Funzionalità disponibili
 
@@ -790,3 +790,10 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - I record esterni di tipo 5 e le istruzioni `0x1b` e `0x1c` contengono a +7 il riferimento al testo del filmato o della voce. Nei dati italiani esaminati sono presenti 347 testi nei record esterni, 42 nei record `0x1b` e 5 nei `0x1c`. Alcuni testi sono vuoti perché la scena non ha una trascrizione nello script. Il motore conserva il riferimento risolto nell'azione multimediale.
 - Il modo 7 verifica i 793 byte originali trasmessi dalla scelta di Helen a `0x3149` in C09B, tramite il record esterno a `0x433f`. Build Windows Release x64 e rilevamento riusciti. Log in `%TEMP%/blackdahlia-tests-d2d878a5a64f4a3dbed5c958d5dfac4e`.
 - Riprendere dal disegno con `SMALL.FNT`. Il percorso Smacker a `0x4124e0` passa lo stile 1 a `0x413819`. La funzione `0x40822a` configura larghezza 400 e altezza −3 per il tipo di finestra sottotitoli `0x17`. Il gestore fa scorrere le righe nel tempo rimanente e riporta il ritardo al primo fotogramma alla fine del filmato.
+
+## Presentazione dei sottotitoli dei filmati
+
+- Con l'opzione Sottotitoli di ScummVM attiva, i filmati AGES mostrano i testi originali con `SMALL.FNT`. La disposizione usa tre righe larghe 400 pixel nella fascia sotto la finestra di dialogo. Le righe scorrono nel tempo rimanente e il comando SUBTITLE imposta il fotogramma iniziale con il fattore 15 del PE italiano. La routine di riproduzione ripristina il ritardo predefinito dopo ogni filmato.
+- Build Windows Release x64 `scummvm-l20-e3dcd4f801444230af628451236bfd3c.exe`, rilevamento e modi 7, 127, 12 e 17 riusciti in `%TEMP%/blackdahlia-tests-c7c3a0f3b33e4532b6193a2f3168f5c5`. La prova Windows del modo 127 ha verificato il testo visibile e lo scorrimento durante i 616 fotogrammi di HS109IA. Il collaudo del fascicolo ha verificato che il puntatore disegnato segua il mouse sul rapporto, sulla cartolina e nei due dettagli. Log in `%TEMP%/blackdahlia-live-cursor-k4t1cna1` e `%TEMP%/blackdahlia-live-cursor-7t4p3rcu`.
+- Anche la build del solo intervento sui sottotitoli `scummvm-l20-224ba6ed9b094d869eb4d686226fd786.exe` ha superato il rilevamento e i modi 7 e 127. Log in `%TEMP%/blackdahlia-tests-1fd95baf42714b86aee2b50ac6f36200`.
+- Restano la visualizzazione del testo delle voci WAV, la verifica visiva dei filmati IAVF con sottotitoli e il confronto con l'eseguibile originale.
