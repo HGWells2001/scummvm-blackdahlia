@@ -297,7 +297,8 @@ private:
 	bool verifyMeryloComplaint(Common::FSDirectory &data);
 	bool verifyPhotoHandoff(Common::FSDirectory &data, const AgesPanorama *arrival = nullptr, AgesPanorama *departure = nullptr);
 	bool verifyEncounter(Common::FSDirectory &data);
-	bool verifyEncounterApproach(Common::FSDirectory &data, const AgesPanorama *arrival = nullptr);
+	bool verifyEncounterApproach(Common::FSDirectory &data, const AgesPanorama *arrival = nullptr, bool alternate = false);
+	bool verifyEncounterAmmo(Common::FSDirectory &data);
 	bool verifyDresserLock(Common::FSDirectory &data, bool takeKey = false);
 	bool showDresserLock(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
 	                    const AgesBlock &detail, bool verifyOnly, uint depth);
@@ -11150,6 +11151,8 @@ bool BlackDahliaEngine::visitEncounter(Common::FSDirectory &data, const AgesPano
 		}
 		if (maskNumber ? (stopped && now - stopped >= wait) : now - started >= wait) {
 			movie.stop();
+			if (testHotspot)
+				return false;
 			return moveEncounter(data, current, script, Common::move(deadlinePlan), deadlineFlags, deadlineScenes, next, sound);
 		}
 
@@ -11204,6 +11207,9 @@ bool BlackDahliaEngine::visitEncounter(Common::FSDirectory &data, const AgesPano
 			}
 			if (result.view) {
 				movie.stop();
+				if (testHotspot && testShot < 0 &&
+				    (!flags.getValOrDefault(306) || !result.view->name.equalsIgnoreCase("loose")))
+					return false;
 				return moveEncounter(data, current, script, Common::move(result), flags, scenes, next, sound);
 			}
 			for (const auto &action : result.actions) {
@@ -11260,7 +11266,22 @@ bool BlackDahliaEngine::verifyEncounter(Common::FSDirectory &data) {
 	return true;
 }
 
-bool BlackDahliaEngine::verifyEncounterApproach(Common::FSDirectory &data, const AgesPanorama *arrival) {
+bool BlackDahliaEngine::verifyEncounterAmmo(Common::FSDirectory &data) {
+	const auto section = readDiscSection(data, 2);
+	const AgesPanorama current{Common::Path("BDAHLIA/SCRIPT/C10B.AEX"), section.appendComponent("C10S2.SMK"), 0x0b84};
+	AgesScript script;
+	if (section.empty() || !loadAgesScript(data, current.script, script))
+		return false;
+	const auto *view = findView(script, &current, current.media);
+	AgesPanorama next;
+	if (!view || !visitEncounter(data, current, script, *view, next, -1, 0x0c09) ||
+	    !next.script.empty() || _flags.getValOrDefault(121))
+		return false;
+	debug(1, "Black Dahlia: verified C10B's loss after all six shots missed");
+	return true;
+}
+
+bool BlackDahliaEngine::verifyEncounterApproach(Common::FSDirectory &data, const AgesPanorama *arrival, bool alternate) {
 	const auto section = readDiscSection(data, 2);
 	const AgesPanorama entrance = arrival ? *arrival :
 	    AgesPanorama{Common::Path("BDAHLIA/SCRIPT/C10B.AEX"), section.appendComponent("C10S1.SMK"), 0x0a0e};
@@ -11275,8 +11296,9 @@ bool BlackDahliaEngine::verifyEncounterApproach(Common::FSDirectory &data, const
 		warning("Black Dahlia: could not initialize C10B/N1");
 		return false;
 	}
-	const auto door = Common::find_if(n1->events.begin(), n1->events.end(), [](const AgesEvent &event) {
-		return event.offset == 0x0a96;
+	const uint16 doorOffset = alternate ? 0x0b37 : 0x0a96;
+	const auto door = Common::find_if(n1->events.begin(), n1->events.end(), [doorOffset](const AgesEvent &event) {
+		return event.offset == doorOffset;
 	});
 	AgesEntryResult transition;
 	EncounterAudio sound{_mixer, {}, {}};
@@ -11295,21 +11317,22 @@ bool BlackDahliaEngine::verifyEncounterApproach(Common::FSDirectory &data, const
 		return false;
 	_system->getPaletteManager()->setPalette(panorama.getPalette(), 0, 256);
 	if (!moveEncounter(data, entrance, script, Common::move(transition), flags, scenes, aim, sound, frame) ||
-	    aim.blockOffset != 0x0b84) {
-		warning("Black Dahlia: the C10B/N1 doorway did not lead to N2");
+	    aim.blockOffset != (alternate ? 0x0dea : 0x0b84)) {
+		warning("Black Dahlia: the C10B/N1 doorway did not lead to its original target");
 		return false;
 	}
 	const auto *first = findView(script, &aim, aim.media);
-	if (!first || !visitEncounter(data, aim, script, *first, moving, 1, 0x0c70) ||
-	    moving.blockOffset != 0x0ce6 || !_flags.getValOrDefault(301)) {
-		warning("Black Dahlia: the first hit in C10B/N2 did not lead to N2B");
+	const uint16 target = alternate ? 0x0ebf : 0x0c70;
+	if (!first || !visitEncounter(data, aim, script, *first, moving, 1, target) ||
+	    moving.blockOffset != (alternate ? 0x0f41 : 0x0ce6) || _flags.getValOrDefault(301) == alternate) {
+		warning("Black Dahlia: the C10B target did not lead to its timed panorama");
 		return false;
 	}
 	const auto *second = findView(script, &moving, moving.media);
 	if (!second || !visitEncounter(data, moving, script, *second, won, 1) ||
 	    !won.script.baseName().equalsIgnoreCase("c12a.aex") || !_flags.getValOrDefault(121))
 		return false;
-	debug(1, "Black Dahlia: verified C10B from N1 through both shots to C12A");
+	debug(1, "Black Dahlia: verified C10B from N1 through %s to C12A", alternate ? "N3 and N3B" : "N2 and N2B");
 	if (arrival) {
 		_savePanorama = won;
 		_saveAvailable = true;
@@ -18389,6 +18412,12 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 129) {
 		if (!verifyEncounterApproach(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il primo bersaglio di C10B.");
+	} else if (bootMode == 134) {
+		if (!verifyEncounterAmmo(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare l'esaurimento dei colpi di C10B.");
+	} else if (bootMode == 135) {
+		if (!verifyEncounterApproach(data, nullptr, true))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare il ramo N3 di C10B.");
 	} else if (bootMode == 30) {
 		if (!verifySecondCityMaps(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare le mappe WMAP2.");
