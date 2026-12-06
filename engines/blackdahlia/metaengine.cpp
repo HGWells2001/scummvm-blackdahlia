@@ -253,7 +253,7 @@ private:
 	void presentPanorama(const Graphics::Surface &frame, int offset, const Common::Array<PanoramaHotspot> *regions = nullptr,
 	                     int verticalOffset = -1);
 	MainMenuChoice runMainMenu(Common::FSDirectory &data, const Common::Point *testClick = nullptr);
-	int runSaveMenu(Common::FSDirectory &data, bool saving = false);
+	int runSaveMenu(Common::FSDirectory &data, Common::String *description = nullptr);
 	void showOriginalOptions(Common::FSDirectory &data);
 	ToolbarChoice runOriginalToolbar(Common::FSDirectory &data, const Common::Point &position);
 	void showSceneDetails(Common::FSDirectory &data, const Common::Array<Common::Path> &details);
@@ -16884,10 +16884,13 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 					break;
 				}
 				case ToolbarChoice::kSave: {
-					const int slot = runSaveMenu(data, true);
+					auto description = _savePanorama.script.baseName();
+					const int slot = runSaveMenu(data, &description);
 					if (slot >= 0) {
 						_saveAvailable = true;
-						saveGameState(slot, _savePanorama.script.baseName());
+						const auto saved = saveGameState(slot, description);
+						if (saved.getCode() != Common::kNoError)
+							warning("Black Dahlia: could not write save slot %d", slot);
 						_saveAvailable = false;
 					}
 					break;
@@ -17409,9 +17412,11 @@ MainMenuChoice BlackDahliaEngine::runMainMenu(Common::FSDirectory &data, const C
 	return MainMenuChoice::kExit;
 }
 
-int BlackDahliaEngine::runSaveMenu(Common::FSDirectory &data, bool saving) {
+int BlackDahliaEngine::runSaveMenu(Common::FSDirectory &data, Common::String *description) {
+	const bool saving = description != nullptr;
+	const Common::Path path("BDAHLIA/INTERFAC/SAVE");
 	Image::PCXDecoder background;
-	if (!loadSceneImage(data, Common::Path("BDAHLIA/INTERFAC/SAVE/SAVE.PCX"), background) ||
+	if (!loadSceneImage(data, path.appendComponent("SAVE.PCX"), background) ||
 	    background.getSurface()->w != kWidth || background.getSurface()->h != kHeight)
 		return -1;
 	ScriptMouse mouse(data);
@@ -17425,10 +17430,11 @@ int BlackDahliaEngine::runSaveMenu(Common::FSDirectory &data, bool saving) {
 			return -1;
 		caller.copyFrom(*screen);
 		_system->unlockScreen();
+		if (caller.format.bytesPerPixel != 1)
+			return -1;
 		_system->getPaletteManager()->grabPalette(callerColors, 0, 256);
 	}
 	auto saves = getMetaEngine()->listSaves(_targetName.c_str());
-	int newSlot = -1;
 	if (saving) {
 		for (int slot = 0; slot <= getMetaEngine()->getMaximumSaveSlot(); ++slot) {
 			if (slot == getAutosaveSlot() ||
@@ -17436,12 +17442,20 @@ int BlackDahliaEngine::runSaveMenu(Common::FSDirectory &data, bool saving) {
 				    return save.getSaveSlot() == slot;
 			    }) != saves.end())
 				continue;
-			newSlot = slot;
-			saves.push_back(SaveStateDescriptor(getMetaEngine(), slot, Common::String("Nuovo salvataggio")));
+			saves.push_back(SaveStateDescriptor(getMetaEngine(), slot, Common::String()));
 			break;
 		}
 	}
 	const auto &palette = background.getPalette();
+	Graphics::ManagedSurface photoBorders[2];
+	for (uint i = 0; i < ARRAYSIZE(photoBorders); ++i) {
+		Common::File file;
+		byte colors[256 * 3];
+		if (!file.open(path.appendComponent(Common::String::format("SAVE%u.BBM", i)), data) ||
+		    !loadPaddedPbm(file, photoBorders[i], colors))
+			return -1;
+		remapInterfaceBitmap(photoBorders[i], colors, palette, 255);
+	}
 	InterfaceFont font;
 	if (!font.load(data, Common::Path("BDAHLIA/INTERFAC/CASUAL.FNT")))
 		return -1;
@@ -17452,14 +17466,30 @@ int BlackDahliaEngine::runSaveMenu(Common::FSDirectory &data, bool saving) {
 	uint page = saving ? lastPage : 0;
 	const Common::Rect pageMarker(83, 94, 108, 165);
 	const auto card = [](uint index) {
-		const int x = 136 + (index % 3) * 160;
-		const int y = 10 + (index / 3) * 156;
-		return Common::Rect(x, y, x + 140, y + 145);
+		static const int columns[] = {138, 298, 456};
+		static const int rows[] = {11, 169, 325};
+		const int x = columns[index % 3];
+		const int y = rows[index / 3];
+		return Common::Rect(x, y, x + 136, y + 141);
 	};
-	Graphics::ManagedSurface frame;
-	const auto draw = [&]() {
-		frame.copyFrom(*background.getSurface());
-		font.drawString(frame.surfacePtr(), Common::String::format("%u", page + 1),
+	Graphics::ManagedSurface pageFrame, frame, pendingPhoto;
+	if (saving) {
+		pendingPhoto.create(120, 75, Graphics::PixelFormat::createFormatCLUT8());
+		byte translation[256];
+		for (uint i = 0; i < ARRAYSIZE(translation); ++i)
+			translation[i] = palette.findBestColor(callerColors[i * 3], callerColors[i * 3 + 1], callerColors[i * 3 + 2]);
+		for (int y = 0; y < pendingPhoto.h; ++y) {
+			auto *row = static_cast<byte *>(pendingPhoto.getBasePtr(0, y));
+			for (int x = 0; x < pendingPhoto.w; ++x)
+				row[x] = translation[caller.getPixel(x * caller.w / pendingPhoto.w, y * caller.h / pendingPhoto.h)];
+		}
+	}
+	const auto caption = [](const Common::Rect &box) {
+		return Common::Rect(box.left, box.top + 105, box.left + 150, box.top + 141);
+	};
+	const auto preparePage = [&]() {
+		pageFrame.copyFrom(*background.getSurface());
+		font.drawString(pageFrame.surfacePtr(), Common::String::format("%u", page + 1),
 		                pageMarker.left, pageMarker.top + 27, pageMarker.width(), paperInk, Graphics::kTextAlignCenter);
 		for (uint i = 0; i < pageSize && page * pageSize + i < saves.size(); ++i) {
 			const auto box = card(i);
@@ -17467,8 +17497,9 @@ int BlackDahliaEngine::runSaveMenu(Common::FSDirectory &data, bool saving) {
 			const auto info = getMetaEngine()->querySaveMetaInfos(_targetName.c_str(), save.getSaveSlot());
 			const auto *thumbnail = info.getThumbnail();
 			if (thumbnail && thumbnail->w && thumbnail->h && thumbnail->format.bytesPerPixel > 1) {
+				pageFrame.transBlitFrom(photoBorders[0], Common::Point(box.left, box.top), 255);
 				for (int y = 0; y < 75; ++y) {
-					auto *row = static_cast<byte *>(frame.getBasePtr(box.left + 10, box.top + 9 + y));
+					auto *row = static_cast<byte *>(pageFrame.getBasePtr(box.left + 8, box.top + 7 + y));
 					for (int x = 0; x < 120; ++x) {
 						byte r, g, b;
 						const uint32 pixel = thumbnail->getPixel(x * thumbnail->w / 120, y * thumbnail->h / 75);
@@ -17477,19 +17508,44 @@ int BlackDahliaEngine::runSaveMenu(Common::FSDirectory &data, bool saving) {
 					}
 				}
 			}
-			font.drawString(frame.surfacePtr(), Common::U32String(save.getDescription(), Common::kUtf8),
-			                box.left + 4, box.top + 107, box.width() - 8, ink, Graphics::kTextAlignCenter);
+			const auto text = caption(box);
+			font.drawString(pageFrame.surfacePtr(), Common::U32String(save.getDescription(), Common::kUtf8),
+			                text.left + 4, text.top + 2, box.width() - 8, ink, Graphics::kTextAlignCenter);
+		}
+	};
+	const uint nameLimit = 60;
+	int editing = -1;
+	uint caret = 0;
+	Common::U32String label;
+	const auto draw = [&]() {
+		frame.copyFrom(pageFrame);
+		if (editing >= 0) {
+			const auto box = card(editing);
+			const auto text = caption(box);
+			frame.transBlitFrom(photoBorders[1], Common::Point(box.left, box.top), 255);
+			frame.blitFrom(pendingPhoto, Common::Point(box.left + 8, box.top + 7));
+			frame.blitFrom(*background.getSurface(), text, Common::Point(text.left, text.top));
+			uint start = 0;
+			const int pen = text.left + 4;
+			const int width = text.width() - 10;
+			while (start < caret && font.getStringWidth(label.substr(start, caret - start)) >= width)
+				++start;
+			font.drawString(frame.surfacePtr(), label.substr(start), pen, text.top + 2, width, ink);
+			const int cursor = pen + font.getStringWidth(label.substr(start, caret - start));
+			frame.vLine(cursor, text.top + 2, text.top + font.getFontHeight() + 1, ink);
 		}
 		_system->getPaletteManager()->setPalette(palette);
 		_system->copyRectToScreen(frame.getPixels(), frame.pitch, 0, 0, frame.w, frame.h);
 		_system->updateScreen();
 	};
+	preparePage();
 	draw();
 	debug(1, "Black Dahlia: opened the original SAVE.PCX %s screen", saving ? "save" : "restore");
 	int pressed = -1;
 	const auto hit = [&](const Common::Point &pos) {
 		for (uint i = 0; i < pageSize && page * pageSize + i < saves.size(); ++i) {
-			if (card(i).contains(pos) && (!saving || saves[page * pageSize + i].getSaveSlot() == newSlot))
+			const auto &save = saves[page * pageSize + i];
+			if (card(i).contains(pos) && (!saving || (!save.getWriteProtectedFlag() && save.getSaveSlot() != getAutosaveSlot())))
 				return int(i);
 		}
 		return -1;
@@ -17500,6 +17556,39 @@ int BlackDahliaEngine::runSaveMenu(Common::FSDirectory &data, bool saving) {
 		updateSceneMusic();
 		Common::Event event;
 		while (!closed && _eventMan->pollEvent(event)) {
+			if (editing >= 0) {
+				if (event.type == Common::EVENT_RBUTTONUP ||
+				    (event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE)) {
+					editing = -1;
+					draw();
+				} else if (event.type == Common::EVENT_KEYDOWN) {
+					const auto key = event.kbd.keycode;
+					if (key == Common::KEYCODE_RETURN || key == Common::KEYCODE_KP_ENTER) {
+						if (!label.empty())
+							*description = label.encode(Common::kUtf8);
+						result = saves[page * pageSize + editing].getSaveSlot();
+						closed = true;
+					} else if (key == Common::KEYCODE_LEFT && caret) {
+						--caret;
+					} else if (key == Common::KEYCODE_RIGHT && caret < label.size()) {
+						++caret;
+					} else if (key == Common::KEYCODE_HOME) {
+						caret = 0;
+					} else if (key == Common::KEYCODE_END) {
+						caret = label.size();
+					} else if (key == Common::KEYCODE_BACKSPACE && caret) {
+						label.deleteChar(--caret);
+					} else if (key == Common::KEYCODE_DELETE && caret < label.size()) {
+						label.deleteChar(caret);
+					} else if (key < 256 && event.kbd.ascii >= 32 && event.kbd.ascii != 127 && label.size() < nameLimit &&
+					           !(event.kbd.flags & (Common::KBD_CTRL | Common::KBD_ALT | Common::KBD_META))) {
+						label.insertChar(event.kbd.ascii, caret++);
+					}
+					if (!closed)
+						draw();
+				}
+				continue;
+			}
 			if (event.type == Common::EVENT_RBUTTONUP ||
 			    (event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE)) {
 				closed = true;
@@ -17514,8 +17603,18 @@ int BlackDahliaEngine::runSaveMenu(Common::FSDirectory &data, bool saving) {
 				pressed = -1;
 			} else if (event.type == Common::EVENT_LBUTTONUP && pressed >= 0) {
 				if (hit(event.mouse) == pressed) {
-					result = saves[page * pageSize + pressed].getSaveSlot();
-					closed = true;
+					const auto &save = saves[page * pageSize + pressed];
+					if (saving) {
+						editing = pressed;
+						label = Common::U32String(save.getDescription(), Common::kUtf8).substr(0, nameLimit);
+						caret = label.size();
+						mouse.showDefault();
+						draw();
+						debug(1, "Black Dahlia: editing original save caption for slot %d", save.getSaveSlot());
+					} else {
+						result = save.getSaveSlot();
+						closed = true;
+					}
 				}
 				pressed = -1;
 			} else if (event.type == Common::EVENT_WHEELUP || event.type == Common::EVENT_WHEELDOWN ||
@@ -17526,6 +17625,7 @@ int BlackDahliaEngine::runSaveMenu(Common::FSDirectory &data, bool saving) {
 				if (next != page) {
 					page = next;
 					pressed = -1;
+					preparePage();
 					draw();
 				}
 			}

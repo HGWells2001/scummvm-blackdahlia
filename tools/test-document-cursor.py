@@ -9,6 +9,7 @@ Screenshots are compared in memory. ScummVM writes its log to a temporary direct
 import argparse
 import ctypes as c
 from ctypes import wintypes as w
+import gzip
 import os
 import pathlib
 import re
@@ -178,6 +179,21 @@ try:
         u.keybd_event(code, scan, 2, 0)
         time.sleep(0.35)
 
+    def save_caption_present(path, caption):
+        if not path.exists():
+            return False
+        data = path.read_bytes()
+        if data.startswith(b"\x1f\x8b"):
+            try:
+                data = gzip.decompress(data)
+            except EOFError:
+                return False
+        offset = int.from_bytes(data[-4:], "little")
+        if data[offset:offset + 6] != b"SVMCR\x00" or offset + 18 > len(data):
+            return False
+        length = data[offset + 17]
+        return data[offset + 18:offset + 18 + length].lower() == caption
+
     if args.telegram_save:
         def open_telegram():
             openings = content().count("opened the original INVENTOR.PCX")
@@ -277,7 +293,29 @@ try:
         toolbar(320, 279)
         wait_for(lambda: "opened the original SAVE.PCX save screen" in content())
         click(340, 55)
-        wait_for(lambda: any(p.name != "blackdahlia.077" for p in work.glob("blackdahlia.[0-9][0-9][0-9]")))
+        edit = wait_for(lambda: re.search(r"editing original save caption for slot (\d+)", content()))
+        new_save = work / f"blackdahlia.{int(edit.group(1)):03}"
+        for letter in "NOTA":
+            key(ord(letter))
+        key(0x0D)
+        wait_for(lambda: save_caption_present(new_save, b"nota"))
+        toolbar(320, 279)
+        wait_for(lambda: content().count("opened the original SAVE.PCX save screen") == 2)
+        click(180, 55)
+        wait_for(lambda: content().count("editing original save caption") == 2)
+        before_cancel = new_save.read_bytes()
+        key(0x08)
+        key(0x1B)
+        assert new_save.read_bytes() == before_cancel, "Cancelling changed the existing save"
+        click(180, 55)
+        wait_for(lambda: content().count("editing original save caption") == 3)
+        for _ in "nota":
+            key(0x08)
+        for letter in "TITOLO":
+            key(ord(letter))
+        key(0x0D)
+        wait_for(lambda: save_caption_present(new_save, b"titolo"))
+        assert len(list(work.glob("blackdahlia.[0-9][0-9][0-9]"))) == 2, "Overwriting created a new slot"
         toolbar(320, 261)
         wait_for(lambda: content().count("opened the original SAVE.PCX restore screen") == 2)
         click(180, 55)
@@ -291,7 +329,7 @@ try:
         click(555, 420)
         assert p.wait(timeout=8) == 0
         assert "blackdahlia_hotkey_2=k" in ini.read_text()
-        print("Original options, shortcuts, notebook, help, toolbar, save, restore, continue and exit verified.")
+        print("Original options, shortcuts, help, save naming, cancellation, overwrite and restore verified.")
     else:
         verify((290, 85), (350, 105))
         verify((305, 230), (400, 260))
