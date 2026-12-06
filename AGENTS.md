@@ -175,7 +175,7 @@
 
 - Il modo 173 apre la cassa P59 per il test Windows tools/test-document-cursor.py con --winslow-crate. La prova usa i 19 clic e passa dalle due viste interne prima di verificare JP5T3E. Dopo modifiche a P59 esegui anche il modo 92.
 
-- Per la soluzione di P2 col mouse passa `--rune-solution PERCORSO/mode-75.log` a tools/test-document-cursor.py. Rigenera il log con il modo 75 della stessa build per usare le coordinate dei 24 tasselli e alloggiamenti della proiezione corrente.
+- Per la soluzione di P2 col mouse passa `--rune-solution PERCORSO/mode-75.log` a tools/test-document-cursor.py. Rigenera il log con il modo 75 della stessa build per usare le coordinate dei 24 tasselli e alloggiamenti della proiezione corrente. Il modo 75 verifica anche un simbolo visibile sulla faccia esterna di ciascuna sede.
 
 - I modi 164 e 165 riprendono da blackdahlia.053 con -SaveFixture. Il 164 verifica telefono, espresso e indagine sulle spedizioni e scrive .052. Il 165 prosegue con museo, Ike, polizia e Lizzie fino a CD6A e scrive .051. Usa almeno 1100 secondi per includere tutti i dialoghi e i filmati del modo 165.
 

@@ -1138,3 +1138,12 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - Il controllo della build precedente trova 9 pixel di telo e nessuna linea nel campione centrale, come atteso per la faccia piena errata. La build corretta ha superato i controlli del reticolo, di quattro simboli campione, della rotazione e del trascinamento con SDL Surface e OpenGL. Log in %TEMP%/blackdahlia-live-cursor-lucgslfg, %TEMP%/blackdahlia-live-cursor-ts5gb7r7 e %TEMP%/blackdahlia-live-cursor-86ri_wzk.
 - La soluzione con tutti i 24 trascinamenti reali è riuscita in %TEMP%/blackdahlia-live-cursor-36dxivj_. Build Windows Release x64, rilevamento, modi 7, 20 e 75 e avvio da salvataggio riusciti in %TEMP%/blackdahlia-tests-d2da13e0676144f3ba4a2c537c37c5fa.
 - Il modo 74 sulla build pubblicata ha ripetuto il percorso di E13, l’uso della gemma, la raccolta del pugnale e l’ingresso in E14 dopo CIN414A. Log in %TEMP%/blackdahlia-tests-6ad78f549cef49308d3e67e90e499c5a.
+
+
+## Orientamento delle rune montate in P2
+
+- Nei dati italiani la normale della faccia decorata del tassello sciolto punta quasi nel verso opposto alla normale della sua sede. Per il tassello montato il renderer usa il contorno della sede in `GEM.GS` e proietta la texture originale lungo i suoi assi esterni. Il reticolo resta visibile nelle sedi vuote. Le posizioni salvate e la soluzione ciclica sono invariate.
+- La build separata Windows Release x64 ha superato il rilevamento, l’avvio da salvataggio e i modi 7, 20 e 75. Il modo 75 ruota ciascuna delle 24 sedi verso la camera e verifica che al suo interno si vedano i pixel dorati del tassello, poi risolve P2 con una rotazione diversa da zero. Log in `%TEMP%/blackdahlia-tests-3950957164ea40e88f34a8f568952ea0`.
+- Il modo 74 ha verificato l’uso della gemma in E13, la raccolta del pugnale e l’ingresso in E14 dopo i filmati originali. Log in `%TEMP%/blackdahlia-tests-07300280277243cabc0421e87c6759c6`.
+- La ripetizione dei 24 trascinamenti sul desktop Windows è da completare con la finestra di ScummVM in primo piano. Il test si è fermato quando ha perso il focus.
+- Gli indirizzi dell’aggancio nell’eseguibile italiano e il metodo di proiezione sono in `docs/ages-expressions.md`. Per il confronto con l’originale restano la luce sulle facce e la fedeltà della rotazione a piccoli incrementi.

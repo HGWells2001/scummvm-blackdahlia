@@ -184,6 +184,11 @@ struct RuneRotation {
 		        cosPitch * point.y - sinPitch * z,
 		        sinPitch * point.y + cosPitch * z};
 	}
+
+	static RuneRotation facing(const RuneVector &normal) {
+		return RuneRotation(std::atan2(normal.y, std::sqrt(normal.x * normal.x + normal.z * normal.z)),
+		                    std::atan2(-normal.x, normal.z));
+	}
 };
 
 struct RuneVertexOnScreen {

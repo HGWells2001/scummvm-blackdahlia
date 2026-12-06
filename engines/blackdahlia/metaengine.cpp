@@ -5751,10 +5751,8 @@ bool BlackDahliaEngine::showRunePuzzle(Common::FSDirectory &data, AgesFlags &fla
 	static const byte stoneColors[] = {205, 192, 186};
 	const auto slotAt = [&](const Common::Point &pos) {
 		const int object = raster.objectAt(pos);
-		if (object >= 24 && object < 48) {
-			const int facet = object - 24;
-			return (2 - facet / 8) * 8 + 7 - facet % 8;
-		}
+		if (object >= 24 && object < 48)
+			return 47 - object;
 		return object >= 0 && object < 24 ? _runeSlots[object] : -1;
 	};
 	const float angleUnit = float(2 * M_PI / kRuneYawPeriod);
@@ -5763,6 +5761,17 @@ bool BlackDahliaEngine::showRunePuzzle(Common::FSDirectory &data, AgesFlags &fla
 	Common::Point angles = _runeAngles.x == kRuneUnsetPitch ? initialAngles : _runeAngles;
 	const float actorScale = 4;
 	Common::Array<RuneRotation> looseRotations;
+	struct FaceBounds {
+		float minX = 1e20f, minY = 1e20f, maxX = -1e20f, maxY = -1e20f;
+		void include(const RuneVector &point) {
+			minX = MIN(minX, point.x);
+			minY = MIN(minY, point.y);
+			maxX = MAX(maxX, point.x);
+			maxY = MAX(maxY, point.y);
+		}
+	};
+	FaceBounds socketBounds[ARRAYSIZE(pieces)];
+	Common::Array<RuneRotation> socketRotations;
 	RuneMapping faceMappings[ARRAYSIZE(pieces)];
 	for (uint i = 0; i < ARRAYSIZE(pieces); ++i) {
 		const auto &part = pieces[i].parts.front();
@@ -5796,19 +5805,28 @@ bool BlackDahliaEngine::showRunePuzzle(Common::FSDirectory &data, AgesFlags &fla
 		const float scaleV = (textures[i].h - 1) / (maxV - minV);
 		faceMappings[i] = {(axes->uOrigin - minU) * scaleU, axes->ux * scaleU, axes->uy * scaleU, axes->uz * scaleU,
 		                   (axes->vOrigin - minV) * scaleV, axes->vx * scaleV, axes->vy * scaleV, axes->vz * scaleV};
-		looseRotations.push_back(RuneRotation(std::atan2(normal.y, std::sqrt(normal.x * normal.x + normal.z * normal.z)),
-		                                    std::atan2(-normal.x, normal.z)));
+		looseRotations.push_back(RuneRotation::facing(normal));
+		const auto &socket = gem.parts[23 - i];
+		socketRotations.push_back(RuneRotation::facing(socket.normals[socket.faces.front().normal]));
+		for (const auto &vertex : socket.vertices)
+			socketBounds[i].include(socketRotations[i].apply(vertex));
+		if (socketBounds[i].maxX <= socketBounds[i].minX || socketBounds[i].maxY <= socketBounds[i].minY)
+			return false;
 	}
 	int dragged = -1;
 	bool rotating = false;
 	Common::Point pointer = _eventMan->getMousePos();
 	const auto render = [&](const RunePart &part, const RuneVector &translation, const Common::Point &origin,
-	                       const RuneRotation &rotation, float distance, int8 object, bool wireframe = false) {
+	                       const RuneRotation &rotation, float distance, int8 object, bool wireframe = false, int slot = -1) {
 		for (const auto &face : part.faces) {
 			const auto &material = part.materials[face.material];
 			const RuneMapping *mapping = &part.mappings[material.mapping];
 			const Graphics::Surface *texture = nullptr;
-			if (material.texture && !wireframe) {
+			const auto light = rotation.apply(part.normals[face.normal]);
+			if (slot >= 0) {
+				if (light.z > 0)
+					texture = textures[object].surfacePtr();
+			} else if (material.texture && !wireframe) {
 				const auto &name = part.textures[material.texture - 1];
 				for (uint i = 0; i < textureNames.size(); ++i) {
 					if (textureNames[i].equalsIgnoreCase(name)) {
@@ -5819,7 +5837,6 @@ bool BlackDahliaEngine::showRunePuzzle(Common::FSDirectory &data, AgesFlags &fla
 					}
 				}
 			}
-			const auto light = rotation.apply(part.normals[face.normal]);
 			const int shade = CLIP(int((light.x + light.y + light.z * 0.5f) / 12000) + 1, 0, 2);
 			const byte color = stoneColors[shade];
 			RuneVertexOnScreen projected[3];
@@ -5832,10 +5849,19 @@ bool BlackDahliaEngine::showRunePuzzle(Common::FSDirectory &data, AgesFlags &fla
 					visible = false;
 					break;
 				}
+				float u = mapping->u(local), v = mapping->v(local);
+				if (slot >= 0 && texture) {
+					// A seated rune fills the original socket face. Use its outward axes
+					// so the symbol stays upright and the pieces share the gem's edges.
+					const auto point = socketRotations[slot].apply(local);
+					const auto &bounds = socketBounds[slot];
+					u = (point.x - bounds.minX) * (MIN<int>(texture->w, 64) - 1) / (bounds.maxX - bounds.minX);
+					v = (bounds.maxY - point.y) * (texture->h - 1) / (bounds.maxY - bounds.minY);
+				}
 				projected[corner] = {
 					center.x + ((origin.x - center.x) * distance + focalX * camera.x * actorScale) / depth,
 					center.y + ((origin.y - center.y) * distance - focalY * camera.y * actorScale) / depth,
-					1 / depth, mapping->u(local), mapping->v(local)
+					1 / depth, u, v
 				};
 			}
 			if (visible)
@@ -5847,27 +5873,71 @@ bool BlackDahliaEngine::showRunePuzzle(Common::FSDirectory &data, AgesFlags &fla
 		raster.clear();
 		const RuneRotation model(angles.x * angleUnit, angles.y * angleUnit);
 		const RuneVector zero{};
-		for (uint part = 0; part < gem.parts.size(); ++part)
-			render(gem.parts[part], zero, gemPosition, model, gemDepth, 24 + part, true);
+		int occupants[ARRAYSIZE(pieces)];
+		Common::fill(occupants, occupants + ARRAYSIZE(occupants), -1);
+		for (uint i = 0; i < ARRAYSIZE(pieces); ++i) {
+			if (int(i) != dragged && _runeSlots[i] >= 0)
+				occupants[_runeSlots[i]] = i;
+		}
+		for (uint part = 0; part < gem.parts.size(); ++part) {
+			const int slot = 23 - int(part);
+			if (slot < 0 || occupants[slot] < 0)
+				render(gem.parts[part], zero, gemPosition, model, gemDepth, 24 + part, true);
+		}
+		for (uint slot = 0; slot < ARRAYSIZE(occupants); ++slot) {
+			if (occupants[slot] >= 0)
+				render(gem.parts[23 - slot], zero, gemPosition, model, gemDepth, occupants[slot], false, slot);
+		}
 		for (const auto &part : tip.parts)
 			render(part, part.center, gemPosition, model, gemDepth, 48);
 		for (uint i = 0; i < ARRAYSIZE(pieces); ++i) {
 			if (int(i) == dragged)
 				continue;
 			const auto &part = pieces[i].parts.front();
-			if (_runeSlots[i] < 0) {
+			if (_runeSlots[i] < 0)
 				render(part, zero, _runePositions[i] - savedOffset, looseRotations[i], freeDepth, i);
-			} else {
-				const int angle = _runeSlots[i] % 8 - i % 8;
-				const float offset = angle * float(M_PI / 4);
-				render(part, part.center, gemPosition, RuneRotation(angles.x * angleUnit, angles.y * angleUnit + offset), gemDepth, i);
-			}
 		}
 		if (dragged >= 0 && showCarried)
 			render(pieces[dragged].parts.front(), zero, pointer, looseRotations[dragged], freeDepth - 40000, dragged);
 	};
 	renderPuzzle();
 	if (verifyOnly) {
+		const auto originalAngles = angles;
+		const Common::Rect gemArea(180, 130, 320, 295);
+		Common::Array<Common::Point> socketPixels;
+		for (uint slot = 0; slot < ARRAYSIZE(pieces); ++slot) {
+			const uint piece = slot / 8 * 8 + (slot + 3) % 8;
+			const auto &facing = socketRotations[slot];
+			angles.x = CLIP(int(std::round(std::atan2(facing.sinPitch, facing.cosPitch) / angleUnit)),
+			                -kRunePitchLimit, kRunePitchLimit);
+			angles.y = wrapYaw(int(std::round(std::atan2(facing.sinYaw, facing.cosYaw) / angleUnit)));
+			renderPuzzle();
+			socketPixels.clear();
+			for (int y = gemArea.top; y < gemArea.bottom; ++y) {
+				for (int x = gemArea.left; x < gemArea.right; ++x) {
+					const Common::Point point(x, y);
+					if (slotAt(point) == int(slot))
+						socketPixels.push_back(point);
+				}
+			}
+			_runeSlots[piece] = slot;
+			renderPuzzle();
+			uint visibleGlyph = 0;
+			for (const auto &point : socketPixels) {
+				if (raster.objectAt(point) != int(piece))
+					continue;
+				byte r, g, b;
+				palette.get(*static_cast<const byte *>(display.getBasePtr(point.x, point.y)), r, g, b);
+				visibleGlyph += r > 148 && g > 103 && b < 88;
+			}
+			_runeSlots[piece] = -1;
+			if (visibleGlyph < 12) {
+				warning("Black Dahlia: rune %u in socket %u shows only %u glyph pixels", piece, slot, visibleGlyph);
+				return false;
+			}
+		}
+		angles = originalAngles;
+		debug(1, "Black Dahlia: verified an outward-facing rune glyph in every P2 socket");
 		const auto coveredPoint = [&](const Common::Point &middle, int radius, int object, bool socket) {
 			const auto hitAt = [&](const Common::Point &point) { return socket ? slotAt(point) : raster.objectAt(point); };
 			Common::Point best(-1, -1);

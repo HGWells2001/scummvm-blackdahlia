@@ -946,11 +946,19 @@ try:
                 u.mouse_event(0x0800, 0, 0, 120, 0)
                 time.sleep(0.10)
             u.mouse_event(0x0002, 0, 0, 0, 0)
-            move(int(target_x), int(target_y))
-            u.mouse_event(0x0004, 0, 0, 0, 0)
+            try:
+                move(int(target_x), int(target_y))
+            finally:
+                u.mouse_event(0x0004, 0, 0, 0, 0)
             time.sleep(0.12)
+        move(470, 435)
+        assembled = capture()
+        gem_area = (*position(185, 140), *position(315, 290))
+        gold = sum(r > 148 and g > 103 and b < 88 for r, g, b in assembled.crop(gem_area).convert("RGB").getdata())
+        assert gold > 100, "The mounted runes should expose their gold faces"
         key(0x1B)
         wait_for(lambda: "assembled the original P2 rune gemstone" in content())
+        assembled.save(work / "rune-board-assembled.png")
         click(585, 384)
         click(523, 27)
         click(571, 413)
