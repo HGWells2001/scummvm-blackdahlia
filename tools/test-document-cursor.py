@@ -39,6 +39,7 @@ fixtures.add_argument("--inventory-scroll", action="store_true", help="test the 
 fixtures.add_argument("--window-shutter", action="store_true", help="test the original P29 shutter drag")
 fixtures.add_argument("--pipe-valves", action="store_true", help="test the original P32 valve drag and solution")
 fixtures.add_argument("--antechamber-bars", action="store_true", help="test the original P34 lever clicks and bars")
+fixtures.add_argument("--text-prompt", choices=("phone", "conductor"), help="test the original typed response")
 args = parser.parse_args()
 if args.telegram_save and (args.fullscreen or args.backend != "opengl"):
     parser.error("The P68 inventory test uses a windowed OpenGL build")
@@ -90,6 +91,10 @@ elif args.pipe_valves:
 elif args.antechamber_bars:
     startup = "--boot-param=150"
     ready = "opened original P34 antechamber bars"
+elif args.text_prompt:
+    style = 2 if args.text_prompt == "phone" else 1
+    startup = "--boot-param=166" if style == 2 else "--boot-param=167"
+    ready = f"opened original AGES text input in style {style}"
 p = subprocess.Popen(
     [args.exe, f"--path={args.data}", f"--config={ini}", f"--savepath={work}",
      f"--logfile={log}", "--debuglevel=1",
@@ -98,8 +103,8 @@ p = subprocess.Popen(
 )
 
 
-def wait_for(predicate):
-    for _ in range(240):
+def wait_for(predicate, timeout=24):
+    for _ in range(int(timeout * 10)):
         if p.poll() is not None:
             raise RuntimeError("ScummVM exited")
         value = predicate()
@@ -131,7 +136,7 @@ def content():
 camera = None
 try:
     hwnd = wait_for(window)
-    wait_for(lambda: ready in content())
+    wait_for(lambda: ready in content(), timeout=260 if args.text_prompt else 24)
     if u.GetForegroundWindow() != hwnd:
         u.keybd_event(0x12, 0, 0, 0)
         u.keybd_event(0x12, 0, 2, 0)
@@ -329,6 +334,30 @@ try:
         assert p.wait(timeout=8) == 0
         assert "solved original P32 pipe valves" in content()
         print("Original P32 tested with the mouse, including the stop, gauge changes and full solution.")
+    elif args.text_prompt:
+        if style == 2:
+            key(0x1B)
+            wait_for(lambda: content().count(ready) == 2, timeout=180)
+        layout = re.findall(r"text input in style \d at \((\d+),(\d+)\), (\d+)x(\d+)", content())
+        x, y, width, height = (int(value) for value in layout[-1])
+        assert y == (450 if style == 2 else 395) and height == 30
+        assert abs(2 * x + width - 640) <= 1
+        move(600, 300)
+        # Ignore the first few pixels where the empty input caret blinks.
+        typed_area = (*position(x + 12, y + 14), *position(x + width, y + height))
+        title_area = (*position(x, y), *position(x + width, y + 13))
+        before = capture()
+        key(0x58)
+        key(0x08)
+        phrase = "LOUIE FISCHTERWALD" if style == 2 else "MATT COLLINS"
+        for character in phrase:
+            key(ord(character))
+        after = capture()
+        assert ImageChops.difference(before.crop(typed_area), after.crop(typed_area)).getbbox(), "Typed response was not drawn"
+        assert not ImageChops.difference(before.crop(title_area), after.crop(title_area)).getbbox(), "Prompt title changed"
+        key(0x0D)
+        assert p.wait(timeout=180) == 0
+        print(f"Original style {style} displayed typed input and accepted the edited answer.")
     elif args.antechamber_bars:
         bar = (*position(314, 81), *position(358, 117))
         verify((190, 130), (430, 250))

@@ -697,7 +697,7 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 			if (!call || size != 8 || record[5] > 1 || READ_LE_UINT16(record + 6) != 2 - record[5] ||
 			    !readLiteral(READ_LE_UINT16(record + 3), label) || label.empty())
 				return false;
-			pending.actions.push_back({AgesEntryAction::kPromptText, Common::move(label)});
+			pending.actions.push_back({AgesEntryAction::kPromptText, Common::move(label), READ_LE_UINT16(record + 6)});
 			suspend = {AgesCall::kTextPrompt, pc->offset, init.offset, READ_LE_UINT16(record + 3), choiceEnd};
 			break;
 		}

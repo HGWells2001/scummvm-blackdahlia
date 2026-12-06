@@ -41,8 +41,6 @@
 #include "graphics/surface.h"
 #include "gui/chooser.h"
 #include "gui/message.h"
-#include "gui/widget.h"
-#include "gui/widgets/edittext.h"
 #include "image/iff.h"
 #include "image/pcx.h"
 #include "video/smk_decoder.h"
@@ -288,7 +286,7 @@ private:
 	bool verifySaves(Common::FSDirectory &data);
 	bool verifyLibrary(Common::FSDirectory &data, const AgesPanorama *arrival = nullptr, AgesPanorama *departure = nullptr);
 	bool verifyContinuousDepot(Common::FSDirectory &data, const AgesPanorama &library);
-	bool verifyDepotPhone(Common::FSDirectory &data, bool continuous = false);
+	bool verifyDepotPhone(Common::FSDirectory &data, bool continuous = false, bool liveReply = false);
 	bool verifyHolyCard(Common::FSDirectory &data, bool continuous = false);
 	bool inspectInventoryDocument(Common::FSDirectory &data, uint16 item, bool verifyOnly = false);
 	uint16 chooseInventoryItem(Common::FSDirectory &data, AgesFlags &flags, const Common::String &target = {});
@@ -349,7 +347,7 @@ private:
 	bool verifyChurchDialogue(Common::FSDirectory &data);
 	bool verifyAirBase(Common::FSDirectory &data, bool trunkOnly);
 	bool verifyFirstTrain(Common::FSDirectory &data, bool throughSleepers);
-	bool verifyBaggageCar(Common::FSDirectory &data, bool afterCabin);
+	bool verifyBaggageCar(Common::FSDirectory &data, bool afterCabin, bool liveReply = false);
 	bool verifyBaggageTimer(Common::FSDirectory &data, bool escape);
 	bool verifyConductorDesk(Common::FSDirectory &data);
 	bool verifyWinslowCabin(Common::FSDirectory &data, bool wrongDoors);
@@ -473,6 +471,8 @@ private:
 	                      const AgesBlock &detail, const Common::Point *testClick, uint depth = 0, int testEvent = -1);
 	bool showTaskList(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags, uint16 flag);
 	bool showLightTable(Common::FSDirectory &data, const Common::Path &section, bool red, bool verifyOnly);
+	bool showTextPrompt(Common::FSDirectory &data, const Common::String &label, uint16 style,
+	                    Common::String &reply, const char *testReply = nullptr);
 	bool showTelephone(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
 	                   const AgesBlock &phone, const char *testDial = nullptr, const char *testReply = nullptr);
 	bool visitDepotPhone(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
@@ -2770,34 +2770,6 @@ bool BlackDahliaEngine::showSatchel(Common::FSDirectory &data, const Common::Pat
 	return false;
 }
 
-class TelephoneReplyDialog : public GUI::Dialog {
-public:
-	TelephoneReplyDialog(OSystem *system, const Common::String &label)
-		: GUI::Dialog((system->getOverlayWidth() - 236) / 2, (system->getOverlayHeight() - 86) / 2, 236, 86) {
-		new GUI::StaticTextWidget(this, 10, 8, 216, 18, Common::U32String(label, Common::kWindows1252), Graphics::kTextAlignCenter);
-		_field = new GUI::EditTextWidget(this, 10, 28, 216, 20, {}, {}, 0, kConfirm);
-		new GUI::ButtonWidget(this, 80, 54, 76, 22, Common::U32String("OK"), {}, kConfirm);
-	}
-
-	Common::String prompt() {
-		return runModal() == 1 ? _field->getEditString().encode(Common::kWindows1252) : Common::String();
-	}
-
-protected:
-	void handleCommand(GUI::CommandSender *sender, uint32 command, uint32 data) override {
-		if (command == kConfirm) {
-			setResult(1);
-			close();
-		} else {
-			GUI::Dialog::handleCommand(sender, command, data);
-		}
-	}
-
-private:
-	enum { kConfirm = 1 };
-	GUI::EditTextWidget *_field;
-};
-
 bool BlackDahliaEngine::showTelephone(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
                                      const AgesBlock &phone, const char *testDial, const char *testReply) {
 	using Action = AgesEntryAction;
@@ -3009,11 +2981,13 @@ bool BlackDahliaEngine::showTelephone(Common::FSDirectory &data, const Common::P
 				if (response.actions.empty() || response.actions.back().kind != Action::kPromptText)
 					return false;
 				const auto label = response.actions.back().media;
+				const uint16 style = response.actions.back().first;
 				response.actions.pop_back();
 				if (!play(response))
 					return false;
-				const auto reply = testReply ? Common::String(testReply) : TelephoneReplyDialog(_system, label).prompt();
-				if (shouldQuit() || !script.resumeCall(phone, prompt, flags, scenes, response, nullptr, &reply))
+				Common::String reply;
+				if (!showTextPrompt(data, label, style, reply, testReply) ||
+				    !script.resumeCall(phone, prompt, flags, scenes, response, nullptr, &reply))
 					return false;
 				draw();
 			}
@@ -3531,6 +3505,13 @@ public:
 		return glyph ? glyph->width + glyph->x + 1 : _space;
 	}
 
+	int averageCharWidth() const {
+		int width = 0;
+		for (const auto &glyph : _glyphs)
+			width += glyph.width + glyph.x + 1;
+		return (width + _space) / int(_glyphs.size());
+	}
+
 	void drawChar(Graphics::Surface *dst, uint32 chr, int x, int y, uint32 color) const override {
 		const Glyph *glyph = findGlyph(chr);
 		if (!glyph)
@@ -3681,6 +3662,134 @@ static Graphics::Palette prepareDialogPalette(Graphics::ManagedSurface &backdrop
 	}
 	memcpy(interfaceColors, sceneColors, firstInterfaceColor * 3);
 	return Graphics::Palette(interfaceColors, 256);
+}
+
+bool BlackDahliaEngine::showTextPrompt(Common::FSDirectory &data, const Common::String &label, uint16 style,
+                                     Common::String &reply, const char *testReply) {
+	const Common::Path path("BDAHLIA/INTERFAC");
+	InterfaceFont font;
+	Common::File paletteFile;
+	Graphics::ManagedSurface paletteTile, background, backdrop, frame;
+	byte sceneColors[256 * 3], interfaceColors[256 * 3];
+	if ((style != 1 && style != 2) || !font.load(data, path.appendComponent("SMALL.FNT")) ||
+	    !paletteFile.open(path.appendComponent("DBMENU0.BBM"), data) ||
+	    !loadPaddedPbm(paletteFile, paletteTile, interfaceColors))
+		return false;
+	const auto *screen = _system->lockScreen();
+	if (!screen)
+		return false;
+	background.copyFrom(*screen);
+	_system->unlockScreen();
+	if (background.format.bytesPerPixel != 1)
+		return false;
+	_system->getPaletteManager()->grabPalette(sceneColors, 0, 256);
+	backdrop.copyFrom(background);
+	const auto palette = prepareDialogPalette(backdrop, sceneColors, interfaceColors);
+
+	// Opcode 0x19 uses the borderless SMALL.FNT style and allows 60 input bytes.
+	const uint limit = 60;
+	const int lineHeight = 14;
+	const int height = 2 * lineHeight + 2;
+	const int top = MIN(style == 2 ? kHeight - 20 : 395, kHeight - height);
+	const Common::U32String title(label, Common::kWindows1252);
+	const int ink = 254, caretInk = 248;
+	const int margin = 2;
+	const int fieldWidth = font.averageCharWidth() * (int(limit) + 1) + 2 * margin;
+	const int width = MIN(kWidth, MAX(font.getStringWidth(title) + 10, fieldWidth));
+	const int left = (kWidth - width) / 2;
+	const int textX = left + margin;
+	const int textY = top + lineHeight;
+	const int textWidth = width - 2 * margin;
+	Common::U32String value;
+	uint caret = 0, first = 0;
+	uint32 caretTime = _system->getMillis();
+	bool caretVisible = true;
+	const auto draw = [&]() {
+		frame.copyFrom(backdrop);
+		font.drawString(frame.surfacePtr(), title, left, top, width, ink, Graphics::kTextAlignCenter);
+		while (first < caret && font.getStringWidth(value.substr(first, caret - first)) >= textWidth)
+			++first;
+		font.drawString(frame.surfacePtr(), value.substr(first), textX, textY, textWidth, ink, Graphics::kTextAlignLeft, 0, false);
+		if (caretVisible) {
+			const int x = textX + font.getStringWidth(value.substr(first, caret - first));
+			frame.vLine(x, textY + 1, textY + font.getFontHeight() - 1, caretInk);
+		}
+		_system->copyRectToScreen(frame.getPixels(), frame.pitch, 0, 0, frame.w, frame.h);
+		_system->updateScreen();
+	};
+
+	_system->getPaletteManager()->setPalette(palette);
+	draw();
+	debug(1, "Black Dahlia: opened original AGES text input in style %u at (%d,%d), %dx%d",
+	      style, left, top, width, height);
+	if (testReply) {
+		Common::Event event;
+		event.type = Common::EVENT_KEYDOWN;
+		for (const char *letter = testReply; *letter; ++letter) {
+			event.kbd.keycode = Common::KEYCODE_INVALID;
+			event.kbd.ascii = byte(*letter);
+			_eventMan->pushEvent(event);
+		}
+		event.kbd.keycode = Common::KEYCODE_RETURN;
+		event.kbd.ascii = Common::ASCII_RETURN;
+		_eventMan->pushEvent(event);
+	}
+
+	const bool keyboardWasVisible = _system->getFeatureState(OSystem::kFeatureVirtualKeyboard);
+	_system->setFeatureState(OSystem::kFeatureVirtualKeyboard, true);
+	bool closed = false;
+	reply.clear();
+	while (!closed && !shouldQuit()) {
+		updateSceneMusic();
+		Common::Event event;
+		while (!closed && _eventMan->pollEvent(event)) {
+			if (event.type != Common::EVENT_KEYDOWN)
+				continue;
+			const auto key = event.kbd.keycode;
+			if (key == Common::KEYCODE_RETURN || key == Common::KEYCODE_KP_ENTER) {
+				reply = value.encode(Common::kWindows1252);
+				closed = true;
+			} else if (key == Common::KEYCODE_ESCAPE) {
+				closed = true;
+			} else if (key == Common::KEYCODE_LEFT && caret) {
+				--caret;
+			} else if (key == Common::KEYCODE_RIGHT && caret < value.size()) {
+				++caret;
+			} else if (key == Common::KEYCODE_HOME) {
+				caret = 0;
+			} else if (key == Common::KEYCODE_END) {
+				caret = value.size();
+			} else if (key == Common::KEYCODE_BACKSPACE && caret) {
+				value.deleteChar(--caret);
+			} else if (key == Common::KEYCODE_DELETE && caret < value.size()) {
+				value.deleteChar(caret);
+			} else if ((key < 256 || (key >= Common::KEYCODE_KP0 && key <= Common::KEYCODE_KP9)) &&
+			           event.kbd.ascii >= 32 && event.kbd.ascii != 127 && value.size() < limit &&
+			           !(event.kbd.flags & (Common::KBD_CTRL | Common::KBD_ALT | Common::KBD_META))) {
+				const Common::U32String character(event.kbd.ascii);
+				const auto cp1252 = character.encode(Common::kWindows1252);
+				if (!cp1252.empty() && Common::U32String(cp1252, Common::kWindows1252) == character)
+					value.insertChar(event.kbd.ascii, caret++);
+			}
+			if (!closed) {
+				first = MIN(first, caret);
+				caretTime = _system->getMillis();
+				caretVisible = true;
+				draw();
+			}
+		}
+		if (!closed && _system->getMillis() - caretTime >= 500) {
+			caretTime = _system->getMillis();
+			caretVisible = !caretVisible;
+			draw();
+		}
+		_system->delayMillis(10);
+	}
+	_system->setFeatureState(OSystem::kFeatureVirtualKeyboard, keyboardWasVisible);
+	_system->getPaletteManager()->setPalette(sceneColors, 0, 256);
+	_system->copyRectToScreen(background.getPixels(), background.pitch, 0, 0, background.w, background.h);
+	_system->updateScreen();
+	return closed && !shouldQuit();
 }
 
 uint16 BlackDahliaEngine::chooseDialogue(Common::FSDirectory &data, const Common::Array<AgesMenuChoice> &choices,
@@ -5499,6 +5608,7 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 	const bool warehouse = scriptPath.baseName().equalsIgnoreCase("L02.AEX");
 	Common::Point movieOrigin(-1, -1);
 	Common::String promptLabel;
+	uint16 promptStyle = 0;
 	uint32 suitcaseDelay = 0;
 	uint32 fireDelay = 0;
 	const bool fireTimeout = view.name.equalsIgnoreCase("fire_timer") && scriptPath.baseName().equalsIgnoreCase("L20.AEX");
@@ -5785,6 +5895,7 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 				break;
 			case AgesEntryAction::kPromptText:
 				promptLabel = action.media;
+				promptStyle = action.first;
 				break;
 			case AgesEntryAction::kSetToolbar:
 			case AgesEntryAction::kSetPage:
@@ -5927,9 +6038,10 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 			if (promptLabel.empty()) {
 				ok = false;
 			} else {
-				const auto reply = testReply ? Common::String(testReply) : TelephoneReplyDialog(_system, promptLabel).prompt();
+				Common::String reply;
+				ok = showTextPrompt(data, promptLabel, promptStyle, reply, testReply);
 				promptLabel.clear();
-				ok = !shouldQuit() && script.resumeCall(view, frame.call, flags, scenes, result, &next, &reply) && apply(result);
+				ok = ok && script.resumeCall(view, frame.call, flags, scenes, result, &next, &reply) && apply(result);
 			}
 		} else {
 			stack.back().resume = true;
@@ -8352,7 +8464,7 @@ bool BlackDahliaEngine::verifyContinuousDepot(Common::FSDirectory &data, const A
 	return checkpoint.getCode() == Common::kNoError;
 }
 
-bool BlackDahliaEngine::verifyDepotPhone(Common::FSDirectory &data, bool continuous) {
+bool BlackDahliaEngine::verifyDepotPhone(Common::FSDirectory &data, bool continuous, bool liveReply) {
 	const Common::Path section = readDiscSection(data, 2);
 	const Common::Point depotPhoto(250, 115), clubPhoto(490, 140);
 	if (!continuous)
@@ -8390,9 +8502,9 @@ bool BlackDahliaEngine::verifyDepotPhone(Common::FSDirectory &data, bool continu
 	}
 	const auto *phone = findView(script, &current, current.media);
 	AgesPanorama result;
-	if (!phone || !visitDepotPhone(data, section, script, *phone, current, result, "267259", "non valido") ||
+	if (!phone || !visitDepotPhone(data, section, script, *phone, current, result, "267259", liveReply ? nullptr : "non valido") ||
 	    !result.script.empty() || _flags.getValOrDefault(28) || _flags.getValOrDefault(208) ||
-	    !visitDepotPhone(data, section, script, *phone, current, result, "267259", "  LOUIE--Fischterwald ") ||
+	    !visitDepotPhone(data, section, script, *phone, current, result, "267259", liveReply ? nullptr : "  LOUIE--Fischterwald ") ||
 	    result.blockOffset != 0x10cc || !result.media.baseName().equalsIgnoreCase("c06s5.smk") ||
 	    !_flags.getValOrDefault(208) || !_flags.getValOrDefault(28) || !_sceneFlags.getValOrDefault("jp106h") ||
 	    !showWorldMap(data, "c06b", selected, &clubPhoto) || !selected.equalsIgnoreCase("c07b.aex")) {
@@ -14503,7 +14615,7 @@ bool BlackDahliaEngine::verifyFirstTrain(Common::FSDirectory &data, bool through
 	return true;
 }
 
-bool BlackDahliaEngine::verifyBaggageCar(Common::FSDirectory &data, bool afterCabin) {
+bool BlackDahliaEngine::verifyBaggageCar(Common::FSDirectory &data, bool afterCabin, bool liveReply) {
 	const auto section = readDiscSection(data, 10);
 	_sceneFlags["jp5t1e"] = true; // Mode 78 plays the ashtray scene in the dining car.
 	if (afterCabin) {
@@ -14607,7 +14719,8 @@ bool BlackDahliaEngine::verifyBaggageCar(Common::FSDirectory &data, bool afterCa
 	}
 	state.enabled[conductor] = true;
 	const uint16 choice = afterCabin ? 0x1c14 : 0x1b9e;
-	if (!runViewCalls(data, section, script, *room, conductor, state, {choice}, false, current.script, &next, 0, "Matt Collins")) {
+	if (!runViewCalls(data, section, script, *room, conductor, state, {choice}, false, current.script, &next, 0,
+	                  liveReply ? nullptr : "Matt Collins")) {
 		warning("Black Dahlia: could not complete conductor choice 0x%x", choice);
 		return false;
 	}
@@ -18976,10 +19089,8 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 								if (openMap())
 									return true;
 							}
-							if (!handled && !shouldQuit()) {
-								GUI::MessageDialog error("Impossibile completare l'interazione.");
-								error.runModal();
-							}
+							if (!handled && !shouldQuit())
+								warning("Black Dahlia: could not complete interaction %d in %s", index, scriptPath.toString().c_str());
 							if (!stillImage)
 								decoder.pauseVideo(false);
 							else
@@ -19025,8 +19136,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 				_mixer->stopHandle(interaction.sound);
 				return true;
 			}
-			GUI::MessageDialog error("Impossibile ripristinare il salvataggio.");
-			error.runModal();
+			warning("Black Dahlia: could not restore the selected save");
 			restorePalette();
 			redrawRegions = true;
 		}
@@ -20274,8 +20384,8 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 22) {
 		if (!verifyLightTable(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il tavolo luminoso.");
-	} else if (bootMode == 23) {
-		if (!verifyDepotPhone(data))
+	} else if (bootMode == 23 || bootMode == 166) {
+		if (!verifyDepotPhone(data, false, bootMode == 166))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il telefono del deposito.");
 	} else if (bootMode == 24) {
 		if (!verifyHolyCard(data))
@@ -20376,8 +20486,8 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 82 || bootMode == 83) {
 		if (!verifyBaggageTimer(data, bootMode == 82))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il timer della valigia.");
-	} else if (bootMode == 81 || bootMode == 87) {
-		if (!verifyBaggageCar(data, bootMode == 87))
+	} else if (bootMode == 81 || bootMode == 87 || bootMode == 167) {
+		if (!verifyBaggageCar(data, bootMode == 87, bootMode == 167))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il vagone bagagli.");
 	} else if (bootMode == 84) {
 		if (!verifyConductorDesk(data))

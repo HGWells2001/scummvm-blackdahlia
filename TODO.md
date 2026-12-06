@@ -71,3 +71,5 @@
 - [ ] Verificare le diramazioni e il ripristino degli interruttori del labirinto C35B. I modi 155 e 156 collaudano ventola e leve. Il modo 148 segue la via principale attraverso N27 fino a C37B. I modi 146 e 147 collaudano P32 e i modi 149 e 150 collaudano P34. Il modo 152 unisce C37B, Winslow, P34 e C39B. Il modo 153 verifica la grata e il museo. Resta il percorso continuo attraverso l'oggetto dei candelabri e il secondo sogno.
 
 - [ ] Confrontare con l'eseguibile originale i rami del secondo sogno e la resa della sala segreta, compreso il ripristino in C41B/N5. Il modo 154 ha verificato il percorso continuo da C39B a E02 e il salvataggio .060 con l'oggetto dei candelabri ottenuto in partita.
+
+- [ ] Confrontare con l'eseguibile originale i colori, la forma del cursore di testo e l'impaginazione del campo di risposta AGES anche nelle altre localizzazioni. I modi 166 e 167 verificano le risposte digitate a C06B e T02 con gli asset del gioco.
