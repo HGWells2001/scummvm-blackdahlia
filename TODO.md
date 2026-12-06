@@ -26,13 +26,13 @@
 
 - [ ] Collaudare da C12A a C15A tramite la mappa. Il modo 32 verifica le ceneri, il taccuino e lo sblocco di C15A. Completare il confronto della dissolvenza MUSIC=FADE. Il modo 41 verifica i dialoghi DW215IB, DW215IC e DW215ID.
 
-- [ ] Ottenere durante il gioco tutti i prerequisiti di CD2B. Il modo 35 verifica il rientro di C15A con i tre dialoghi e i flag necessari predisposti e l'arrivo in C15B. Il modo 40 verifica la cassaforte, il fascicolo e il passaggio a C12B. Restano gli altri dettagli dello studio, il confronto visivo e il percorso continuo.
+- [ ] Verificare gli altri dettagli dello studio e confrontarne la resa con l'originale. I modi 132 e 133 verificano i prerequisiti di CD2B durante la partita, la cassaforte, il fascicolo e il passaggio a C12B.
 
 - [x] Verificare insieme C15A, C17A, il carretto, il vaso e l'armadio di C19A. I modi 131 e 132 ripartono dai salvataggi della partita e verificano l'invito, il dente da C16A, i colloqui di ritorno e il trasferimento CD2B. I modi 36–39 collaudano le singole sequenze, incluso il numero di telefono errato.
 
 - [ ] Completare il percorso di C26A e il ritorno a C13A. I modi 38 e 39 verificano le tre visite al vaso, le due chiavi, l'apertura dell'armadio e l'invito.
 
-- [ ] Collaudare integralmente C12B → C21B → C26B → C24B. I modi 42 e 43 coprono i dialoghi e l'uso dell'invito. Restano da verificare la dissolvenza rispetto all'originale, le risposte alternative e la resa visiva del sigillo. Il modo 44 verifica la soluzione di P22 e il trasferimento a C22B.
+- [ ] Verificare la dissolvenza rispetto all'originale, le risposte alternative e la resa visiva del sigillo. Il modo 133 verifica il percorso continuo C12B → C21B → C26B → C24B con l'invito raccolto a C19A. Il modo 44 verifica la soluzione di P22 e il trasferimento a C22B.
 
 - [ ] Collaudare dal ramo C22B con un indizio mancante fino a CD2C. Verificare il ritorno effettivo alla mappa durante la battuta in C22N0 e C26N0. Il modo 47 verifica le battute differite e le aree della mappa.
 

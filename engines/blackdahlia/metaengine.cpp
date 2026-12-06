@@ -310,7 +310,7 @@ private:
 	                        const AgesBlock &view, AgesPanorama &next,
 	                        const Common::Array<Common::Array<uint16>> &testChoices = {});
 	bool verifyC13Dialogue(Common::FSDirectory &data, bool continuous = false);
-	bool verifyC15Safe(Common::FSDirectory &data);
+	bool verifyC15Safe(Common::FSDirectory &data, const AgesPanorama *arrival = nullptr, AgesPanorama *departure = nullptr);
 	bool verifySeal(Common::FSDirectory &data);
 	bool verifyCD2C(Common::FSDirectory &data);
 	bool verifyC22C(Common::FSDirectory &data);
@@ -406,7 +406,8 @@ private:
 	bool verifyC29Sullivan(Common::FSDirectory &data);
 	bool verifyC31Casefile(Common::FSDirectory &data);
 	bool verifyDelayedViewEvents(Common::FSDirectory &data);
-	bool verifyC21Visit(Common::FSDirectory &data, bool revisit);
+	bool verifyC21Visit(Common::FSDirectory &data, bool revisit, const AgesPanorama *arrival = nullptr,
+	                    AgesPanorama *departure = nullptr);
 	bool verifyC15Transfer(Common::FSDirectory &data, bool revisit, const AgesPanorama *arrival = nullptr);
 	bool verifyC18Cart(Common::FSDirectory &data, const AgesPanorama *arrival = nullptr, AgesPanorama *departure = nullptr);
 	bool verifyC19Vase(Common::FSDirectory &data, const AgesPanorama *arrival = nullptr, AgesPanorama *departure = nullptr);
@@ -11714,21 +11715,45 @@ bool BlackDahliaEngine::verifyC13Dialogue(Common::FSDirectory &data, bool contin
 	return true;
 }
 
-bool BlackDahliaEngine::verifyC15Safe(Common::FSDirectory &data) {
+bool BlackDahliaEngine::verifyC15Safe(Common::FSDirectory &data, const AgesPanorama *arrival, AgesPanorama *departure) {
 	const auto section = readDiscSection(data, 3);
 	const Common::Path scriptPath("BDAHLIA/SCRIPT/C15B.AEX");
 	AgesScript script;
 	Common::String expectedNote;
 	if (section.empty() || !loadAgesScript(data, scriptPath, script) || !readGameText(data, 320, expectedNote))
 		return false;
+	const AgesBlock *safeRoom = nullptr;
+	ViewInteractionState state;
+	if (arrival) {
+		Image::PCXDecoder backdrop;
+		const auto *hall = findView(script, arrival, arrival->media);
+		bool display = true;
+		if (!hall || arrival->blockOffset != 0x0d90 || !loadSceneImage(data, arrival->media, backdrop, true) ||
+		    !enterOfficeView(data, section, script, *hall, state, display))
+			return false;
+		Common::Array<Common::String> labels;
+		Common::Array<PanoramaHotspot> regions;
+		const auto links = linkedPanoramas(data, script, arrival, scriptPath, arrival->media, labels, regions, &_flags, &_sceneFlags);
+		const auto toSafe = Common::find_if(links.begin(), links.end(), [](const PanoramaLink &link) {
+			return link.view.blockOffset == 0x100d;
+		});
+		AgesPanorama current;
+		if (toSafe == links.end() || !walkScriptView(data, section, script, *hall, *toSafe, state, current, backdrop.getSurface()))
+			return false;
+		state = ViewInteractionState();
+		safeRoom = findView(script, &current, current.media);
+		if (!safeRoom || !enterOfficeView(data, section, script, *safeRoom, state, display))
+			return false;
+	}
 	for (const auto &room : script.blocks) {
+		if (safeRoom && &room != safeRoom)
+			continue;
 		for (uint i = 0; i < room.events.size(); ++i) {
 			if (room.events[i].offset != 0x1117)
 				continue;
-			ViewInteractionState state;
-			state.enabled[i] = true;
+			registerViewHotspot(script, room, i, state);
 			AgesPanorama next;
-			if (!supportsViewHotspot(script, room, i) ||
+			if (!state.enabled.getValOrDefault(i) ||
 			    !runViewCalls(data, section, script, room, i, state, {}, true, scriptPath, &next) ||
 			    !next.script.baseName().equalsIgnoreCase("c12b.aex") || next.blockOffset != 0x077c ||
 			    !_flags.getValOrDefault(222) || !_flags.getValOrDefault(42) || !_flags.getValOrDefault(120) ||
@@ -11737,6 +11762,8 @@ bool BlackDahliaEngine::verifyC15Safe(Common::FSDirectory &data) {
 				return false;
 			}
 			debug(1, "Black Dahlia: verified C15B's safe, the pass, the C21B unlock flag and the C12B transfer");
+			if (departure)
+				*departure = Common::move(next);
 			return true;
 		}
 	}
@@ -15915,7 +15942,8 @@ bool BlackDahliaEngine::verifyCD2C(Common::FSDirectory &data) {
 	return true;
 }
 
-bool BlackDahliaEngine::verifyC21Visit(Common::FSDirectory &data, bool revisit) {
+bool BlackDahliaEngine::verifyC21Visit(Common::FSDirectory &data, bool revisit, const AgesPanorama *arrival,
+                                       AgesPanorama *departure) {
 	const auto section = readDiscSection(data, 3);
 	AgesPanorama school, temple;
 	Common::Array<Audio::SoundHandle> samples;
@@ -15927,12 +15955,18 @@ bool BlackDahliaEngine::verifyC21Visit(Common::FSDirectory &data, bool revisit) 
 		return ok;
 	};
 	const Common::Point priestPhoto(230, 160);
-	_flags[3] = _flags[39] = _flags[42] = true; // Mode 40 exercises the safe that unlocks flag 42.
-	_sceneFlags["cin101a"] = true;
+	if (!arrival) {
+		_flags[3] = _flags[39] = _flags[42] = true; // Mode 40 exercises the safe that unlocks flag 42.
+		_sceneFlags["cin101a"] = true;
+	}
 	if (revisit)
 		_sceneFlags["jp221a"] = _sceneFlags["wp221ia"] = _sceneFlags["wp221ib"] = true;
 	Common::String selected;
-	if (section.empty() || !enter("c12b", "c15b", school) || school.blockOffset != 0x077c ||
+	if (arrival)
+		school = *arrival;
+	else if (!enter("c12b", "c15b", school))
+		return false;
+	if (section.empty() || !school.script.baseName().equalsIgnoreCase("c12b.aex") || school.blockOffset != 0x077c ||
 	    !previewScene(data, 1, &school) || !showWorldMap(data, "c12b", selected, &priestPhoto) ||
 	    !selected.equalsIgnoreCase("c21b.aex") || !enter(selected.c_str(), "c12b", temple) ||
 	    temple.blockOffset != 0x1fa4 || !_sceneFlags.getValOrDefault(revisit ? "cin221a" : "jp221a") ||
@@ -15945,9 +15979,9 @@ bool BlackDahliaEngine::verifyC21Visit(Common::FSDirectory &data, bool revisit) 
 	const auto *view = findView(script, &temple, temple.media);
 	ViewInteractionState state;
 	const uint interview = 1;
-	state.enabled[interview] = true;
-	if (!view || !supportsViewHotspot(script, *view, interview))
+	if (!view)
 		return false;
+	registerViewHotspot(script, *view, interview, state);
 	if (!revisit) {
 		if (!runViewCalls(data, section, script, *view, interview, state, {0x1fbf}) ||
 		    !_sceneFlags.getValOrDefault("wp221ia") || _flags.getValOrDefault(44) ||
@@ -15955,12 +15989,14 @@ bool BlackDahliaEngine::verifyC21Visit(Common::FSDirectory &data, bool revisit) 
 		    !_sceneFlags.getValOrDefault("wp221ib"))
 			return false;
 		debug(1, "Black Dahlia: verified C12B, the map arrival at C21B and the two priest interviews");
-		return true;
+		if (!departure)
+			return true;
 	}
 
 	const Common::Point missionPhoto(392, 276);
 	const Common::Point partyPhoto(510, 305);
-	_flags[45] = true; // CD2B enables the mission.
+	if (!arrival)
+		_flags[45] = true; // CD2B enables the mission.
 	AgesPanorama mission, returned;
 	if (!runViewCalls(data, section, script, *view, interview, state, {0x2009}) ||
 	    !_sceneFlags.getValOrDefault("wp221ic") || _flags.getValOrDefault(44) ||
@@ -15974,11 +16010,12 @@ bool BlackDahliaEngine::verifyC21Visit(Common::FSDirectory &data, bool revisit) 
 	ViewInteractionState missionState;
 	bool display = true;
 	const uint brother = 3;
-	_flags[109] = true; // Mode 39 acquires the invitation from the armoire.
+	if (!arrival)
+		_flags[109] = true; // Mode 39 acquires the invitation from the armoire.
 	if (!missionView || !enterOfficeView(data, section, missionScript, *missionView, missionState, display) ||
 	    !supportsViewHotspot(missionScript, *missionView, brother))
 		return false;
-	missionState.enabled[brother] = true;
+	registerViewHotspot(missionScript, *missionView, brother, missionState);
 	if (!runViewCalls(data, section, missionScript, *missionView, brother, missionState, {0x1617}) ||
 	    !_sceneFlags.getValOrDefault("jm226ia") ||
 	    !runViewCalls(data, section, missionScript, *missionView, brother, missionState, {0x1653}) ||
@@ -15994,6 +16031,8 @@ bool BlackDahliaEngine::verifyC21Visit(Common::FSDirectory &data, bool revisit) 
 	    !showWorldMap(data, "c21b", selected, &partyPhoto) || !selected.equalsIgnoreCase("c24b.aex"))
 		return false;
 	debug(1, "Black Dahlia: verified the return to C21B after the party invitation and selection of C24B");
+	if (departure)
+		return enter(selected.c_str(), "c21b", *departure) && departure->script.baseName().equalsIgnoreCase("c24b.aex");
 	return true;
 }
 
@@ -18644,6 +18683,18 @@ Common::Error BlackDahliaEngine::run() {
 		if (loadGameState(71).getCode() != Common::kNoError || !consumeLoadedGame(data, c19a) ||
 		    !verifyContinuousSecondCityEnd(data, c19a))
 			result = Common::Error(Common::kUnknownError, "Impossibile proseguire da C19A a CD2B.");
+	} else if (bootMode == 133) {
+		AgesPanorama office, school, party;
+		if (loadGameState(70).getCode() != Common::kNoError || !consumeLoadedGame(data, office) ||
+		    !_flags.getValOrDefault(109) || !verifyC15Safe(data, &office, &school) ||
+		    !verifyC21Visit(data, false, &school, &party)) {
+			result = Common::Error(Common::kUnknownError, "Impossibile proseguire da CD2B a C24B.");
+		} else {
+			_savePanorama = party;
+			_saveAvailable = true;
+			result = saveGameState(69, "C24B");
+			_saveAvailable = false;
+		}
 	} else if (bootMode == 139) {
 		for (uint16 item = 100; item < 160; ++item)
 			_flags[item] = true;
