@@ -297,6 +297,7 @@ private:
 	bool verifyMeryloComplaint(Common::FSDirectory &data);
 	bool verifyPhotoHandoff(Common::FSDirectory &data);
 	bool verifyEncounter(Common::FSDirectory &data);
+	bool verifyEncounterApproach(Common::FSDirectory &data);
 	bool verifyDresserLock(Common::FSDirectory &data, bool takeKey = false);
 	bool showDresserLock(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
 	                    const AgesBlock &detail, bool verifyOnly, uint depth);
@@ -412,10 +413,10 @@ private:
 	bool verifyC19Armoire(Common::FSDirectory &data);
 	bool verifyC17Phone(Common::FSDirectory &data);
 	bool visitEncounter(Common::FSDirectory &data, const AgesPanorama &current, const AgesScript &script,
-	                    const AgesBlock &view, AgesPanorama &next, int testShot = 0);
+	                    const AgesBlock &view, AgesPanorama &next, int testShot = 0, uint16 testHotspot = 0);
 	bool moveEncounter(Common::FSDirectory &data, const AgesPanorama &current, const AgesScript &script,
 	                   AgesEntryResult result, AgesFlags &flags, AgesSceneFlags &scenes, AgesPanorama &next,
-	                   EncounterAudio &sound);
+	                   EncounterAudio &sound, const Graphics::Surface *source = nullptr);
 	bool applyEncounterAction(Common::FSDirectory &data, const Common::Path &section, const AgesEntryAction &action,
 	                          EncounterAudio &sound);
 	bool showSatchel(Common::FSDirectory &data, const Common::Path &section, uint16 photoFlag,
@@ -10846,7 +10847,7 @@ bool BlackDahliaEngine::applyEncounterAction(Common::FSDirectory &data, const Co
 
 bool BlackDahliaEngine::moveEncounter(Common::FSDirectory &data, const AgesPanorama &current, const AgesScript &script,
                                       AgesEntryResult result, AgesFlags &flags, AgesSceneFlags &scenes, AgesPanorama &next,
-                                      EncounterAudio &sound) {
+                                      EncounterAudio &sound, const Graphics::Surface *source) {
 	const auto section = current.media.getParent();
 	int horizontal = 0;
 	int vertical = -1;
@@ -10854,6 +10855,14 @@ bool BlackDahliaEngine::moveEncounter(Common::FSDirectory &data, const AgesPanor
 		bool returned = false;
 		for (const auto &action : result.actions) {
 			switch (action.kind) {
+			case AgesEntryAction::kSetCentering: {
+				if (!source || source->w < kWidth)
+					return false;
+				const int column = int(action.second) - kWidth / 2;
+				const int offset = (column % source->w + source->w) % source->w;
+				presentPanorama(*source, offset, nullptr, action.first);
+				break;
+			}
 			case AgesEntryAction::kSetNextNode:
 				horizontal = int(action.second) - kWidth / 2;
 				vertical = action.first;
@@ -10867,12 +10876,19 @@ bool BlackDahliaEngine::moveEncounter(Common::FSDirectory &data, const AgesPanor
 				if (action.first != 0)
 					return false;
 				break;
+			case AgesEntryAction::kEndGame:
+				next = {};
+				returned = true;
+				break;
 			case AgesEntryAction::kReturnToCaller:
 				returned = true;
 				break;
 			default:
-				if (!applyEncounterAction(data, section, action, sound))
+				if (!applyEncounterAction(data, section, action, sound)) {
+					warning("Black Dahlia: could not play encounter action %u in %s",
+					        uint(action.kind), current.media.baseName().c_str());
 					return false;
+				}
 			}
 		}
 		if (shouldQuit())
@@ -10909,7 +10925,7 @@ bool BlackDahliaEngine::moveEncounter(Common::FSDirectory &data, const AgesPanor
 }
 
 bool BlackDahliaEngine::visitEncounter(Common::FSDirectory &data, const AgesPanorama &current, const AgesScript &script,
-                                       const AgesBlock &view, AgesPanorama &next, int testShot) {
+                                       const AgesBlock &view, AgesPanorama &next, int testShot, uint16 testHotspot) {
 	const auto section = current.media.getParent();
 	const bool still = view.kind == 0;
 	EncounterAudio sound{_mixer, {}, {}};
@@ -11016,12 +11032,30 @@ bool BlackDahliaEngine::visitEncounter(Common::FSDirectory &data, const AgesPano
 
 	const auto hotspotAt = [&](const Common::Point &position) -> int {
 		const Common::Point local(position.x - area.left, position.y - area.top);
-		for (uint i = 0; i < view.events.size(); ++i) {
-			if (script.getHotspotBounds(view.events[i], true).contains(local))
-				return i;
+		// In the first shooting views the target is registered after, and
+		// lies inside, the broad area that handles missed shots.
+		for (uint i = view.events.size(); i > 0; --i) {
+			if (script.getHotspotBounds(view.events[i - 1], true).contains(local))
+				return i - 1;
 		}
 		return -1;
 	};
+	Common::Point testPoint(-1, -1);
+	if (testHotspot) {
+		const auto target = Common::find_if(view.events.begin(), view.events.end(), [testHotspot](const AgesEvent &event) {
+			return event.offset == testHotspot;
+		});
+		if (target == view.events.end())
+			return false;
+		Common::Rect bounds = script.getHotspotBounds(*target, true);
+		bounds.clip(width, height);
+		if (bounds.isEmpty())
+			return false;
+		testPoint = Common::Point(area.left + bounds.left + bounds.width() / 2,
+		                          area.top + bounds.top + bounds.height() / 2);
+		if (hotspotAt(testPoint) != target - view.events.begin())
+			return false;
+	}
 	const Common::Rect screenBounds(kWidth, kHeight);
 	Graphics::ManagedSurface frame(kWidth, kHeight, Graphics::PixelFormat::createFormatCLUT8());
 	const auto draw = [&](bool showHud) {
@@ -11087,7 +11121,9 @@ bool BlackDahliaEngine::visitEncounter(Common::FSDirectory &data, const AgesPano
 			if (event.type == Common::EVENT_LBUTTONUP && !testShot)
 				click = event.mouse;
 		}
-		if (testShot > 0 && mask && !stopped) {
+		if (testHotspot && background && showHud) {
+			click = testPoint;
+		} else if (testShot > 0 && mask && !stopped) {
 			for (int y = area.top; y < area.bottom && click.x < 0; y += 2) {
 				for (int x = area.left; x < area.right; x += 2) {
 					const Common::Point point(x, y);
@@ -11181,6 +11217,58 @@ bool BlackDahliaEngine::verifyEncounter(Common::FSDirectory &data) {
 		return false;
 	}
 	debug(1, "Black Dahlia: verified C10B timeout and successful hit into CD2A/C12A");
+	return true;
+}
+
+bool BlackDahliaEngine::verifyEncounterApproach(Common::FSDirectory &data) {
+	const auto section = readDiscSection(data, 2);
+	const AgesPanorama entrance{Common::Path("BDAHLIA/SCRIPT/C10B.AEX"), section.appendComponent("C10S1.SMK"), 0x0a0e};
+	AgesScript script;
+	if (section.empty() || !entrance.script.baseName().equalsIgnoreCase("c10b.aex") ||
+	    entrance.blockOffset != 0x0a0e || !loadAgesScript(data, entrance.script, script))
+		return false;
+	const auto *n1 = findView(script, &entrance, entrance.media);
+	ViewInteractionState state;
+	bool display = true;
+	if (!n1 || !enterOfficeView(data, section, script, *n1, state, display)) {
+		warning("Black Dahlia: could not initialize C10B/N1");
+		return false;
+	}
+	const auto door = Common::find_if(n1->events.begin(), n1->events.end(), [](const AgesEvent &event) {
+		return event.offset == 0x0a96;
+	});
+	AgesEntryResult transition;
+	EncounterAudio sound{_mixer, {}, {}};
+	AgesPanorama aim, moving, won;
+	AgesFlags flags = _flags;
+	AgesSceneFlags scenes = _sceneFlags;
+	if (door == n1->events.end() || !script.executeViewEvent(*n1, door - n1->events.begin(), flags, scenes, transition)) {
+		warning("Black Dahlia: could not interpret the C10B/N1 doorway");
+		return false;
+	}
+	Video::SmackerDecoder panorama;
+	if (!openSmacker(data, entrance.media, panorama))
+		return false;
+	const auto *frame = panorama.decodeNextFrame();
+	if (!frame)
+		return false;
+	_system->getPaletteManager()->setPalette(panorama.getPalette(), 0, 256);
+	if (!moveEncounter(data, entrance, script, Common::move(transition), flags, scenes, aim, sound, frame) ||
+	    aim.blockOffset != 0x0b84) {
+		warning("Black Dahlia: the C10B/N1 doorway did not lead to N2");
+		return false;
+	}
+	const auto *first = findView(script, &aim, aim.media);
+	if (!first || !visitEncounter(data, aim, script, *first, moving, 1, 0x0c70) ||
+	    moving.blockOffset != 0x0ce6 || !_flags.getValOrDefault(301)) {
+		warning("Black Dahlia: the first hit in C10B/N2 did not lead to N2B");
+		return false;
+	}
+	const auto *second = findView(script, &moving, moving.media);
+	if (!second || !visitEncounter(data, moving, script, *second, won, 1) ||
+	    !won.script.baseName().equalsIgnoreCase("c12a.aex") || !_flags.getValOrDefault(121))
+		return false;
+	debug(1, "Black Dahlia: verified C10B from N1 through both shots to C12A");
 	return true;
 }
 
@@ -17178,7 +17266,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 							decoder.pauseVideo(true);
 							_mixer->stopHandle(interaction.sound);
 							return sceneScript.executeViewEvent(*interactiveView, index, flags, scenes, transition) &&
-							       moveEncounter(data, *panorama, sceneScript, Common::move(transition), flags, scenes, next, sound);
+							       moveEncounter(data, *panorama, sceneScript, Common::move(transition), flags, scenes, next, sound, frame);
 						}
 						AgesFlags mapFlags = _flags;
 						AgesSceneFlags mapScenes = _sceneFlags;
@@ -18209,6 +18297,9 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 29) {
 		if (!verifyEncounter(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare l'incontro di C10B.");
+	} else if (bootMode == 129) {
+		if (!verifyEncounterApproach(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare il primo bersaglio di C10B.");
 	} else if (bootMode == 30) {
 		if (!verifySecondCityMaps(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare le mappe WMAP2.");
