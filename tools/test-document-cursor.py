@@ -47,8 +47,10 @@ ini.write_text(
     f"[scummvm]\nfullscreen={str(args.fullscreen).lower()}\n"
     f"gfx_mode={args.backend}\n"
     "enable_unsupported_game_warning=false\n"
-    "last_window_width=960\nlast_window_height=720\n",
-    encoding="ascii",
+    "last_window_width=960\nlast_window_height=720\n"
+    "\n[blackdahlia]\nengineid=blackdahlia\ngameid=blackdahlia\n"
+    f"path={pathlib.Path(args.data).resolve()}\n",
+    encoding="utf-8",
 )
 env = dict(os.environ, SDL_AUDIODRIVER="dummy")
 startup = "--boot-param=67"
@@ -138,11 +140,14 @@ try:
         u.mouse_event(0x0002, 0, 0, 0, 0)
         u.mouse_event(0x0004, 0, 0, 0, 0)
 
-    def toolbar(x, y):
+    def toolbar(x, y, keyboard=False):
         openings = content().count("opened the original TB0.BBM")
         move(320, 240)
-        u.mouse_event(0x0008, 0, 0, 0, 0)
-        u.mouse_event(0x0010, 0, 0, 0, 0)
+        if keyboard:
+            key(0x1B)
+        else:
+            u.mouse_event(0x0008, 0, 0, 0, 0)
+            u.mouse_event(0x0010, 0, 0, 0, 0)
         wait_for(lambda: content().count("opened the original TB0.BBM") > openings)
         click(x, y)
 
@@ -239,13 +244,21 @@ try:
         after = capture()
         slider = (*position(244, 151), *position(400, 171))
         assert ImageChops.difference(before, after).crop(slider).getbbox(), "music slider stayed in place"
+        click(350, 217)
+        key(0x4B)
+        wait_for(lambda: "assigned original shortcut 2 to k" in content())
         key(0x1B)
         wait_for(lambda: content().count(ready) == 2)
         click(350, 305)
         wait_for(lambda: "opened the original SAVE.PCX" in content())
         click(180, 55)
         wait_for(lambda: content().count("loaded 3 original mouse cursors") == 1)
-        toolbar(320, 225)
+        key(0x49)
+        assert "opened the original INVENTOR.PCX inventory" not in content()
+        key(0x4B)
+        wait_for(lambda: "opened the original INVENTOR.PCX inventory" in content())
+        key(0x1B)
+        toolbar(320, 225, keyboard=True)
         wait_for(lambda: "opened the original NOTEBOOK.PCX with 1 notes" in content())
         key(0x1B)
         toolbar(320, 243)
@@ -277,7 +290,8 @@ try:
         wait_for(lambda: content().count(ready) == 4)
         click(555, 420)
         assert p.wait(timeout=8) == 0
-        print("Original options, notebook, help, toolbar, save, restore, continue and exit verified.")
+        assert "blackdahlia_hotkey_2=k" in ini.read_text()
+        print("Original options, shortcuts, notebook, help, toolbar, save, restore, continue and exit verified.")
     else:
         verify((290, 85), (350, 105))
         verify((305, 230), (400, 260))

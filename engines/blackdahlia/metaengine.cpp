@@ -13,6 +13,7 @@
 #include "audio/decoders/raw.h"
 #include "audio/decoders/wave.h"
 #include "audio/mixer.h"
+#include "backends/keymapper/hardware-input.h"
 #include "base/plugins.h"
 #include "common/algorithm.h"
 #include "common/config-manager.h"
@@ -81,6 +82,12 @@ enum class ToolbarChoice {
 	kExit,
 	kCancel
 };
+static constexpr uint kToolbarActions = uint(ToolbarChoice::kCancel);
+static const char *const kDefaultToolbarKeys[kToolbarActions] = {"o", "i", "w", "n", "", "r", "s", "x"};
+
+static Common::String toolbarKeySetting(uint index) {
+	return Common::String::format("blackdahlia_hotkey_%u", index + 1);
+}
 
 struct TelegramPiece {
 	Common::Point position;
@@ -491,6 +498,7 @@ private:
 	AgesPanorama _savePanorama;
 	Common::ScopedPtr<SavedGame> _loadedGame;
 	bool _playingStory = false;
+	Common::HardwareInput _toolbarKeys[kToolbarActions];
 	bool _saveAvailable = false;
 	Video::SmackerDecoder _sceneMusic;
 	Common::Path _sceneMusicPath;
@@ -16751,8 +16759,86 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 			return false;
 		};
 		while (pollPanoramaEvent()) {
+			const bool toolbarAvailable = !singlePass && _playingStory && interactiveView && frame && !encounter;
+			const bool keyPress = event.type == Common::EVENT_KEYDOWN && !event.kbdRepeat;
+			const bool openToolbar = toolbarAvailable &&
+			    (event.type == Common::EVENT_RBUTTONUP ||
+			     (keyPress && event.kbd.keycode == Common::KEYCODE_ESCAPE && !firstDream && !poolDream));
+			ToolbarChoice toolbar = ToolbarChoice::kCancel;
+			if (toolbarAvailable && keyPress && event.kbd.keycode != Common::KEYCODE_ESCAPE) {
+				const auto key = Common::KeyboardHardwareInputSet::normalizeKeyState(event.kbd);
+				for (uint i = 0; i < kToolbarActions; ++i) {
+					const auto &binding = _toolbarKeys[i];
+					if (binding.type == Common::kHardwareInputTypeKeyboard && key == binding.key) {
+						toolbar = ToolbarChoice(i);
+						break;
+					}
+				}
+			}
+			if (openToolbar || toolbar != ToolbarChoice::kCancel) {
+				if (!stillImage)
+					decoder.pauseVideo(true);
+				if (openToolbar)
+					toolbar = runOriginalToolbar(data, _eventMan->getMousePos());
+				switch (toolbar) {
+				case ToolbarChoice::kOptions:
+					showOriginalOptions(data);
+					break;
+				case ToolbarChoice::kInventory:
+					openInventory = true;
+					break;
+				case ToolbarChoice::kMap:
+					for (uint i = 0; i < interactiveView->events.size(); ++i) {
+						if (interactiveView->events[i].kind != 9 || !interaction.enabled.getValOrDefault(i, true))
+							continue;
+						AgesFlags flags = _flags;
+						AgesSceneFlags scenes = _sceneFlags;
+						AgesEntryResult plan;
+						if (sceneScript.executeViewEvent(*interactiveView, i, flags, scenes, plan) &&
+						    plan.actions.size() == 3 && plan.actions[0].kind == AgesEntryAction::kOpenWorldMap) {
+							if (openMap())
+								return true;
+							break;
+						}
+					}
+					break;
+				case ToolbarChoice::kNotebook:
+					openNotebook = true;
+					break;
+				case ToolbarChoice::kRestore: {
+					const int slot = runSaveMenu(data);
+					if (slot >= 0)
+						loadGameState(slot);
+					break;
+				}
+				case ToolbarChoice::kSave: {
+					const int slot = runSaveMenu(data, true);
+					if (slot >= 0) {
+						_saveAvailable = true;
+						saveGameState(slot, _savePanorama.script.baseName());
+						_saveAvailable = false;
+					}
+					break;
+				}
+				case ToolbarChoice::kExit:
+					returnToMenu();
+					break;
+				case ToolbarChoice::kHelp:
+					showOriginalHelp(data);
+					break;
+				case ToolbarChoice::kCancel:
+					break;
+				}
+				if (!stillImage)
+					decoder.pauseVideo(false);
+				restorePalette();
+				redrawRegions = true;
+				priorTick = _system->getMillis();
+				mouse.resetPress(_eventMan->getMousePos());
+				break;
+			}
 			if (event.type == Common::EVENT_KEYDOWN) {
-				if (interactiveView && (firstDream || poolDream) && event.kbd.keycode == Common::KEYCODE_ESCAPE) {
+				if (interactiveView && (firstDream || poolDream) && keyPress && event.kbd.keycode == Common::KEYCODE_ESCAPE) {
 					if (!stillImage)
 						decoder.pauseVideo(true);
 					if (followDreamExit(data, scriptPath, section, sceneScript, *interactiveView, next)) {
@@ -16762,7 +16848,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 					if (!stillImage)
 						decoder.pauseVideo(false);
 				}
-				if (event.kbd.keycode == Common::KEYCODE_ESCAPE || event.kbd.keycode == Common::KEYCODE_BACKSPACE)
+				if (keyPress && (event.kbd.keycode == Common::KEYCODE_ESCAPE || event.kbd.keycode == Common::KEYCODE_BACKSPACE))
 					returnToMenu();
 				else if (event.kbd.keycode == Common::KEYCODE_LEFT)
 					pan -= 48;
@@ -16776,11 +16862,11 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 					openDetails = true;
 				else if (!event.kbdRepeat && event.kbd.keycode == Common::KEYCODE_v)
 					openMovies = true;
-				else if (!event.kbdRepeat && event.kbd.keycode == Common::KEYCODE_n)
+				else if (!_playingStory && !event.kbdRepeat && event.kbd.keycode == Common::KEYCODE_n)
 					openLinks = true;
 				else if (!event.kbdRepeat && event.kbd.keycode == Common::KEYCODE_j)
 					openNotebook = true;
-				else if (interactiveView && !event.kbdRepeat && event.kbd.keycode == Common::KEYCODE_i)
+				else if (interactiveView && !toolbarAvailable && !event.kbdRepeat && event.kbd.keycode == Common::KEYCODE_i)
 					openInventory = true;
 				else if (!event.kbdRepeat && event.kbd.keycode == Common::KEYCODE_b)
 					goBack = true;
@@ -16789,67 +16875,6 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 					redrawRegions = true;
 				}
 			} else if (!singlePass) {
-				if (event.type == Common::EVENT_RBUTTONUP && _playingStory && interactiveView && frame && !encounter) {
-					if (!stillImage)
-						decoder.pauseVideo(true);
-					const auto toolbar = runOriginalToolbar(data, event.mouse);
-					switch (toolbar) {
-					case ToolbarChoice::kOptions:
-						showOriginalOptions(data);
-						break;
-					case ToolbarChoice::kInventory:
-						openInventory = true;
-						break;
-					case ToolbarChoice::kMap:
-						for (uint i = 0; i < interactiveView->events.size(); ++i) {
-							if (interactiveView->events[i].kind != 9 || !interaction.enabled.getValOrDefault(i, true))
-								continue;
-							AgesFlags flags = _flags;
-							AgesSceneFlags scenes = _sceneFlags;
-							AgesEntryResult plan;
-							if (sceneScript.executeViewEvent(*interactiveView, i, flags, scenes, plan) &&
-							    plan.actions.size() == 3 && plan.actions[0].kind == AgesEntryAction::kOpenWorldMap) {
-								if (openMap())
-									return true;
-								break;
-							}
-						}
-						break;
-					case ToolbarChoice::kNotebook:
-						openNotebook = true;
-						break;
-					case ToolbarChoice::kRestore: {
-						const int slot = runSaveMenu(data);
-						if (slot >= 0)
-							loadGameState(slot);
-						break;
-					}
-					case ToolbarChoice::kSave: {
-						const int slot = runSaveMenu(data, true);
-						if (slot >= 0) {
-							_saveAvailable = true;
-							saveGameState(slot, _savePanorama.script.baseName());
-							_saveAvailable = false;
-						}
-						break;
-					}
-					case ToolbarChoice::kExit:
-						returnToMenu();
-						break;
-					case ToolbarChoice::kHelp:
-						showOriginalHelp(data);
-						break;
-					case ToolbarChoice::kCancel:
-						break;
-					}
-					if (!stillImage)
-						decoder.pauseVideo(false);
-					restorePalette();
-					redrawRegions = true;
-					priorTick = _system->getMillis();
-					mouse.resetPress(_eventMan->getMousePos());
-					break;
-				}
 				if (event.type == Common::EVENT_RBUTTONUP)
 					openDetails = true;
 				bool clicked = false;
@@ -17447,12 +17472,11 @@ int BlackDahliaEngine::runSaveMenu(Common::FSDirectory &data, bool saving) {
 
 ToolbarChoice BlackDahliaEngine::runOriginalToolbar(Common::FSDirectory &data, const Common::Point &position) {
 	const Common::Path path("BDAHLIA/INTERFAC/TOOLBAR");
-	const uint count = 8;
-	Graphics::ManagedSurface assets[count + 1], caller, frame;
+	Graphics::ManagedSurface assets[kToolbarActions + 1], caller, frame;
 	byte colors[256 * 3];
 	_system->getPaletteManager()->grabPalette(colors, 0, 256);
 	const Graphics::Palette palette(colors, 256);
-	for (uint i = 0; i <= count; ++i) {
+	for (uint i = 0; i < ARRAYSIZE(assets); ++i) {
 		Common::File file;
 		byte rgb[256 * 3];
 		if (!file.open(path.appendComponent(Common::String::format("TB%u.BBM", i)), data) ||
@@ -17473,7 +17497,7 @@ ToolbarChoice BlackDahliaEngine::runOriginalToolbar(Common::FSDirectory &data, c
 	                           CLIP<int>(position.y - panel.h / 2, 0, kHeight - panel.h));
 	const Common::Point first = origin + Common::Point(21, 14);
 	const int rowHeight = 18;
-	const Common::Rect buttons(first.x, first.y, first.x + assets[1].w, first.y + count * rowHeight);
+	const Common::Rect buttons(first.x, first.y, first.x + assets[1].w, first.y + kToolbarActions * rowHeight);
 	const auto hit = [&](const Common::Point &pos) {
 		return buttons.contains(pos) ? (pos.y - first.y) / rowHeight : -1;
 	};
@@ -17514,7 +17538,7 @@ ToolbarChoice BlackDahliaEngine::runOriginalToolbar(Common::FSDirectory &data, c
 			} else if (event.type == Common::EVENT_FOCUS_LOST) {
 				pressed = -1;
 			} else if (event.type == Common::EVENT_RBUTTONUP ||
-			           (event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE)) {
+			           (event.type == Common::EVENT_KEYDOWN && !event.kbdRepeat && event.kbd.keycode == Common::KEYCODE_ESCAPE)) {
 				closed = true;
 			}
 		}
@@ -17548,20 +17572,36 @@ void BlackDahliaEngine::showOriginalOptions(Common::FSDirectory &data) {
 	remapInterfaceBitmap(slider, sliderPalette, palette, 255);
 	const Common::Point origin((kWidth - panel.w) / 2, (kHeight - panel.h) / 2);
 	const Common::Rect volume(origin.x + 24, origin.y + 25, origin.x + 180, origin.y + 45);
-	const auto *font = FontMan.getFontByUsage(Graphics::FontManager::kBigGUIFont);
+	const Common::Rect panelBounds(origin.x, origin.y, origin.x + panel.w, origin.y + panel.h);
+	const auto field = [&](uint row) {
+		const int y = origin.y + 68 + 18 * row;
+		return Common::Rect(origin.x + 103, y, origin.x + 183, y + 14);
+	};
+	InterfaceFont font;
+	if (!font.load(data, Common::Path("BDAHLIA/INTERFAC/SMALL.FNT")))
+		return;
+	const Common::KeyboardHardwareInputSet keyboard(Common::defaultKeys, Common::defaultModifiers);
 	const byte ink = palette.findBestColor(250, 240, 218);
 	ScriptMouse mouse(data);
 	if (!mouse.showDefault())
 		return;
 	int music = CLIP<int>(ConfMan.getInt("music_volume"), 0, Audio::Mixer::kMaxMixerVolume);
+	int armed = -1;
+	bool changed = false;
 	const auto draw = [&]() {
 		frame.copyFrom(background);
 		frame.transBlitFrom(panel, origin, 255);
 		const int x = volume.left + music * (volume.width() - slider.w) / Audio::Mixer::kMaxMixerVolume;
 		frame.transBlitFrom(slider, Common::Point(x, volume.top), 255);
-		font->drawString(frame.surfacePtr(), "I", origin.x + 110, origin.y + 87, 67, ink);
-		font->drawString(frame.surfacePtr(), "J", origin.x + 110, origin.y + 123, 67, ink);
-		font->drawString(frame.surfacePtr(), "Esc", origin.x + 110, origin.y + 195, 67, ink);
+		for (uint i = 0; i < kToolbarActions; ++i) {
+			const auto box = field(i);
+			auto label = _toolbarKeys[i].description;
+			if (label.size() == 1)
+				label.toUppercase();
+			if (int(i) == armed)
+				frame.frameRect(box, ink);
+			font.drawString(frame.surfacePtr(), label, box.left + 5, box.top + 1, box.width() - 10, ink);
+		}
 		_system->copyRectToScreen(frame.getPixels(), frame.pitch, 0, 0, frame.w, frame.h);
 		_system->updateScreen();
 	};
@@ -17572,14 +17612,39 @@ void BlackDahliaEngine::showOriginalOptions(Common::FSDirectory &data) {
 	while (!closed && !shouldQuit()) {
 		Common::Event event;
 		while (!closed && _eventMan->pollEvent(event)) {
-			if ((event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE) ||
-			    event.type == Common::EVENT_RBUTTONUP) {
+			if (event.type == Common::EVENT_RBUTTONUP) {
 				closed = true;
+			} else if (event.type == Common::EVENT_KEYDOWN && !event.kbdRepeat) {
+				if (event.kbd.keycode == Common::KEYCODE_ESCAPE) {
+					closed = armed < 0;
+					armed = -1;
+					if (!closed)
+						draw();
+				} else if (armed >= 0) {
+					const auto binding = keyboard.findHardwareInput(event);
+					if (binding.type == Common::kHardwareInputTypeKeyboard) {
+						_toolbarKeys[armed] = binding;
+						ConfMan.set(toolbarKeySetting(armed), binding.id);
+						debug(1, "Black Dahlia: assigned original shortcut %d to %s", armed + 1, binding.id.c_str());
+						armed = -1;
+						changed = true;
+						draw();
+					}
+				}
 			} else if (event.type == Common::EVENT_LBUTTONDOWN) {
 				dragging = volume.contains(event.mouse);
-			} else if (event.type == Common::EVENT_LBUTTONUP || event.type == Common::EVENT_FOCUS_LOST) {
-				closed = event.type == Common::EVENT_LBUTTONUP && !dragging &&
-				         !Common::Rect(origin.x, origin.y, origin.x + panel.w, origin.y + panel.h).contains(event.mouse);
+			} else if (event.type == Common::EVENT_LBUTTONUP) {
+				if (!dragging) {
+					closed = !panelBounds.contains(event.mouse);
+					armed = -1;
+					for (uint i = 0; i < kToolbarActions; ++i)
+						if (field(i).contains(event.mouse))
+							armed = i;
+					if (!closed)
+						draw();
+				}
+				dragging = false;
+			} else if (event.type == Common::EVENT_FOCUS_LOST) {
 				dragging = false;
 			}
 			if (dragging && (event.type == Common::EVENT_MOUSEMOVE || event.type == Common::EVENT_LBUTTONDOWN)) {
@@ -17587,6 +17652,7 @@ void BlackDahliaEngine::showOriginalOptions(Common::FSDirectory &data) {
 				                  0, Audio::Mixer::kMaxMixerVolume);
 				ConfMan.setInt("music_volume", music);
 				syncSoundSettings();
+				changed = true;
 				draw();
 			}
 		}
@@ -17594,12 +17660,19 @@ void BlackDahliaEngine::showOriginalOptions(Common::FSDirectory &data) {
 		_system->updateScreen();
 		_system->delayMillis(10);
 	}
+	if (changed)
+		ConfMan.flushToDisk();
 	_system->copyRectToScreen(background.getPixels(), background.pitch, 0, 0, background.w, background.h);
 	_system->updateScreen();
 }
 
 Common::Error BlackDahliaEngine::run() {
 	initGraphics(kWidth, kHeight);
+	const Common::KeyboardHardwareInputSet keyboard(Common::defaultKeys, Common::defaultModifiers);
+	for (uint i = 0; i < kToolbarActions; ++i) {
+		const auto setting = toolbarKeySetting(i);
+		_toolbarKeys[i] = keyboard.findHardwareInput(ConfMan.hasKey(setting) ? ConfMan.get(setting) : kDefaultToolbarKeys[i]);
+	}
 	const bool cursorWasVisible = CursorMan.isVisible();
 	CursorMan.showMouse(false);
 	Common::FSDirectory data(Common::FSNode(ConfMan.getPath("path")), 4);
