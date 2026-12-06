@@ -185,3 +185,5 @@
 - I modi 168–172 riprendono da blackdahlia.051 con -SaveFixture e continuano fino a CIN623. Usano gli indizi ottenuti dal modo precedente. Il 169 richiede due viaggi dopo CIN608B per il lasciapassare. I modi 168, 169, 170 e 171 scrivono rispettivamente .050, .049, .048 e .047. Usa almeno 1250 secondi per includere i filmati lunghi di ciascun passaggio.
 
 - Dopo modifiche alla ripetizione Smacker, esegui il modo 28 per C06S2A con raccordo e il modo 177 per C09S2 e C22S1 senza raccordo. Il modo 28 presenta 31 fotogrammi in due cicli. Il 177 ne presenta 60 per ciascuna risorsa in due cicli.
+
+- Per la prova reale di P77, usa tools/test-document-cursor.py con --finale-save e blackdahlia.047 prodotto dal modo 171. Avvia il gioco normalmente dal salvataggio, riproduce il filmato fino al mirino, usa il mouse sul bersaglio e verifica CIN623 e il ritorno al menu originale. La riproduzione di entrambi i filmati richiede alcuni minuti.

@@ -1041,3 +1041,8 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 
 - I panorami Smacker avanzano ogni 100 ms come nel PE a 0x40d590. C09S2 e C22S1 ricominciano dal primo fotogramma. Quando è presente il raccordo, il ciclo successivo parte dal secondo fotogramma, dato che il raccordo ha già mostrato il primo. La modifica riguarda le viste panoramiche.
 - Build Release x64 scummvm-l20-b79e489f867c4b1f8c2e7d876733d092.exe. Il modo 28 ha verificato 31 fotogrammi in due cicli di C06S2A. Il modo 177 ha verificato 60 fotogrammi per ciascuna delle due risorse senza raccordo. Rilevamento, modi 7, 8, 20 e avvio da salvataggio in %TEMP%/blackdahlia-tests-481c44c4347d49a6b508033f385309fb.
+
+## Finale con il mouse e rientro nel menu originale
+
+- La prova Windows --finale-save ha caricato blackdahlia.047 dalla partita continua avviando ScummVM normalmente. Il mouse ha girato il primo panorama, raggiunto la seconda vista e aperto P77. Il mirino originale è diventato attivo al fotogramma 4905 e si è spostato tra i due punti misurati. Il clic reale ha aperto il ramo vincente al fotogramma 4915.
+- Sono stati riprodotti tutti i 2331 fotogrammi di CIN623 e il gioco ha riaperto MAINMENU.SMK con i suoi sei hotspot. Build Windows d8d105e. Log in %TEMP%/blackdahlia-live-cursor-u5vermr_. Il test riprende dalla copia di blackdahlia.047 in D:/ScummVM-BlackDahlia-Build/checkpoints.

@@ -33,6 +33,7 @@ parser.add_argument("--fullscreen", action="store_true")
 fixtures = parser.add_mutually_exclusive_group()
 fixtures.add_argument("--telegram-save", type=pathlib.Path, help="test P68 from the mode 119 save")
 fixtures.add_argument("--menu-save", type=pathlib.Path, help="test the original menu from the mode 20 save")
+fixtures.add_argument("--finale-save", type=pathlib.Path, help="play L22 with the mouse from the continuous mode 171 save")
 fixtures.add_argument("--dialogue", action="store_true", help="test the original dialogue scroll arrows")
 fixtures.add_argument("--subtitles", action="store_true", help="test the subtitles of the original library interview")
 fixtures.add_argument("--inventory-scroll", action="store_true", help="test the original inventory list and scroll buttons")
@@ -79,6 +80,10 @@ elif args.menu_save:
         shutil.copyfile(args.menu_save, work / f"blackdahlia.{slot:03}")
     startup = "--boot-param=0"
     ready = "opened the original MAINMENU.SMK"
+elif args.finale_save:
+    shutil.copyfile(args.finale_save, work / "blackdahlia.047")
+    startup = "-x47"
+    ready = "loaded 3 original mouse cursors"
 elif args.dialogue:
     startup = "--boot-param=122"
     ready = "opened original AGES choices in style 1"
@@ -436,6 +441,24 @@ try:
         assert p.wait(timeout=55) == 0
         assert "verified AGES command 59, JP5T3E and the solved crate hotspot" in content()
         print("Original P59 pointer, both inspections and full mouse solution verified.")
+    elif args.finale_save:
+        move(320, 245)
+        u.mouse_event(0x0002, 0, 0, 0, 0)
+        move(500, 245)
+        u.mouse_event(0x0004, 0, 0, 0, 0)
+        click(325, 245)
+        wait_for(lambda: "l22s2.smk" in content().lower(), timeout=120)
+        click(329, 245)
+        wait_for(lambda: "P77 input enabled" in content(), timeout=410)
+        if u.GetForegroundWindow() != hwnd:
+            u.keybd_event(0x12, 0, 0, 0)
+            u.keybd_event(0x12, 0, 2, 0)
+            u.SetForegroundWindow(hwnd)
+        verify((450, 120), (474, 150))
+        click(463, 130)
+        wait_for(lambda: "L22 dispatched shoot_dahlia to win_the_game" in content(), timeout=480)
+        wait_for(lambda: "opened the original MAINMENU.SMK" in content())
+        print("Won the original finale from the continuous save with real mouse input and returned to the main menu.")
     elif args.panorama_spin:
         def hold_turn(x):
             move(320, 220)
