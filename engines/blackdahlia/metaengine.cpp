@@ -62,6 +62,7 @@ struct InventoryMovieFrame {
 	virtual ~InventoryMovieFrame() = default;
 	virtual void draw(const Graphics::Surface &frame, const byte *palette) const = 0;
 };
+class SceneMovieDecoder;
 static constexpr uint16 kDefaultHelpText = 400;
 static const uint kLightTablePieces = 61;
 static const byte kDoorInitial[] = {0, 1, 2, 3, 4, 5, 6, 7, 4, 7, 0, 8, 1, 9, 2, 6};
@@ -301,6 +302,7 @@ public:
 private:
 	bool interrupted(bool skipOnMouseRelease = true);
 	void present(Video::SmackerDecoder &decoder, const Graphics::Surface &frame, bool update = true);
+	void presentMovieFrame(SceneMovieDecoder &decoder, const Graphics::Surface &frame, bool update = true);
 	void presentPanorama(const Graphics::Surface &frame, int offset, const Common::Array<PanoramaHotspot> *regions = nullptr,
 	                     int verticalOffset = -1, uint16 profile = 0);
 	MainMenuChoice runMainMenu(Common::FSDirectory &data, const Common::Point *testClick = nullptr);
@@ -3853,6 +3855,37 @@ private:
 	Graphics::ManagedSurface _strip;
 };
 
+class SceneMovieDecoder : public Video::SmackerDecoder {
+public:
+	bool usesScanlines() const { return (_header.flags & 6) == 2; }
+
+	const Graphics::Surface &presentationFrame(const Graphics::Surface &frame) {
+		if (!usesScanlines())
+			return frame;
+		// SmackToBuffer writes every other row for Y-interlaced clips.
+		// The shared decoder expands these by repeating each stored row.
+		if (_scanlines.w != frame.w || _scanlines.h != frame.h)
+			_scanlines.create(frame.w, frame.h, frame.format);
+		const Graphics::Palette palette(getPalette(), 256);
+		const byte black = palette.findBestColor(0, 0, 0);
+		for (int y = 0; y < frame.h; y += 2) {
+			memcpy(_scanlines.getBasePtr(0, y), frame.getBasePtr(0, y), frame.w);
+			memset(_scanlines.getBasePtr(0, y + 1), black, frame.w);
+		}
+		return *_scanlines.surfacePtr();
+	}
+
+private:
+	Graphics::ManagedSurface _scanlines;
+};
+
+void BlackDahliaEngine::presentMovieFrame(SceneMovieDecoder &decoder, const Graphics::Surface &frame, bool update) {
+	// Compositing the scanlines reads the palette and clears its dirty flag.
+	if (decoder.hasDirtyPalette())
+		_system->getPaletteManager()->setPalette(decoder.getPalette(), 0, 256);
+	present(decoder, decoder.presentationFrame(frame), update);
+}
+
 bool BlackDahliaEngine::playSceneMovie(Common::FSDirectory &data, const Common::Path &path, Common::Point *lastOrigin,
                                        const Common::String &subtitle, const InventoryMovieFrame *inventoryFrame) {
 	const uint subtitleFrame = _subtitleFrame;
@@ -3860,7 +3893,7 @@ bool BlackDahliaEngine::playSceneMovie(Common::FSDirectory &data, const Common::
 	if (path.baseName().hasSuffixIgnoreCase(".tsh"))
 		return playIavf(data, path, lastOrigin, subtitle, subtitleFrame, inventoryFrame);
 
-	Video::SmackerDecoder decoder;
+	SceneMovieDecoder decoder;
 	decoder.setSoundType(Audio::Mixer::kSpeechSoundType);
 	if (!openSmacker(data, path, decoder))
 		return false;
@@ -3881,7 +3914,7 @@ bool BlackDahliaEngine::playSceneMovie(Common::FSDirectory &data, const Common::
 				if (inventoryFrame)
 					inventoryFrame->draw(*frame, decoder.getPalette());
 				else
-					present(decoder, *frame, !captions.active());
+					presentMovieFrame(decoder, *frame, !captions.active());
 				if (captions.active()) {
 					captions.draw(*_system, decoder.getPalette(), displayed, decoder.getFrameCount());
 					_system->updateScreen();
@@ -3896,7 +3929,7 @@ bool BlackDahliaEngine::playSceneMovie(Common::FSDirectory &data, const Common::
 	const bool completed = decoder.endOfVideo();
 	if (lastOrigin && captions.active() && lastFrame) {
 		_system->fillScreen(0);
-		present(decoder, *lastFrame);
+		presentMovieFrame(decoder, *lastFrame);
 	}
 	decoder.stop();
 	CursorMan.showMouse(cursorWasVisible);
@@ -21035,6 +21068,29 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 }
 
 bool BlackDahliaEngine::verifyIavfFiles(Common::FSDirectory &data) {
+	for (const char *name : {"P1A/BS101A.SSK", "P1B/C10S2.SMK"}) {
+		SceneMovieDecoder decoder;
+		if (!openSmacker(data, Common::Path(name), decoder))
+			return false;
+		const auto *frame = decoder.decodeNextFrame();
+		const bool interlaced = Common::String(name).hasSuffix(".SSK");
+		if (!frame || decoder.usesScanlines() != interlaced)
+			return false;
+		const auto &picture = decoder.presentationFrame(*frame);
+		const Graphics::Palette palette(decoder.getPalette(), 256);
+		const byte black = palette.findBestColor(0, 0, 0);
+		for (int y = 0; y < frame->h; ++y) {
+			const auto *pixels = static_cast<const byte *>(picture.getBasePtr(0, y));
+			if (interlaced && (y & 1)) {
+				for (int x = 0; x < frame->w; ++x)
+					if (pixels[x] != black)
+						return false;
+			} else if (memcmp(pixels, frame->getBasePtr(0, y), frame->w) != 0) {
+				return false;
+			}
+		}
+	}
+	debug(1, "Black Dahlia: verified original Smacker scanlines and progressive frames");
 	Common::ArchiveMemberList members;
 	data.listMembers(members);
 	Common::Path shortest;
@@ -21112,7 +21168,7 @@ bool BlackDahliaEngine::playIavf(Common::FSDirectory &data, const Common::Path &
 		if (skip)
 			break;
 		Common::SeekableReadStream *stream = segment.openSmacker(file);
-		Video::SmackerDecoder decoder;
+		SceneMovieDecoder decoder;
 		if (!stream || !decoder.loadStream(stream)) {
 			_mixer->stopHandle(handle);
 			CursorMan.showMouse(cursorWasVisible);
@@ -21147,7 +21203,7 @@ bool BlackDahliaEngine::playIavf(Common::FSDirectory &data, const Common::Path &
 			if (inventoryFrame)
 				inventoryFrame->draw(*frame, decoder.getPalette());
 			else
-				present(decoder, *frame, !captions.active());
+				presentMovieFrame(decoder, *frame, !captions.active());
 			if (captions.active()) {
 				captions.draw(*_system, decoder.getPalette(), ++displayed, frameCount);
 				_system->updateScreen();
@@ -21157,7 +21213,7 @@ bool BlackDahliaEngine::playIavf(Common::FSDirectory &data, const Common::Path &
 		}
 		if (lastOrigin && captions.active() && lastFrame && (skip || &segment == &movie.segments.back())) {
 			_system->fillScreen(0);
-			present(decoder, *lastFrame);
+			presentMovieFrame(decoder, *lastFrame);
 		}
 	}
 
