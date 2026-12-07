@@ -15,7 +15,10 @@
 #include "audio/decoders/raw.h"
 #include "audio/decoders/wave.h"
 #include "audio/mixer.h"
+#include "backends/keymapper/action.h"
 #include "backends/keymapper/hardware-input.h"
+#include "backends/keymapper/keymap.h"
+#include "backends/keymapper/standard-actions.h"
 #include "base/plugins.h"
 #include "common/algorithm.h"
 #include "common/config-manager.h"
@@ -300,7 +303,9 @@ public:
 	bool canSaveGameStateCurrently(Common::U32String *msg) override { return _saveAvailable; }
 
 private:
-	bool interrupted(bool skipOnMouseRelease = true);
+	void pauseEngineIntern(bool pause) override;
+	bool pollViewEvent(Common::Event &event, Video::VideoDecoder *video);
+	bool interrupted(bool skipOnMouseRelease = true, Video::VideoDecoder *video = nullptr);
 	void present(Video::SmackerDecoder &decoder, const Graphics::Surface &frame, bool update = true);
 	void presentPanorama(const Graphics::Surface &frame, int offset, const Common::Array<PanoramaHotspot> *regions = nullptr,
 	                     int verticalOffset = -1, uint16 profile = 0);
@@ -612,6 +617,7 @@ private:
 	bool _playingStory = false;
 	Common::HardwareInput _toolbarKeys[kToolbarActions];
 	bool _saveAvailable = false;
+	Video::VideoDecoder *_pollingVideo = nullptr;
 	Video::SmackerDecoder _sceneMusic;
 	Common::Path _sceneMusicPath;
 	uint32 _sceneMusicFadeStart = 0;
@@ -636,10 +642,25 @@ private:
 	int _compassHeading = 0;
 };
 
-bool BlackDahliaEngine::interrupted(bool skipOnMouseRelease) {
+void BlackDahliaEngine::pauseEngineIntern(bool pause) {
+	Engine::pauseEngineIntern(pause);
+	if (_sceneMusic.isPlaying())
+		_sceneMusic.pauseVideo(pause);
+	if (_pollingVideo)
+		_pollingVideo->pauseVideo(pause);
+}
+
+bool BlackDahliaEngine::pollViewEvent(Common::Event &event, Video::VideoDecoder *video) {
+	_pollingVideo = video;
+	const bool ready = _eventMan->pollEvent(event);
+	_pollingVideo = nullptr;
+	return ready;
+}
+
+bool BlackDahliaEngine::interrupted(bool skipOnMouseRelease, Video::VideoDecoder *video) {
 	updateSceneMusic();
 	Common::Event event;
-	while (_eventMan->pollEvent(event)) {
+	while (pollViewEvent(event, video)) {
 		if (skipOnMouseRelease && event.type == Common::EVENT_LBUTTONUP)
 			return true;
 		if (event.type == Common::EVENT_KEYDOWN &&
@@ -1522,7 +1543,7 @@ Common::Error BlackDahliaEngine::saveGameStream(Common::WriteStream *stream, boo
 		stream->writeUint16LE(_runePositions[i].x);
 		stream->writeUint16LE(_runePositions[i].y);
 	}
-	const uint32 elapsed = _system->getMillis() - _suitcaseStarted;
+	const uint32 elapsed = getTotalPlayTime() - _suitcaseStarted;
 	const bool activeSuitcase = _suitcaseDelay && _savePanorama.script.baseName().equalsIgnoreCase("T03.AEX");
 	stream->writeUint32LE(activeSuitcase ? _suitcaseDelay - MIN(elapsed, _suitcaseDelay - 1) : 0);
 	stream->writeByte(activeSuitcase && _suitcaseTiedPhase);
@@ -1532,7 +1553,7 @@ Common::Error BlackDahliaEngine::saveGameStream(Common::WriteStream *stream, boo
 	stream->writeSint16LE(_telescopeSetting.x);
 	stream->writeSint16LE(_telescopeSetting.y);
 	const bool activeFire = _fireDelay && _savePanorama.script.baseName().equalsIgnoreCase("L20.AEX");
-	stream->writeUint32LE(activeFire ? _fireDelay - MIN(_system->getMillis() - _fireStarted, _fireDelay - 1) : 0);
+	stream->writeUint32LE(activeFire ? _fireDelay - MIN(getTotalPlayTime() - _fireStarted, _fireDelay - 1) : 0);
 	stream->writeByte(_telegramPieces.size());
 	for (const auto &piece : _telegramPieces) {
 		stream->writeSint16LE(piece.position.x);
@@ -1793,9 +1814,9 @@ bool BlackDahliaEngine::consumeLoadedGame(Common::FSDirectory &data, AgesPanoram
 	_runeAngles = saved->runeAngles;
 	_runeSlots = Common::move(saved->runeSlots);
 	_rockPositions = Common::move(saved->rockPositions);
-	_suitcaseStarted = _system->getMillis();
+	_suitcaseStarted = getTotalPlayTime();
 	_suitcaseDelay = saved->suitcaseRemaining;
-	_fireStarted = _system->getMillis();
+	_fireStarted = getTotalPlayTime();
 	_fireDelay = saved->fireRemaining;
 	_suitcaseTiedPhase = saved->suitcaseTiedPhase;
 	_freightFileSelections = 0;
@@ -2365,7 +2386,7 @@ bool BlackDahliaEngine::applyLightingAction(Common::FSDirectory &data, const Com
 void BlackDahliaEngine::startMusicFade(uint16 delay, uint16 duration) {
 	if (!_sceneMusic.isPlaying())
 		return;
-	_sceneMusicFadeStart = _system->getMillis();
+	_sceneMusicFadeStart = getTotalPlayTime();
 	_sceneMusicFadeDelay = uint32(delay) * 1000;
 	_sceneMusicFadeDuration = uint32(duration) * 1000;
 	_sceneMusicFadeVolume = _sceneMusic.getVolume();
@@ -2376,7 +2397,7 @@ void BlackDahliaEngine::updateSceneMusic() {
 	if (!_sceneMusic.isPlaying())
 		return;
 	if (_sceneMusicFading) {
-		const uint32 elapsed = _system->getMillis() - _sceneMusicFadeStart;
+		const uint32 elapsed = getTotalPlayTime() - _sceneMusicFadeStart;
 		if (elapsed >= _sceneMusicFadeDelay + _sceneMusicFadeDuration) {
 			_sceneMusic.close();
 			_sceneMusicPath.clear();
@@ -3878,7 +3899,7 @@ bool BlackDahliaEngine::playSceneMovie(Common::FSDirectory &data, const Common::
 	decoder.start();
 	uint displayed = 0;
 	const Graphics::Surface *lastFrame = nullptr;
-	while (!decoder.endOfVideo() && !interrupted()) {
+	while (!decoder.endOfVideo() && !interrupted(true, &decoder)) {
 		if (decoder.needsUpdate()) {
 			if (const Graphics::Surface *frame = decoder.decodeNextFrame()) {
 				lastFrame = frame;
@@ -5295,7 +5316,7 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 	} else {
 		Common::Event event;
 		while (!closed && !shouldQuit()) {
-			if (burningHouse && _fireDelay && _system->getMillis() - _fireStarted >= _fireDelay)
+			if (burningHouse && _fireDelay && getTotalPlayTime() - _fireStarted >= _fireDelay)
 				break;
 			updateSceneMusic();
 			while (!closed && _eventMan->pollEvent(event)) {
@@ -6743,12 +6764,12 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 	if (!destination.script.empty())
 		*nextView = Common::move(destination);
 	if (suitcaseDelay) {
-		_suitcaseStarted = _system->getMillis();
+		_suitcaseStarted = getTotalPlayTime();
 		_suitcaseDelay = suitcaseDelay;
 		_suitcaseTiedPhase = false;
 	}
 	if (fireDelay) {
-		_fireStarted = _system->getMillis();
+		_fireStarted = getTotalPlayTime();
 		_fireDelay = fireDelay;
 	}
 	return true;
@@ -8254,7 +8275,7 @@ bool BlackDahliaEngine::enterOfficeView(Common::FSDirectory &data, const Common:
 			const auto existing = Common::find_if(state.delayedEvents.begin(), state.delayedEvents.end(),
 			                                      [i](const ViewInteractionState::DelayedEvent &event) { return event.index == i; });
 			if (existing == state.delayedEvents.end())
-				state.delayedEvents.push_back({i, _system->getMillis(), uint32(pending.actions[0].first) * 100});
+				state.delayedEvents.push_back({i, getTotalPlayTime(), uint32(pending.actions[0].first) * 100});
 		} else if (!applyViewEvent(data, section, script, view, i, state)) {
 			return false;
 		}
@@ -13986,7 +14007,7 @@ bool BlackDahliaEngine::visitDreamMovie(Common::FSDirectory &data, const AgesPan
 		mouse.advance(_system->getMillis());
 		_system->updateScreen();
 		Common::Event event;
-		while (_eventMan->pollEvent(event)) {
+		while (pollViewEvent(event, &movie) && !_loadedGame) {
 			int index = event.type == Common::EVENT_LBUTTONUP ? select(event.mouse) : -1;
 			if (event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE) {
 				// Every planet movie keeps the upper exit in the same position.
@@ -16486,7 +16507,7 @@ bool BlackDahliaEngine::verifyBaggageTimer(Common::FSDirectory &data, bool escap
 		debug(1, "Black Dahlia: verified the suitcase fallback, retry and timed game over");
 		return true;
 	}
-	_suitcaseStarted = _system->getMillis();
+	_suitcaseStarted = getTotalPlayTime();
 	_savePanorama = current;
 	_saveAvailable = true;
 	const auto saved = saveGameState(73, "T03 suitcase regression");
@@ -17361,7 +17382,7 @@ bool BlackDahliaEngine::visitLosAngelesWindow(Common::FSDirectory &data, const A
 				    clip.getWidth() != image.getSurface()->w || clip.getHeight() != image.getSurface()->h)
 					return false;
 				clip.start();
-				while (!clip.endOfVideo() && !interrupted()) {
+				while (!clip.endOfVideo() && !interrupted(true, &clip)) {
 					updateSceneMusic();
 					if (clip.needsUpdate()) {
 						const auto *frame = clip.decodeNextFrame();
@@ -20760,7 +20781,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	while (!done && !shouldQuit()) {
 		updateSceneMusic();
 		if (interactiveView && _fireDelay && scriptName.equalsIgnoreCase("L20.AEX") &&
-		    _system->getMillis() - _fireStarted >= _fireDelay) {
+		    getTotalPlayTime() - _fireStarted >= _fireDelay) {
 			decoder.pauseVideo(true);
 			return finishHouseFire(data, section, sceneScript, scriptPath);
 		}
@@ -20826,7 +20847,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 		bool redrawRegions = !_flashlightFrames.empty();
 		if (baggage && interactiveView && _suitcaseDelay) {
 			bool fired = false;
-			if (!pollBaggageTimer(data, section, sceneScript, *interactiveView, interaction, now, fired))
+			if (!pollBaggageTimer(data, section, sceneScript, *interactiveView, interaction, getTotalPlayTime(), fired))
 				return false;
 			if (interaction.storyEnded)
 				return true;
@@ -20841,11 +20862,11 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 			const Common::Point source = _projection.viewport().contains(pointer) ?
 				Common::Point(_projection.sourceX(pointer.x, offset + pan), _projection.sourceY(pointer.x, pointer.y)) :
 				Common::Point();
-			if (!pollWinchWatch(data, section, sceneScript, *interactiveView, interaction, source, now))
+			if (!pollWinchWatch(data, section, sceneScript, *interactiveView, interaction, source, getTotalPlayTime()))
 				return false;
 		}
 		if (interactiveView && !interaction.delayedEvents.empty()) {
-			if (!runDelayedViewEvents(data, section, sceneScript, *interactiveView, interaction, now, redrawRegions))
+			if (!runDelayedViewEvents(data, section, sceneScript, *interactiveView, interaction, getTotalPlayTime(), redrawRegions))
 				return false;
 			if (redrawRegions) {
 				restorePalette();
@@ -20861,7 +20882,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 				_savePanorama.brightness = interaction.brightness;
 				_savePanorama.initDisplay = initDisplay;
 			}
-			const bool ready = _eventMan->pollEvent(event);
+			const bool ready = pollViewEvent(event, stillImage ? nullptr : &decoder);
 			_saveAvailable = false;
 			return ready && !_loadedGame;
 		};
@@ -20920,6 +20941,12 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 			return false;
 		};
 		while (pollPanoramaEvent()) {
+			if (event.type == Common::EVENT_MAINMENU) {
+				mouse.resetPress(_eventMan->getMousePos());
+				priorTick = _system->getMillis();
+				redrawRegions = true;
+				continue;
+			}
 			const bool toolbarAvailable = !singlePass && _playingStory && interactiveView && frame && !encounter;
 			const bool keyPress = event.type == Common::EVENT_KEYDOWN && !event.kbdRepeat;
 			const bool openToolbar = toolbarAvailable &&
@@ -21374,7 +21401,7 @@ bool BlackDahliaEngine::playIavf(Common::FSDirectory &data, const Common::Path &
 	_mixer->playStream(Audio::Mixer::kMusicSoundType, &handle,
 	                   Audio::makeRawStream(movie.audio.data(), movie.audio.size(), movie.sampleRate,
 	                                        flags, DisposeAfterUse::NO));
-	const uint32 start = _system->getMillis();
+	const uint32 start = getTotalPlayTime();
 	bool skip = false;
 
 	for (const auto &segment : movie.segments) {
@@ -21398,7 +21425,7 @@ bool BlackDahliaEngine::playIavf(Common::FSDirectory &data, const Common::Path &
 				if (skip)
 					break;
 				const uint32 elapsed = _mixer->isSoundHandleActive(handle) ?
-					_mixer->getSoundElapsedTime(handle) : _system->getMillis() - start;
+					_mixer->getSoundElapsedTime(handle) : getTotalPlayTime() - start;
 				if (elapsed >= due)
 					break;
 				_system->delayMillis(5);
@@ -23182,6 +23209,16 @@ Common::Error BlackDahliaEngine::run() {
 class MetaEngine final : public AdvancedMetaEngine<ADGameDescription> {
 public:
 	const char *getName() const override { return "blackdahlia"; }
+	Common::KeymapArray initKeymaps(const char *target) const override {
+		auto keymaps = AdvancedMetaEngine<ADGameDescription>::initKeymaps(target);
+		for (auto *keymap : keymaps) {
+			for (auto *action : keymap->getActions()) {
+				if (!strcmp(action->id, Common::kStandardActionOpenMainMenu))
+					action->setEvent(Common::EVENT_MAINMENU);
+			}
+		}
+		return keymaps;
+	}
 
 	bool hasFeature(MetaEngineFeature feature) const override {
 		return feature == kSupportsListSaves || feature == kSupportsLoadingDuringStartup ||

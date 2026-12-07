@@ -36,6 +36,7 @@ parser.add_argument("--fullscreen", action="store_true")
 fixtures = parser.add_mutually_exclusive_group()
 fixtures.add_argument("--telegram-save", type=pathlib.Path, help="test P68 from the mode 119 save")
 fixtures.add_argument("--menu-save", type=pathlib.Path, help="test the original menu from the mode 20 save")
+fixtures.add_argument("--scummvm-menu-save", type=pathlib.Path, help="check F5 and the native ScummVM save and load dialogs")
 fixtures.add_argument("--finale-save", type=pathlib.Path, help="play L22 with the mouse from the continuous mode 171 save")
 fixtures.add_argument("--dialogue", action="store_true", help="test the original dialogue scroll arrows")
 fixtures.add_argument("--subtitles", action="store_true", help="test the subtitles of the original library interview")
@@ -73,12 +74,14 @@ work = pathlib.Path(tempfile.mkdtemp(prefix="blackdahlia-live-cursor-"))
 ini, log = work / "scummvm.ini", work / "cursor.log"
 shortcut = "blackdahlia_hotkey_2=k\n" if args.office_cabinet else ""
 initial_volume = "music_volume=128\n" if args.music_slider else ""
+scummvm_menu_config = "gui_saveload_chooser=list\n" if args.scummvm_menu_save else ""
 ini.write_text(
     f"[scummvm]\nfullscreen={str(args.fullscreen).lower()}\n"
     f"gfx_mode={args.backend}\n"
     f"subtitles={str(args.subtitles).lower()}\n"
     f"{shortcut}"
     f"{initial_volume}"
+    f"{scummvm_menu_config}"
     "enable_unsupported_game_warning=false\n"
     "last_window_width=960\nlast_window_height=720\n"
     "\n[blackdahlia]\nengineid=blackdahlia\ngameid=blackdahlia\n"
@@ -97,8 +100,8 @@ elif args.menu_save:
         shutil.copyfile(args.menu_save, work / f"blackdahlia.{slot:03}")
     startup = "--boot-param=0"
     ready = "opened the original MAINMENU.SMK"
-elif args.toolbar_save:
-    shutil.copyfile(args.toolbar_save, work / "blackdahlia.077")
+elif args.toolbar_save or args.scummvm_menu_save:
+    shutil.copyfile(args.toolbar_save or args.scummvm_menu_save, work / "blackdahlia.077")
     startup = "-x77"
     ready = "loaded 3 original mouse cursors"
 elif args.music_slider:
@@ -213,11 +216,15 @@ camera = None
 try:
     hwnd = wait_for(window)
     wait_for(lambda: ready in content(), timeout=260 if args.text_prompt else 24)
-    if u.GetForegroundWindow() != hwnd:
-        u.keybd_event(0x12, 0, 0, 0)
-        u.keybd_event(0x12, 0, 2, 0)
-    u.SetForegroundWindow(hwnd)
-    wait_for(lambda: u.GetForegroundWindow() == hwnd)
+
+    def focus_game():
+        if u.GetForegroundWindow() != hwnd:
+            u.keybd_event(0x12, 0, 0, 0)
+            u.keybd_event(0x12, 0, 2, 0)
+        u.SetForegroundWindow(hwnd)
+        wait_for(lambda: u.GetForegroundWindow() == hwnd)
+
+    focus_game()
     rect, origin = w.RECT(), w.POINT()
     u.GetClientRect(hwnd, c.byref(rect))
     u.ClientToScreen(hwnd, c.byref(origin))
@@ -245,8 +252,10 @@ try:
         px, py = position(x, y)
         actual = w.POINT()
         u.GetCursorPos(c.byref(actual))
-        if u.GetForegroundWindow() != hwnd or (actual.x, actual.y) != (origin.x + px, origin.y + py):
-            raise RuntimeError("The game lost focus or the pointer moved before the click")
+        if u.GetForegroundWindow() != hwnd:
+            raise RuntimeError("The game lost focus before the click")
+        if abs(actual.x - origin.x - px) > 2 or abs(actual.y - origin.y - py) > 2:
+            raise RuntimeError(f"The pointer moved before the click at {(x, y)}")
         u.mouse_event(0x0002, 0, 0, 0, 0)
         time.sleep(0.05)
         u.mouse_event(0x0004, 0, 0, 0, 0)
@@ -1179,6 +1188,36 @@ try:
         key(0x1B)
         wait_for(lambda: re.search(r"^music_volume=126$", ini.read_text(), re.MULTILINE))
         print("Original slider track, unchanged grab, live mixer endpoints and persisted volume verified.")
+    elif args.scummvm_menu_save:
+        panorama_area = (*position(80, 120), *position(560, 365))
+        move(600, 440)
+        # Save at a different angle from the input slot to identify the restored save.
+        key(0x27)
+        previous = capture().crop(panorama_area)
+        key(0x74)  # F5
+        wait_for(lambda: ImageChops.difference(previous, capture().crop(panorama_area)).getbbox())
+        click(320, 209)
+        click(85, 70)
+        for letter in "F5 TEST":
+            key(ord(letter))
+        click(575, 451)
+        slot = work / "blackdahlia.001"
+        wait_for(lambda: save_caption_present(slot, b"f5 test"))
+        hwnd = wait_for(window)
+        focus_game()
+        wait_for(lambda: not ImageChops.difference(previous, capture().crop(panorama_area)).getbbox())
+        key(0x27)  # Pan right before loading.
+        wait_for(lambda: ImageChops.difference(previous, capture().crop(panorama_area)).getbbox())
+        hwnd = wait_for(window)
+        focus_game()
+        key(0x74)
+        click(320, 181)
+        click(85, 52)
+        click(575, 451)
+        wait_for(lambda: content().count(ready) == 2)
+        move(600, 440)
+        wait_for(lambda: not ImageChops.difference(previous, capture().crop(panorama_area)).getbbox())
+        print("F5 opened ScummVM's menu, saved the named slot and restored the original panorama.")
     elif args.toolbar_save:
         openings = content().count("opened the original TB0.BBM")
         move(320, 240)

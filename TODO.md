@@ -24,6 +24,8 @@
 - [ ] Verificare il rilevamento e l'avvio sui layout originali disponibili senza preparazione manuale, incluse varianti e immagini disco ove presenti.
 - [ ] Ripetere un collaudo completo dall'apertura ai titoli di coda e documentare la copertura dei rami, delle soluzioni degli enigmi e dei salvataggi. Correggere ogni bug bloccante emerso.
 
+- [ ] Estendere il salvataggio durante le interazioni che mantengono lo stato in una finestra modale. F5 apre il menu ScummVM e usa gli stessi slot del gioco nei punti in cui il motore può salvare e ripristinare la scena.
+
 - [ ] Verificare visivamente il posizionamento originale dei controlli di P15 e il percorso continuo fino all'uso del dente. Sono collaudati la chiave della cassettiera, il nuovo tentativo dopo un annullamento e il recupero del dente.
 
 - [ ] Collaudare da C12A a C15A tramite la mappa. Il modo 32 verifica le ceneri, il taccuino e lo sblocco di C15A. Completare il confronto della dissolvenza MUSIC=FADE. Il modo 41 verifica i dialoghi DW215IB, DW215IC e DW215ID.
