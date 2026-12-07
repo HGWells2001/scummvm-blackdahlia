@@ -47,6 +47,7 @@ fixtures.add_argument("--revolver-drawer", action="store_true", help="move the o
 fixtures.add_argument("--map-photos", action="store_true", help="compare map highlights with the original aligned bitmap rows")
 fixtures.add_argument("--toolbar-save", type=pathlib.Path, help="check the original toolbar highlights and click targets from a save")
 fixtures.add_argument("--music-slider", action="store_true", help="check the music slider placement, drag and mixer settings")
+fixtures.add_argument("--dresser-key", action="store_true", help="retry the original P15 lock after cancelling with the key in use")
 fixtures.add_argument("--crypt-object", choices=("artifact", "rocks"), help="use the original optional crypt objects")
 fixtures.add_argument("--rune-mesh", action="store_true", help="test the 3D rune board inside the original inventory")
 fixtures.add_argument("--rune-solution", type=pathlib.Path, help="replay the P2 drags recorded in a mode 75 log")
@@ -102,6 +103,9 @@ elif args.toolbar_save:
 elif args.music_slider:
     startup = "--boot-param=0"
     ready = "opened the original MAINMENU.SMK"
+elif args.dresser_key:
+    startup = "--boot-param=191"
+    ready = "opened the original dresser lock"
 elif args.finale_save:
     shutil.copyfile(args.finale_save, work / "blackdahlia.047")
     startup = "-x47"
@@ -1072,6 +1076,36 @@ try:
         click(462, 230)
         assert p.wait(timeout=8) == 0
         print("Original inventory rejection, rune hotspot, scroll buttons, item selection and empty notice verified.")
+    elif args.dresser_key:
+        controls = "opened the original P15 key controls"
+        key(0x49)
+        wait_for(lambda: "opened the original INVENTOR.PCX inventory" in content())
+        click(575, 414)
+        wait_for(lambda: content().count(controls) == 1)
+        key(0x1B)
+        wait_for(lambda: content().count(ready) == 2)
+        toolbar(320, 196)
+        wait_for(lambda: content().count("opened the original INVENTOR.PCX inventory") == 2)
+        click(575, 414)
+        wait_for(lambda: content().count(controls) == 2)
+        handle, left_turn, right_turn = (228, 342), (150, 260), (300, 260)
+        for point in (handle, left_turn, handle, right_turn, right_turn, handle, left_turn, handle):
+            click(*point)
+        wait_for(lambda: any("movie c16z7a.ssk" in line and "completed" in line for line in content().splitlines()))
+        click(330, 310)
+        wait_for(lambda: "loaded detail c16z7b.pcx" in content() or "loaded detail c16z7c.pcx" in content())
+        if "loaded detail c16z7c.pcx" not in content():
+            click(330, 310)
+        wait_for(lambda: "loaded detail c16z7c.pcx" in content())
+        click(25, 240)
+        if p.poll() is None and u.GetForegroundWindow() == hwnd:
+            try:
+                p.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                click(25, 240)
+        assert p.wait(timeout=12) == 0
+        assert "verified retrying the original dresser lock after cancellation" in content()
+        print("Saved key lockout repaired, cancellation retried from the toolbar, and tooth collected.")
     elif args.music_slider:
         click(480, 345)
         wait_for(lambda: "opened the original OPTION1.BBM" in content())

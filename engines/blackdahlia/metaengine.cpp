@@ -12656,6 +12656,7 @@ bool BlackDahliaEngine::showTurnKey(Common::FSDirectory &data, const Common::Pat
 		return true;
 	};
 	draw();
+	debug(1, "Black Dahlia: opened the original P15 key controls");
 	if (verifyOnly) {
 		Common::Point handlePoint(-1, -1);
 		for (int y = handle.top; y < handle.bottom && handlePoint.x < 0; ++y) {
@@ -12706,6 +12707,10 @@ bool BlackDahliaEngine::showDresserLock(Common::FSDirectory &data, const Common:
 	Image::PCXDecoder image;
 	if (!loadSceneImage(data, section.appendComponent(detail.media), image))
 		return false;
+	// Older saves can have the inventory-use marker set by an attempt that
+	// ended before the tooth was taken. Keep the key available in this lock.
+	if (_flags.getValOrDefault(119) && !_flags.getValOrDefault(112))
+		_flags.erase(179);
 	const auto *frame = image.getSurface();
 	const Common::Point origin((kWidth - frame->w) / 2, (kHeight - frame->h) / 2);
 	const auto show = [&] {
@@ -12761,6 +12766,10 @@ bool BlackDahliaEngine::showDresserLock(Common::FSDirectory &data, const Common:
 		}
 		if (result.actions.empty() || result.actions.back().kind != AgesEntryAction::kCloseDetail)
 			return false;
+		// The use marker is temporary until the player collects the tooth.
+		// This also permits reopening the solved drawer to take it later.
+		if (!flags.getValOrDefault(112))
+			flags.erase(item + 60);
 		_flags = Common::move(flags);
 		_sceneFlags = Common::move(scenes);
 		return true;
@@ -12769,6 +12778,7 @@ bool BlackDahliaEngine::showDresserLock(Common::FSDirectory &data, const Common:
 	if (!mouse.showDefault())
 		return false;
 	show();
+	debug(1, "Black Dahlia: opened the original dresser lock");
 	if (verifyOnly)
 		return use(119);
 	while (!shouldQuit()) {
@@ -12820,6 +12830,7 @@ bool BlackDahliaEngine::verifyDresserLock(Common::FSDirectory &data, bool takeKe
 	} else {
 		_flags[119] = true;
 	}
+	_flags[179] = true;
 	if (!lock || !showDresserLock(data, section, script, *lock, true, 0) || !_flags.getValOrDefault(224) ||
 	    !_flags.getValOrDefault(112) || !inventorySignal(data, 119, lock->name, _flags, _sceneFlags).empty()) {
 		warning("Black Dahlia: could not open the dresser and recover the wolf tooth");
@@ -22775,6 +22786,20 @@ Common::Error BlackDahliaEngine::run() {
 		Common::String selected;
 		if (!showWorldMap(data, "c02a", selected, nullptr) || !selected.empty())
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare le foto della prima mappa.");
+	} else if (bootMode == 191) {
+		AgesScript script;
+		const Common::Path disc("P2A");
+		const auto *lock = loadAgesScript(data, Common::Path("BDAHLIA/SCRIPT/C16A.AEX"), script) ?
+		                   script.findDetail(0x0d58) : nullptr;
+		_flags[119] = _flags[179] = true;
+		if (!lock || !showDresserLock(data, disc, script, *lock, false, 0) ||
+		    _flags.getValOrDefault(179) || _flags.getValOrDefault(224) || _flags.getValOrDefault(112) ||
+		    !showDresserLock(data, disc, script, *lock, false, 0) ||
+		    !_flags.getValOrDefault(224) || !_flags.getValOrDefault(112)) {
+			result = Common::Error(Common::kUnknownError, "Impossibile riusare la chiave del cassetto dopo l'annullamento.");
+		} else {
+			debug(1, "Black Dahlia: verified retrying the original dresser lock after cancellation");
+		}
 	} else if (bootMode == 14) {
 		if (!verifyC06Walks(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il percorso di C06A.");

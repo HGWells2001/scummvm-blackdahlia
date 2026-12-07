@@ -1180,3 +1180,9 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 
 - Il pomello di OPTION2.BBM segue la guida originale di OPTION1.BBM per 150 pixel. Il trascinamento conserva il punto di presa e raggiunge i due estremi anche fuori dalla guida. Il mixer riceve il volume durante il trascinamento e ScummVM salva il valore alla chiusura di Opzioni.
 - SDL Surface e OpenGL hanno verificato l'allineamento ai due estremi, la presa senza salto, il mixer a 0 e 256 e il salvataggio di un valore intermedio. Log in `%TEMP%/blackdahlia-live-cursor-0yc7x21p` e `%TEMP%/blackdahlia-live-cursor-aj_mx525`. Build Windows Release x64, rilevamento, modi 7, 20 e 121 e avvio da salvataggio riusciti in `%TEMP%/blackdahlia-tests-d4ada44948344da581172e733db3ea13`.
+
+## Riuso della chiave nel loft di Louie
+
+- Nel salvataggio di C16A il flag 179 marcava la chiave in uso anche dopo l'annullamento di P15. All'apertura della serratura viene rimosso il riferimento rimasto nei vecchi salvataggi se la chiave è presente e il dente è ancora nel cassetto. Il tentativo corrente conserva il riferimento soltanto dopo la raccolta. I salvataggi personali sono stati consultati in sola lettura.
+- Build Windows Release x64, rilevamento, avvio da salvataggio e modi 7, 20, 33 e 34 riusciti in `%TEMP%/blackdahlia-tests-6ab3c354f4754030a8dbf5fc81774765`. Il modo 191 con SDL Surface ha verificato l'annullamento con Esc, il secondo uso dalla barra originale e la raccolta del dente con il mouse. Log in `%TEMP%/blackdahlia-live-cursor-a8l8lyjg`.
+- Il modo 39 ha verificato anche la seconda chiave e l'invito in C19A. Log in `%TEMP%/blackdahlia-tests-2e1964c8a55c4500aadd2d2c59ab8340`.
