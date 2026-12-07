@@ -526,3 +526,7 @@ La prova con righe nere alternate del commit `9fcfea3` è stata ritirata per la 
 ### Barra di gioco
 
 Il PE italiano centra TB0.BBM a `0x415954–0x415977` e limita il pannello al rettangolo dello schermo. La registrazione degli hotspot aggiunge 21 a Y a `0x415a56` e 14 a X a `0x415a79`, passando poi alla riga successiva con un incremento verticale di 18 a `0x415aac`. Le immagini TB1–TB8 misurano 88×18 pixel. Sovrapporle al pannello a (14, 21) copre per intero le scritte corrispondenti. L'origine invertita lasciava affiorare le scritte sottostanti e spostava le zone di clic.
+
+### Volume musica in Opzioni
+
+Il PE italiano centra OPTION1.BBM a `0x409506–0x40951b`. Il controllo della musica è a (25, 30) rispetto al pannello e ha larghezza 155 (`0x409531–0x409571`). Il pomello OPTION2.BBM misura 5×20 pixel. Il ramo orizzontale a `0x450354–0x45037c` sottrae la larghezza del pomello prima di convertire il valore in una posizione, per una corsa di 150 pixel. Il porting usa la stessa corsa in entrambe le direzioni di conversione, preserva il punto di presa e applica il valore al mixer di ScummVM durante il trascinamento.

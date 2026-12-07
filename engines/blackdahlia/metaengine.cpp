@@ -21993,7 +21993,11 @@ void BlackDahliaEngine::showOriginalOptions(Common::FSDirectory &data) {
 	remapInterfaceBitmap(panel, sourcePalette, palette, 255);
 	remapInterfaceBitmap(slider, sliderPalette, palette, 255);
 	const Common::Point origin((kWidth - panel.w) / 2, (kHeight - panel.h) / 2);
-	const Common::Rect volume(origin.x + 24, origin.y + 25, origin.x + 180, origin.y + 45);
+	// OPTION2.BBM starts at (25, 30) on the original 155-pixel track.
+	const Common::Rect volume(origin.x + 25, origin.y + 30, origin.x + 180, origin.y + 30 + slider.h);
+	const int travel = volume.width() - slider.w;
+	if (travel <= 0)
+		return;
 	const Common::Rect panelBounds(origin.x, origin.y, origin.x + panel.w, origin.y + panel.h);
 	const auto field = [&](uint row) {
 		const int y = origin.y + 68 + 18 * row;
@@ -22007,14 +22011,15 @@ void BlackDahliaEngine::showOriginalOptions(Common::FSDirectory &data) {
 	ScriptMouse mouse(data);
 	if (!mouse.showDefault())
 		return;
-	int music = CLIP<int>(ConfMan.getInt("music_volume"), 0, Audio::Mixer::kMaxMixerVolume);
+	const int maxVolume = Audio::Mixer::kMaxMixerVolume;
+	int music = CLIP<int>(ConfMan.getInt("music_volume"), 0, maxVolume);
 	int armed = -1;
 	bool changed = false;
+	const auto sliderX = [&]() { return volume.left + (music * travel + maxVolume / 2) / maxVolume; };
 	const auto draw = [&]() {
 		frame.copyFrom(background);
 		frame.transBlitFrom(panel, origin, 255);
-		const int x = volume.left + music * (volume.width() - slider.w) / Audio::Mixer::kMaxMixerVolume;
-		frame.transBlitFrom(slider, Common::Point(x, volume.top), 255);
+		frame.transBlitFrom(slider, Common::Point(sliderX(), volume.top), 255);
 		for (uint i = 0; i < kToolbarActions; ++i) {
 			const auto box = field(i);
 			auto label = _toolbarKeys[i].description;
@@ -22029,9 +22034,21 @@ void BlackDahliaEngine::showOriginalOptions(Common::FSDirectory &data) {
 	};
 	draw();
 	debug(1, "Black Dahlia: opened the original OPTION1.BBM screen");
-	bool dragging = false;
+	int grabOffset = -1;
+	const auto moveSlider = [&](int mouseX) {
+		const int x = CLIP<int>(mouseX - grabOffset, volume.left, volume.left + travel);
+		if (x == sliderX())
+			return;
+		music = ((x - volume.left) * maxVolume + travel / 2) / travel;
+		ConfMan.setInt("music_volume", music);
+		syncSoundSettings();
+		changed = true;
+		debug(2, "Black Dahlia: music mixer volume %d", _mixer->getVolumeForSoundType(Audio::Mixer::kMusicSoundType));
+		draw();
+	};
 	bool closed = false;
 	while (!closed && !shouldQuit()) {
+		updateSceneMusic();
 		Common::Event event;
 		while (!closed && _eventMan->pollEvent(event)) {
 			if (event.type == Common::EVENT_RBUTTONUP) {
@@ -22054,9 +22071,18 @@ void BlackDahliaEngine::showOriginalOptions(Common::FSDirectory &data) {
 					}
 				}
 			} else if (event.type == Common::EVENT_LBUTTONDOWN) {
-				dragging = volume.contains(event.mouse);
+				if (volume.contains(event.mouse)) {
+					const int offset = event.mouse.x - sliderX();
+					grabOffset = offset >= 0 && offset < slider.w ? offset : slider.w / 2;
+					moveSlider(event.mouse.x);
+				}
+			} else if (event.type == Common::EVENT_MOUSEMOVE && grabOffset >= 0) {
+				moveSlider(event.mouse.x);
 			} else if (event.type == Common::EVENT_LBUTTONUP) {
-				if (!dragging) {
+				if (grabOffset >= 0) {
+					moveSlider(event.mouse.x);
+					grabOffset = -1;
+				} else {
 					closed = !panelBounds.contains(event.mouse);
 					armed = -1;
 					for (uint i = 0; i < kToolbarActions; ++i)
@@ -22065,17 +22091,8 @@ void BlackDahliaEngine::showOriginalOptions(Common::FSDirectory &data) {
 					if (!closed)
 						draw();
 				}
-				dragging = false;
 			} else if (event.type == Common::EVENT_FOCUS_LOST) {
-				dragging = false;
-			}
-			if (dragging && (event.type == Common::EVENT_MOUSEMOVE || event.type == Common::EVENT_LBUTTONDOWN)) {
-				music = CLIP<int>((event.mouse.x - volume.left) * Audio::Mixer::kMaxMixerVolume / (volume.width() - 1),
-				                  0, Audio::Mixer::kMaxMixerVolume);
-				ConfMan.setInt("music_volume", music);
-				syncSoundSettings();
-				changed = true;
-				draw();
+				grabOffset = -1;
 			}
 		}
 		mouse.advance(_system->getMillis());

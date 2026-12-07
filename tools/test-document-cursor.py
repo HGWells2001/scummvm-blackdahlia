@@ -46,6 +46,7 @@ fixtures.add_argument("--office-cabinet", action="store_true", help="use the rev
 fixtures.add_argument("--revolver-drawer", action="store_true", help="move the original P0 sheet to reveal the revolver")
 fixtures.add_argument("--map-photos", action="store_true", help="compare map highlights with the original aligned bitmap rows")
 fixtures.add_argument("--toolbar-save", type=pathlib.Path, help="check the original toolbar highlights and click targets from a save")
+fixtures.add_argument("--music-slider", action="store_true", help="check the music slider placement, drag and mixer settings")
 fixtures.add_argument("--crypt-object", choices=("artifact", "rocks"), help="use the original optional crypt objects")
 fixtures.add_argument("--rune-mesh", action="store_true", help="test the 3D rune board inside the original inventory")
 fixtures.add_argument("--rune-solution", type=pathlib.Path, help="replay the P2 drags recorded in a mode 75 log")
@@ -69,11 +70,13 @@ if args.fullscreen and args.backend.startswith("opengl"):
 work = pathlib.Path(tempfile.mkdtemp(prefix="blackdahlia-live-cursor-"))
 ini, log = work / "scummvm.ini", work / "cursor.log"
 shortcut = "blackdahlia_hotkey_2=k\n" if args.office_cabinet else ""
+initial_volume = "music_volume=128\n" if args.music_slider else ""
 ini.write_text(
     f"[scummvm]\nfullscreen={str(args.fullscreen).lower()}\n"
     f"gfx_mode={args.backend}\n"
     f"subtitles={str(args.subtitles).lower()}\n"
     f"{shortcut}"
+    f"{initial_volume}"
     "enable_unsupported_game_warning=false\n"
     "last_window_width=960\nlast_window_height=720\n"
     "\n[blackdahlia]\nengineid=blackdahlia\ngameid=blackdahlia\n"
@@ -96,6 +99,9 @@ elif args.toolbar_save:
     shutil.copyfile(args.toolbar_save, work / "blackdahlia.077")
     startup = "-x77"
     ready = "loaded 3 original mouse cursors"
+elif args.music_slider:
+    startup = "--boot-param=0"
+    ready = "opened the original MAINMENU.SMK"
 elif args.finale_save:
     shutil.copyfile(args.finale_save, work / "blackdahlia.047")
     startup = "-x47"
@@ -154,7 +160,7 @@ elif args.text_prompt:
     startup = "--boot-param=166" if style == 2 else "--boot-param=167"
     prompt = f"opened original AGES text input in style {style}"
     ready = "entered fixed view N6" if style == 2 else prompt
-debug_level = 2 if args.text_prompt == "phone" or args.scene_labels or args.crypt_object or startup == "--boot-param=67" else 1
+debug_level = 2 if args.text_prompt == "phone" or args.scene_labels or args.crypt_object or args.music_slider or startup == "--boot-param=67" else 1
 with (work / "engine-stdout.txt").open("wb") as console:
     p = subprocess.Popen(
         [args.exe, f"--path={args.data}", f"--config={ini}", f"--savepath={work}",
@@ -1066,6 +1072,38 @@ try:
         click(462, 230)
         assert p.wait(timeout=8) == 0
         print("Original inventory rejection, rune hotspot, scroll buttons, item selection and empty notice verified.")
+    elif args.music_slider:
+        click(480, 345)
+        wait_for(lambda: "opened the original OPTION1.BBM" in content())
+        crop = (*position(238, 146), *position(403, 181))
+        move(430, 180)
+        middle = capture().crop(crop)
+        move(324, 173)
+        u.mouse_event(0x0002, 0, 0, 0, 0)
+        try:
+            time.sleep(0.15)
+            assert "music mixer volume" not in content(), "Grabbing the thumb changed its value"
+            move(440, 210)
+            wait_for(lambda: "music mixer volume 256" in content())
+            right_frame = capture().crop(crop)
+            move(230, 210)
+            wait_for(lambda: "music mixer volume 0" in content())
+            left_frame = capture().crop(crop)
+        finally:
+            u.mouse_event(0x0004, 0, 0, 0, 0)
+        for end, px in ((left_frame, 245), (right_frame, 395)):
+            offset = position(px, 156)
+            edge = (offset[0] - crop[0], offset[1] - crop[1])
+            changed = ImageChops.difference(middle, end)
+            assert changed.crop((*edge, position(px + 5, 176)[0] - crop[0],
+                                 position(px + 5, 176)[1] - crop[1])).getbbox(), "The thumb missed the original track endpoint"
+            changed_bounds = changed.getbbox()
+            assert changed_bounds[1] >= edge[1] and changed_bounds[3] <= position(px, 176)[1] - crop[1], changed_bounds
+        click(321, 173)
+        wait_for(lambda: "music mixer volume 126" in content())
+        key(0x1B)
+        wait_for(lambda: re.search(r"^music_volume=126$", ini.read_text(), re.MULTILINE))
+        print("Original slider track, unchanged grab, live mixer endpoints and persisted volume verified.")
     elif args.toolbar_save:
         openings = content().count("opened the original TB0.BBM")
         move(320, 240)

@@ -1175,3 +1175,8 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 
 - Le otto righe di TB1–TB8.BBM iniziano a (14, 21) rispetto al pannello TB0.BBM, come nel PE italiano. La correzione applica la stessa origine alle zone di clic.
 - La prova Windows ha riprodotto lo sconfinamento nella build precedente e verificato tutte le evidenziazioni e il clic al bordo dell'Agenda con SDL Surface e OpenGL. Log in `%TEMP%/blackdahlia-live-cursor-ke5xki3t`, `%TEMP%/blackdahlia-live-cursor-v6pw48rv` e `%TEMP%/blackdahlia-live-cursor-n2envh8z`. Build Windows Release x64, rilevamento, modi 7, 20 e 121 e avvio da salvataggio riusciti in `%TEMP%/blackdahlia-tests-0faa98f01ecc402cbfc237850d021bb4`.
+
+## Cursore del volume musica
+
+- Il pomello di OPTION2.BBM segue la guida originale di OPTION1.BBM per 150 pixel. Il trascinamento conserva il punto di presa e raggiunge i due estremi anche fuori dalla guida. Il mixer riceve il volume durante il trascinamento e ScummVM salva il valore alla chiusura di Opzioni.
+- SDL Surface e OpenGL hanno verificato l'allineamento ai due estremi, la presa senza salto, il mixer a 0 e 256 e il salvataggio di un valore intermedio. Log in `%TEMP%/blackdahlia-live-cursor-0yc7x21p` e `%TEMP%/blackdahlia-live-cursor-aj_mx525`. Build Windows Release x64, rilevamento, modi 7, 20 e 121 e avvio da salvataggio riusciti in `%TEMP%/blackdahlia-tests-d4ada44948344da581172e733db3ea13`.
