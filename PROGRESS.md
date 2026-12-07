@@ -1164,3 +1164,9 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 
 - Ritirata la composizione con righe nere alternate dopo il riscontro visivo dell'utente. Il codice del motore coincide con `d146794`, la build Windows già distribuita con la correzione del deposito. Il collegamento di avvio è stato riportato a quell'eseguibile. La segnalazione iniziale degli artefatti rimane aperta.
 - Rilevamento e modi 6, 9, 127 e 179 riusciti sulla build ripristinata. Log in `%TEMP%/blackdahlia-tests-8805323a5405439f99bc588c2eff02b0`, `%TEMP%/blackdahlia-tests-a82de39d0f7e4e96a80731f1366b78a1` e `%TEMP%/blackdahlia-tests-acf5355fad104269a8c3c003df7d71b4`.
+
+## Meccanismo della cassetta P14
+
+- Selezionare la cassetta chiusa mostra il meccanismo P14. Il porting legge le maschere, i fotogrammi e i suoni da PUZZLE.PL e riproduce le interdipendenze tra ruota, camino, assi e porte desunte dal PE italiano. L'ultimo nottolino sblocca il filmato originale. La raccolta separata dei due oggetti resta gestita da INV18. Il completamento viene conservato nel flag 223. Per i salvataggi precedenti valgono le acquisizioni già registrate.
+- Build Windows Release x64, rilevamento, avvio da salvataggio e modi 7, 20, 34, 39 e 178 riusciti. La prova 178 tenta la raccolta con la cassetta chiusa, risolve con eventi del puntatore e verifica entrambi gli oggetti. I modi 34 e 39 proseguono con le serrature e i rispettivi indizi. Log in `%TEMP%/blackdahlia-tests-f4f13e704d48449cb03f01b3c801fa8c`, `%TEMP%/blackdahlia-tests-712ba4794cb3494f83156f7af2544842`, `%TEMP%/blackdahlia-tests-642d668fc8b84ee79fce1f540a595623` e `%TEMP%/blackdahlia-tests-13b6a59f3da24bf5b0ea5209ed910dcd`.
+- Per riprendere il confronto dei fotogrammi intermedi e della sincronizzazione dei suoni, usare gli indirizzi in `docs/ages-expressions.md` e la prova 178.

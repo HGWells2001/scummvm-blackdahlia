@@ -5,6 +5,7 @@
 #include "blackdahlia/rune_mesh.h"
 #include "blackdahlia/ages.h"
 #include "blackdahlia/iavf.h"
+#include "blackdahlia/lockbox.h"
 #include "blackdahlia/panmouse.h"
 #include "blackdahlia/vaultlock.h"
 #include "blackdahlia/treasurekeys.h"
@@ -6749,9 +6750,195 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 	return true;
 }
 
+class LockboxPreview {
+public:
+	bool load(Common::FSDirectory &data) {
+		_assets.reset(data.getSubDirectory(Common::Path("BDAHLIA/INVENTOR/PUZZLE/P14")));
+		if (!_assets)
+			return false;
+		Common::ScopedPtr<Common::SeekableReadStream> background(member("BG.PCX"));
+		Image::PCXDecoder image;
+		if (!background || !image.loadStream(*background) ||
+		    image.getSurface()->w != 500 || image.getSurface()->h != 450)
+			return false;
+		palette = image.getPalette();
+		_board.copyFrom(*image.getSurface());
+		for (uint i = 0; i < ARRAYSIZE(_masks); ++i) {
+			Common::ScopedPtr<Common::SeekableReadStream> stream(member(Common::String::format("T%u.BBM", i)));
+			if (!stream || !loadPaddedPbm(*stream, _masks[i]))
+				return false;
+		}
+		for (uint i = 0; i < ARRAYSIZE(_frames); ++i) {
+			Common::ScopedPtr<Common::SeekableReadStream> stream(member(Common::String::format("A%02u.BBM", i)));
+			if (!stream || !loadPaddedPbm(*stream, _frames[i]))
+				return false;
+		}
+		return true;
+	}
+
+	int hit(Common::Point point) const {
+		for (int i = ARRAYSIZE(kLockboxControls) - 1; i >= 0; --i) {
+			const auto &control = kLockboxControls[i];
+			const auto &mask = _masks[control.mask];
+			const Common::Point local = point - control.origin;
+			if (_mechanism.enabled(i) && Common::Rect(mask.w, mask.h).contains(local) &&
+			    *static_cast<const byte *>(mask.getBasePtr(local.x, local.y)) != 255)
+				return i;
+		}
+		return -1;
+	}
+
+	bool press(Common::Point point) {
+		_control = hit(point);
+		_start = point;
+		return holding();
+	}
+
+	bool holding() const { return _control >= 0; }
+	bool solved() const { return _mechanism.solved(); }
+	void cancel() { _control = -1; }
+
+	void draw(Graphics::ManagedSurface &view, Common::Point point) const {
+		view.copyFrom(_board);
+		if (!holding())
+			return;
+		const auto motion = _mechanism.movement(_control, point.x - _start.x);
+		const int step = _mechanism.travelFrames(motion, point - _start);
+		const int last = kLockboxAnimations[motion.animation].count - 1;
+		if (motion.animation == 16)
+			return;
+		const int frame = CLIP(step, 0, last);
+		blit(view, motion.animation, motion.reverse ? last - frame : frame);
+	}
+
+	const char *move(Common::Point point) {
+		if (_control != 17)
+			return nullptr;
+		const auto motion = _mechanism.movement(_control, 0);
+		const int steps = _mechanism.travelFrames(motion, point - _start);
+		if (!steps)
+			return nullptr;
+		_start = point;
+		_mechanism.spin(steps);
+		blit(_board, 16, _mechanism.wheelFrame());
+		return "P14WHEEL.WAV";
+	}
+
+	const char *release(Common::Point point) {
+		if (!holding())
+			return nullptr;
+		const int control = _control;
+		const auto motion = _mechanism.movement(control, point.x - _start.x);
+		const auto &animation = kLockboxAnimations[motion.animation];
+		const int last = animation.count - 1;
+		const int steps = _mechanism.travelFrames(motion, point - _start);
+		move(point);
+		cancel();
+		if (control == 17) {
+			const auto automatic = _mechanism.settleWheel();
+			if (automatic.animation >= 0) {
+				const auto &part = kLockboxAnimations[automatic.animation];
+				blit(_board, automatic.animation, automatic.reverse ? 0 : part.count - 1);
+				return "P14END.WAV";
+			}
+			return nullptr;
+		}
+		// The lamp is a click. The other controls return to their resting
+		// position when released before the halfway point.
+		if (control == 9) {
+			blit(_board, motion.animation, last);
+		} else if (steps <= last / 2 || (control == 6 && _mechanism.latchBlocked())) {
+			return nullptr;
+		} else {
+			blit(_board, motion.animation, motion.reverse ? 0 : last);
+		}
+		_mechanism.finish(control, motion);
+		if (solved())
+			return "P14END.WAV";
+		return control == 10 || control == 11 ? "P14DOOR.WAV" : "P14WINDO.WAV";
+	}
+
+	Common::SeekableReadStream *member(const Common::String &name) const {
+		return openPuzzleMember(*_assets, Common::Path("PUZZLE.PL"), name);
+	}
+
+	Graphics::Palette palette;
+
+private:
+	void blit(Graphics::ManagedSurface &view, int animation, int frame) const {
+		const auto &part = kLockboxAnimations[animation];
+		view.transBlitFrom(_frames[part.first + frame], part.origin, 255);
+	}
+
+	Common::ScopedPtr<Common::FSDirectory> _assets;
+	Graphics::ManagedSurface _board, _frames[65], _masks[17];
+	LockboxMechanism _mechanism;
+	Common::Point _start;
+	int _control = -1;
+};
+
+static bool appendLockboxTestInputs(Common::FSDirectory &data, Common::Array<InventoryTestInput> &events) {
+	LockboxPreview box;
+	if (!box.load(data))
+		return false;
+	// Try the latch before either key can be exposed, then operate the
+	// original controls using real positions inside the bitmap masks.
+	static const struct {
+		int control;
+		Common::Point delta;
+	} turns[] = {
+		{17,{0,90}}, {9,{0,0}}, {15,{0,35}}, {0,{0,-92}}, {17,{0,-150}},
+		{2,{-90,-70}}, {1,{0,94}}, {16,{0,-35}}, {17,{0,150}},
+		{10,{-125,31}}, {11,{-30,7}}, {4,{-39,13}}, {6,{0,-40}}
+	};
+	if (box.hit({297, 355}) == 6 || box.solved())
+		return false;
+	for (const auto &turn : turns) {
+		const auto &control = kLockboxControls[turn.control];
+		Common::Point point(-1, -1);
+		for (int y = control.origin.y; y < 450 && point.x < 0; ++y) {
+			for (int x = control.origin.x; x < 500; ++x) {
+				const Common::Point candidate(x, y);
+				if (box.hit(candidate) == turn.control) {
+					point = candidate;
+					break;
+				}
+			}
+		}
+		const Common::Point end = point + turn.delta;
+		if (point.x < 0 || !box.press(point)) {
+			warning("Black Dahlia: unavailable P14 control %d in solution", turn.control);
+			return false;
+		}
+		box.move(end);
+		box.release(end);
+		events.push_back({point.x, point.y + 1, Common::EVENT_LBUTTONDOWN});
+		events.push_back({end.x, end.y + 1, Common::EVENT_MOUSEMOVE});
+		events.push_back({end.x, end.y + 1});
+	}
+	return box.solved();
+}
+
 bool BlackDahliaEngine::inspectInventoryDocument(Common::FSDirectory &data, uint16 item, bool verifyOnly) {
+	if (!_flags.getValOrDefault(item))
+		return false;
+	if (item == 118 && !_flags.getValOrDefault(223)) {
+		if (!verifyOnly)
+			return false;
+		AgesFlags casket;
+		casket[118] = true;
+		Common::Array<InventoryTestInput> events;
+		if (!appendLockboxTestInputs(data, events))
+			return false;
+		events.push_back({567, 451});
+		if (chooseInventoryItem(data, casket, {}, &events) || !casket.getValOrDefault(223) ||
+		    casket.getValOrDefault(119) || casket.getValOrDefault(114))
+			return false;
+		_flags[223] = true;
+		_flags[202] = true;
+	}
 	AgesScript inventory;
-	if ((item != 103 && item != 118 && item != 121 && item != 135 && item != 148) || !_flags.getValOrDefault(item) ||
+	if ((item != 103 && item != 118 && item != 121 && item != 135 && item != 148) ||
 	    (item == 148 && !_flags.getValOrDefault(249)) ||
 	    !loadAgesScript(data, Common::Path("BDAHLIA/SCRIPT/INVENTOR.AEX"), inventory))
 		return false;
@@ -7064,6 +7251,7 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 	Graphics::ManagedSurface caller, frame, preview;
 	Graphics::ManagedSurface gripBackground, gripMask, gripFrames[6];
 	Common::ScopedPtr<RockPieces> rockPreview;
+	Common::ScopedPtr<LockboxPreview> lockbox;
 	Graphics::Palette gripPalette;
 	Common::ScopedPtr<Common::FSDirectory> gripAssets;
 	const Common::Path gripPackage("PUZZLE.PL");
@@ -7208,6 +7396,20 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 		Graphics::ManagedSurface stones;
 		rockPreview->draw(stones);
 		copyPreview(*stones.surfacePtr(), rockPreview->palette.data());
+	};
+	const auto drawLockbox = [&](Common::Point point) {
+		Graphics::ManagedSurface casket;
+		lockbox->draw(casket, point);
+		copyPreview(*casket.surfacePtr(), lockbox->palette.data());
+	};
+	const auto playLockboxSound = [&](const char *name) {
+		if (!name)
+			return;
+		auto *file = lockbox->member(name);
+		if (auto *sound = file ? Audio::makeWAVStream(file, DisposeAfterUse::YES) : nullptr) {
+			_mixer->stopHandle(previewVoice);
+			_mixer->playStream(Audio::Mixer::kSFXSoundType, &previewVoice, sound);
+		}
 	};
 	const auto loadGrip = [&]() {
 		gripAssets.reset(data.getSubDirectory(objects.join("PUZZLE/PINV0")));
@@ -7386,6 +7588,7 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 		runeDetail = {};
 		gripAvailable = false;
 		rockPreview.reset();
+		lockbox.reset();
 		gripPress = -1;
 		gripFrame = 0;
 		canDrag = false;
@@ -7393,6 +7596,17 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 		dragY = -1;
 		dragged = false;
 		const uint16 item = items[selected].offset;
+		if (item == 118 && !flags.getValOrDefault(223)) {
+			lockbox.reset(new LockboxPreview());
+			if (!lockbox->load(data)) {
+				lockbox.reset();
+				warning("Black Dahlia: could not load the original P14 assets");
+				return;
+			}
+			drawLockbox({});
+			debug(1, "Black Dahlia: opened the original unsolved P14 lockbox");
+			return;
+		}
 		if (item == 134) {
 			Common::ScopedPtr<Common::FSDirectory> assets(data.getSubDirectory(objects.join("PUZZLE/P47")));
 			rockPreview.reset(new RockPieces);
@@ -7484,6 +7698,10 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 	bool closed = false;
 	const auto useItem = [&]() {
 		const uint16 item = items[selected].offset;
+		if (item == 118 && !flags.getValOrDefault(223)) {
+			playInventoryRejection(data);
+			return;
+		}
 		const bool inspectedItem = item == 103 || item == 104 || item == 118 || item == 121 || item == 135 || item == 148;
 		if (!target.empty() && !inspectedItem &&
 		    (flags.getValOrDefault(item + 60) || inventorySignal(data, item, target, flags, _sceneFlags).empty())) {
@@ -7531,6 +7749,12 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 		while (!closed && _eventMan->pollEvent(event)) {
 			const auto pos = event.mouse;
 			if (event.type == Common::EVENT_MOUSEMOVE) {
+				if (lockbox && lockbox->holding()) {
+					const auto local = pos - previewOrigin();
+					playLockboxSound(lockbox->move(local));
+					drawLockbox(local);
+					draw();
+				}
 				if (rockPreview && rockPreview->move(pos - previewOrigin())) {
 					drawRockPreview();
 					draw();
@@ -7547,6 +7771,11 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 					draw();
 				}
 			} else if (event.type == Common::EVENT_FOCUS_LOST) {
+				if (lockbox && lockbox->holding()) {
+					lockbox->cancel();
+					drawLockbox({});
+					draw();
+				}
 				if (rockPreview && rockPreview->held() >= 0) {
 					rockPreview->release();
 					drawRockPreview();
@@ -7559,6 +7788,8 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 				dragged = false;
 			} else if (event.type == Common::EVENT_RBUTTONUP) {
 				closed = true;
+			} else if (event.type == Common::EVENT_LBUTTONDOWN && lockbox && lockbox->press(pos - previewOrigin())) {
+				continue;
 			} else if (event.type == Common::EVENT_LBUTTONDOWN && gripHit(pos)) {
 				gripPress = pos.y;
 			} else if (event.type == Common::EVENT_LBUTTONDOWN && rockPreview && rockPreview->press(pos - previewOrigin())) {
@@ -7569,6 +7800,21 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 				dragCrop = cropY;
 				dragged = false;
 			} else if (event.type == Common::EVENT_LBUTTONUP) {
+				if (lockbox && lockbox->holding()) {
+					const auto local = pos - previewOrigin();
+					const auto *sound = lockbox->release(local);
+					if (lockbox->solved()) {
+						flags[223] = true;
+						flags[202] = true;
+						updatePreview();
+						debug(1, "Black Dahlia: solved P14 and exposed the original lockbox contents");
+					} else {
+						playLockboxSound(sound);
+						drawLockbox(local);
+					}
+					draw();
+					continue;
+				}
 				if (rockPreview && rockPreview->held() >= 0) {
 					rockPreview->release();
 					drawRockPreview();
@@ -7636,6 +7882,7 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 		else if (useButton.contains(pointer) || exitButton.contains(pointer) || hitItem(pointer) >= 0 ||
 		         previous.contains(pointer) || next.contains(pointer) || scrollDirection(pointer) || runeDetail.contains(pointer) ||
 		         gripPress >= 0 || gripHit(pointer) ||
+		         (lockbox && (lockbox->holding() || lockbox->hit(pointer - previewOrigin()) >= 0)) ||
 		         (rockPreview && (rockPreview->held() >= 0 || rockPreview->hit(pointer - previewOrigin()) >= 0)))
 			mouse.select(9);
 		else
@@ -22062,9 +22309,10 @@ bool BlackDahliaEngine::runExtendedDiagnostics(Common::FSDirectory &data, int bo
 		for (uint16 item : {107, 109, 111, 121, 128, 130, 133, 137, 139, 150})
 			_flags[item] = true;
 		// Test the casket separately because it inserts two rows on pickup.
-		const Common::Array<InventoryTestInput> casket = {{251, 256}, {207, 231}, {567, 451}};
+		Common::Array<InventoryTestInput> casket;
 		AgesFlags casketFlags;
 		casketFlags[118] = true;
+		const Common::Array<InventoryTestInput> lockedCasket = {{251, 256}, {207, 231}, {567, 415}, {567, 451}};
 		const Common::Array<InventoryTestInput> partialGrip = {{105, 220, Common::EVENT_LBUTTONDOWN},
 		    {105, 240, Common::EVENT_MOUSEMOVE}, {105, 240}, {84, 280}, {567, 451}};
 		const Common::Array<InventoryTestInput> fullGrip = {{105, 220, Common::EVENT_LBUTTONDOWN},
@@ -22074,12 +22322,21 @@ bool BlackDahliaEngine::runExtendedDiagnostics(Common::FSDirectory &data, int bo
 		if (chooseInventoryItem(data, revolverFlags, {}, &partialGrip) || revolverFlags.getValOrDefault(126) ||
 		    chooseInventoryItem(data, revolverFlags, {}, &fullGrip) || !revolverFlags.getValOrDefault(126) ||
 		    chooseInventoryItem(data, _flags, {}, &clicks) ||
-		    chooseInventoryItem(data, casketFlags, {}, &casket) ||
-		    !casketFlags.getValOrDefault(119) || !casketFlags.getValOrDefault(114) ||
+		    chooseInventoryItem(data, casketFlags, {}, &lockedCasket) ||
+		    casketFlags.getValOrDefault(119) || casketFlags.getValOrDefault(114) || casketFlags.getValOrDefault(223) ||
+		    !appendLockboxTestInputs(data, casket) ||
 		    _flags.getValOrDefault(301) || _flags.getValOrDefault(331))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare gli oggetti interattivi dell'inventario.");
-		else
-			debug(1, "Black Dahlia: verified inventory object clicks, revolver and casket pickups, and isolated page flags");
+		else {
+			casket.push_back({251, 256});
+			casket.push_back({207, 231});
+			casket.push_back({567, 451});
+			if (chooseInventoryItem(data, casketFlags, {}, &casket) || !casketFlags.getValOrDefault(223) ||
+			    !casketFlags.getValOrDefault(119) || !casketFlags.getValOrDefault(114))
+				result = Common::Error(Common::kUnknownError, "Impossibile verificare il completamento della cassetta P14.");
+			else
+				debug(1, "Black Dahlia: verified inventory object clicks, revolver and casket pickups, and isolated page flags");
+		}
 	} else if (bootMode == 174) {
 		_flags[101] = _flags[105] = _flags[122] = _flags[123] = _flags[125] = true;
 		Common::String expected;
