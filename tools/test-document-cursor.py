@@ -242,7 +242,13 @@ try:
 
     def click(x, y):
         move(x, y)
+        px, py = position(x, y)
+        actual = w.POINT()
+        u.GetCursorPos(c.byref(actual))
+        if u.GetForegroundWindow() != hwnd or (actual.x, actual.y) != (origin.x + px, origin.y + py):
+            raise RuntimeError("The game lost focus or the pointer moved before the click")
         u.mouse_event(0x0002, 0, 0, 0, 0)
+        time.sleep(0.05)
         u.mouse_event(0x0004, 0, 0, 0, 0)
 
     def toolbar(x, y, keyboard=False):
@@ -418,6 +424,7 @@ try:
         print("Original dialogue arrows, return scroll and fourth choice verified.")
     elif args.window_shutter:
         scene = (*position(100, 30), *position(500, 460))
+        verify((304, 131), (475, 220))
         move(625, 470)
         closed = capture().crop(scene)
         move(304, 131)
@@ -1185,8 +1192,7 @@ try:
         for row in range(8):
             row_top = 170 + 18 * row
             move(360, row_top + 8)
-            changed = ImageChops.difference(idle, capture().crop(area)).getbbox()
-            assert changed, (row, "Toolbar highlight is missing")
+            changed = wait_for(lambda: ImageChops.difference(idle, capture().crop(area)).getbbox(), timeout=3)
             top_pixels = position(0, row_top)[1] - area[1]
             bottom_pixels = position(0, row_top + 18)[1] - area[1]
             assert changed[1] >= top_pixels and changed[3] <= bottom_pixels, (row, changed, "Highlight overlaps a different menu row")
@@ -1196,7 +1202,12 @@ try:
         click(320, 239)
         wait_for(lambda: "opened the original NOTEBOOK.PCX with 1 notes" in content())
         key(0x1B)
-        print("All eight toolbar highlights, idle restoration and the notebook row edge verified.")
+        toolbar(320, 243, keyboard=True)
+        help_info = wait_for(lambda: re.search(r"opened original contextual help \d+ \((\d+) lines\)", content()))
+        help_top = (480 - (22 + min(int(help_info.group(1)), 10) * 14)) // 2
+        verify((512, help_top + 8), (470, help_top + 25))
+        click(512, help_top + 8)
+        print("All eight toolbar highlights, the Notebook row edge and the Help cursor verified.")
     elif args.menu_save:
         def confirm_restore(check_cancel=False):
             prompt = "opened the original SAVE3.BBM restore prompt"

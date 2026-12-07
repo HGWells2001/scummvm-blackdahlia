@@ -2775,8 +2775,8 @@ bool BlackDahliaEngine::showLightTable(Common::FSDirectory &data, const Common::
 			} else if (event.type == Common::EVENT_MOUSEMOVE) {
 				if (held >= 0)
 					movePiece(event.mouse);
-				else
-					mouse.select(hit(event.mouse) >= 0 ? 9 : table.contains(event.mouse) ? 23 : 11);
+			} else if (event.type == Common::EVENT_FOCUS_LOST) {
+				held = -1;
 			} else if (event.type == Common::EVENT_LBUTTONUP) {
 				if (held >= 0) {
 					movePiece(event.mouse);
@@ -2786,6 +2786,10 @@ bool BlackDahliaEngine::showLightTable(Common::FSDirectory &data, const Common::
 					closed = !table.contains(event.mouse);
 				}
 			}
+		}
+		if (!red) {
+			const auto position = _eventMan->getMousePos();
+			mouse.select(held >= 0 || hit(position) >= 0 ? 9 : table.contains(position) ? 23 : 11);
 		}
 		mouse.advance(_system->getMillis());
 		_system->updateScreen();
@@ -2948,15 +2952,17 @@ bool BlackDahliaEngine::showSatchel(Common::FSDirectory &data, const Common::Pat
 				if (held >= 0) {
 					move(held, event.mouse - grip);
 					draw();
-				} else {
-					mouse.select(pick(event.mouse) >= 0 ? 9 : area.contains(event.mouse) ? 23 : 11);
 				}
+			} else if (event.type == Common::EVENT_FOCUS_LOST) {
+				held = -1;
 			} else if (event.type == Common::EVENT_LBUTTONUP && held >= 0) {
 				move(held, event.mouse - grip);
 				held = -1;
 				draw();
 			}
 		}
+		const auto position = _eventMan->getMousePos();
+		mouse.select(viewingPhoto ? 11 : held >= 0 || pick(position) >= 0 ? 9 : area.contains(position) ? 23 : 11);
 		mouse.advance(_system->getMillis());
 		_system->updateScreen();
 		_system->delayMillis(10);
@@ -8736,12 +8742,7 @@ void BlackDahliaEngine::showNotebook(Common::FSDirectory &data) {
 			int scroll = 0;
 			const bool overUp = first && previous.contains(event.mouse);
 			const bool overDown = first < last && following.contains(event.mouse);
-			if (event.type == Common::EVENT_MOUSEMOVE) {
-				if (overUp || overDown)
-					mouse.select(9);
-				else
-					mouse.showDefault();
-			} else if (event.type == Common::EVENT_LBUTTONUP) {
+			if (event.type == Common::EVENT_LBUTTONUP) {
 				scroll = overUp ? -1 : overDown ? 1 : 0;
 				closed = !bounds.contains(event.mouse);
 			} else if (event.type == Common::EVENT_RBUTTONUP) {
@@ -8760,6 +8761,11 @@ void BlackDahliaEngine::showNotebook(Common::FSDirectory &data) {
 				draw();
 			}
 		}
+		const auto position = _eventMan->getMousePos();
+		if ((first && previous.contains(position)) || (first < last && following.contains(position)))
+			mouse.select(9);
+		else
+			mouse.showDefault();
 		mouse.advance(_system->getMillis());
 		_system->updateScreen();
 		_system->delayMillis(10);
@@ -8885,10 +8891,6 @@ void BlackDahliaEngine::showOriginalTextWindow(Common::FSDirectory &data, const 
 			switch (event.type) {
 			case Common::EVENT_MOUSEMOVE:
 				pointer = event.mouse;
-				if (close.contains(pointer) || (limit && (up.contains(pointer) || down.contains(pointer) || track.contains(pointer))))
-					mouse.select(9);
-				else
-					mouse.showDefault();
 				if (dragging && trackLength)
 					first = CLIP((pointer.y - track.top - assets[13].h / 2) * limit / trackLength, 0, limit);
 				draw();
@@ -8933,6 +8935,10 @@ void BlackDahliaEngine::showOriginalTextWindow(Common::FSDirectory &data, const 
 				draw();
 			}
 		}
+		if (dragging || close.contains(pointer) || (limit && (up.contains(pointer) || down.contains(pointer) || track.contains(pointer))))
+			mouse.select(9);
+		else
+			mouse.showDefault();
 		mouse.advance(_system->getMillis());
 		_system->updateScreen();
 		_system->delayMillis(10);
@@ -12190,14 +12196,6 @@ bool BlackDahliaEngine::showMuseumDrawers(Common::FSDirectory &data, const Commo
 				draw(backgrounds[side], true);
 				continue;
 			}
-			if (event.type == Common::EVENT_MOUSEMOVE) {
-				const int target = closeup < 0 ? targetAt(event.mouse) : closeup;
-				if (target < 0)
-					mouse.showDefault();
-				else
-					mouse.select(target == kNextSide ? 2 : target == kPreviousSide ? 1 :
-					             closeup >= 0 && !drawerFront.contains(event.mouse) ? 11 : 9);
-			}
 			if (event.type != Common::EVENT_LBUTTONUP)
 				continue;
 			if (closeup == int(kDrawers) || (closeup >= 0 && drawerExit.contains(event.mouse))) {
@@ -12222,6 +12220,14 @@ bool BlackDahliaEngine::showMuseumDrawers(Common::FSDirectory &data, const Commo
 			if (flags.getValOrDefault(flag))
 				break;
 		}
+		const auto position = _eventMan->getMousePos();
+		const int target = closeup < 0 ? targetAt(position) : closeup;
+		if (closeup == int(kDrawers) || (closeup >= 0 && drawerExit.contains(position)))
+			mouse.select(11);
+		else if (target < 0 || (closeup >= 0 && !drawerFront.contains(position)))
+			mouse.showDefault();
+		else
+			mouse.select(target == kNextSide ? 2 : target == kPreviousSide ? 1 : 9);
 		mouse.advance(_system->getMillis());
 		_system->updateScreen();
 		_system->delayMillis(10);
@@ -12779,18 +12785,19 @@ bool BlackDahliaEngine::showDresserLock(Common::FSDirectory &data, const Common:
 	debug(1, "Black Dahlia: opened the original dresser lock");
 	if (verifyOnly)
 		return use(119);
+	const auto hotspotAt = [&](const Common::Point &position) {
+		return Common::find_if(detail.events.begin(), detail.events.end(), [&](const AgesEvent &event) {
+			return script.getHotspotBounds(event, true).contains(position - kSceneHotspotOrigin);
+		});
+	};
 	while (!shouldQuit()) {
 		updateSceneMusic();
 		Common::Event event;
 		while (_eventMan->pollEvent(event)) {
 			if (event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE)
 				return true;
-			if (event.type == Common::EVENT_LBUTTONUP) {
-				for (const auto &exit : detail.events) {
-					if (script.getHotspotBounds(exit, true).contains(event.mouse.x - origin.x, event.mouse.y - origin.y))
-						return true;
-				}
-			}
+			if (event.type == Common::EVENT_LBUTTONUP && hotspotAt(event.mouse) != detail.events.end())
+				return true;
 			if (requestDetailInventory(data, event)) {
 				const uint16 item = chooseInventoryItem(data, _flags, detail.name);
 				if (item && use(item))
@@ -12800,6 +12807,11 @@ bool BlackDahliaEngine::showDresserLock(Common::FSDirectory &data, const Common:
 				show();
 			}
 		}
+		const auto hit = hotspotAt(_eventMan->getMousePos());
+		if (hit == detail.events.end())
+			mouse.showDefault();
+		else
+			mouse.select(script.getHotspotCursor(*hit));
 		mouse.advance(_system->getMillis());
 		_system->updateScreen();
 		_system->delayMillis(10);
@@ -14379,12 +14391,6 @@ bool BlackDahliaEngine::showWindowShutter(Common::FSDirectory &data, const Commo
 					draw();
 					playFlap();
 				}
-				if (dragging || isGrip(event.mouse))
-					mouse.select(9);
-				else if (isExit(event.mouse))
-					mouse.select(11);
-				else
-					mouse.showDefault();
 			} else if (event.type == Common::EVENT_LBUTTONDOWN && !closeAt && isGrip(event.mouse)) {
 				dragging = true;
 				dragX = event.mouse.x;
@@ -14413,6 +14419,8 @@ bool BlackDahliaEngine::showWindowShutter(Common::FSDirectory &data, const Commo
 			draw();
 			playFlap();
 		}
+		const auto position = _eventMan->getMousePos();
+		mouse.select(dragging || (!closeAt && isGrip(position)) ? 9 : isExit(position) ? 11 : 23);
 		mouse.advance(now);
 		_system->updateScreen();
 		_system->delayMillis(10);
@@ -14611,12 +14619,6 @@ bool BlackDahliaEngine::showPipeValves(Common::FSDirectory &data, const Common::
 						play(direction > 0 ? "P32STEM2.WAV" : "P32STEAM.WAV");
 					lastDirection = direction;
 				}
-				if (active >= 0 || valveAt(event.mouse) >= 0)
-					mouse.select(9);
-				else if (exitRegion.contains(event.mouse))
-					mouse.select(11);
-				else
-					mouse.showDefault();
 				break;
 			}
 			case Common::EVENT_LBUTTONDOWN:
@@ -14650,6 +14652,8 @@ bool BlackDahliaEngine::showPipeValves(Common::FSDirectory &data, const Common::
 				break;
 			}
 		}
+		const auto position = _eventMan->getMousePos();
+		mouse.select(active >= 0 || valveAt(position) >= 0 ? 9 : exitRegion.contains(position) ? 11 : 23);
 		mouse.advance(_system->getMillis());
 		_system->updateScreen();
 		_system->delayMillis(10);
@@ -14805,14 +14809,7 @@ bool BlackDahliaEngine::showAntechamberBars(Common::FSDirectory &data, const Com
 		updateSceneMusic();
 		Common::Event event;
 		while (!closed && _eventMan->pollEvent(event)) {
-			if (event.type == Common::EVENT_MOUSEMOVE) {
-				if (leverAt(event.mouse) >= 0)
-					mouse.select(9);
-				else if (exitRegion.contains(event.mouse))
-					mouse.select(11);
-				else
-					mouse.showDefault();
-			} else if (active < 0 && event.type == Common::EVENT_LBUTTONUP && leverAt(event.mouse) >= 0) {
+			if (active < 0 && event.type == Common::EVENT_LBUTTONUP && leverAt(event.mouse) >= 0) {
 				active = leverAt(event.mouse);
 				activate(active, moving);
 				barStep = 0;
@@ -14853,6 +14850,8 @@ bool BlackDahliaEngine::showAntechamberBars(Common::FSDirectory &data, const Com
 				closed = true;
 			}
 		}
+		const auto position = _eventMan->getMousePos();
+		mouse.select(active < 0 && leverAt(position) >= 0 ? 9 : exitRegion.contains(position) ? 11 : 23);
 		mouse.advance(now);
 		_system->updateScreen();
 		_system->delayMillis(10);
@@ -21792,10 +21791,6 @@ int BlackDahliaEngine::runSaveMenu(Common::FSDirectory &data, Common::String *de
 						restoreChoice = index;
 						draw();
 					}
-					if (index >= 0)
-						mouse.select(9);
-					else
-						mouse.showDefault();
 				} else if (event.type == Common::EVENT_LBUTTONDOWN) {
 					restorePress = pickRestore(event.mouse);
 				} else if (event.type == Common::EVENT_LBUTTONUP) {
@@ -21852,11 +21847,6 @@ int BlackDahliaEngine::runSaveMenu(Common::FSDirectory &data, Common::String *de
 			if (event.type == Common::EVENT_RBUTTONUP ||
 			    (event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE)) {
 				closed = true;
-			} else if (event.type == Common::EVENT_MOUSEMOVE) {
-				if (hit(event.mouse) >= 0 || pageDirection(event.mouse))
-					mouse.select(9);
-				else
-					mouse.showDefault();
 			} else if (event.type == Common::EVENT_LBUTTONDOWN) {
 				pressed = hit(event.mouse);
 				pagePress = pressed < 0 ? pageDirection(event.mouse) : 0;
@@ -21889,6 +21879,11 @@ int BlackDahliaEngine::runSaveMenu(Common::FSDirectory &data, Common::String *de
 				turnPage(event.type == Common::EVENT_WHEELUP ? -1 : 1);
 			}
 		}
+		const auto position = _eventMan->getMousePos();
+		if (restoring >= 0 ? pickRestore(position) >= 0 : editing < 0 && (hit(position) >= 0 || pageDirection(position)))
+			mouse.select(9);
+		else
+			mouse.showDefault();
 		mouse.advance(_system->getMillis());
 		_system->updateScreen();
 		_system->delayMillis(10);
@@ -21964,17 +21959,7 @@ ToolbarChoice BlackDahliaEngine::runOriginalToolbar(Common::FSDirectory &data, c
 		updateSceneMusic();
 		Common::Event event;
 		while (!closed && _eventMan->pollEvent(event)) {
-			if (event.type == Common::EVENT_MOUSEMOVE) {
-				const int row = hit(event.mouse);
-				if (row != hover) {
-					hover = row;
-					if (hover >= 0)
-						mouse.select(9);
-					else
-						mouse.showDefault();
-					draw();
-				}
-			} else if (event.type == Common::EVENT_LBUTTONDOWN) {
+			if (event.type == Common::EVENT_LBUTTONDOWN) {
 				pressed = hit(event.mouse);
 			} else if (event.type == Common::EVENT_LBUTTONUP) {
 				if (pressed >= 0 && pressed == hit(event.mouse))
@@ -21986,6 +21971,15 @@ ToolbarChoice BlackDahliaEngine::runOriginalToolbar(Common::FSDirectory &data, c
 			           (event.type == Common::EVENT_KEYDOWN && !event.kbdRepeat && event.kbd.keycode == Common::KEYCODE_ESCAPE)) {
 				closed = true;
 			}
+		}
+		const int row = hit(_eventMan->getMousePos());
+		if (row != hover) {
+			hover = row;
+			if (hover >= 0)
+				mouse.select(9);
+			else
+				mouse.showDefault();
+			draw();
 		}
 		mouse.advance(_system->getMillis());
 		_system->updateScreen();
