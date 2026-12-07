@@ -45,6 +45,7 @@ fixtures.add_argument("--inventory-revolver", action="store_true", help="test al
 fixtures.add_argument("--office-cabinet", action="store_true", help="use the revolver safety on the original office cabinet")
 fixtures.add_argument("--revolver-drawer", action="store_true", help="move the original P0 sheet to reveal the revolver")
 fixtures.add_argument("--map-photos", action="store_true", help="compare map highlights with the original aligned bitmap rows")
+fixtures.add_argument("--toolbar-save", type=pathlib.Path, help="check the original toolbar highlights and click targets from a save")
 fixtures.add_argument("--crypt-object", choices=("artifact", "rocks"), help="use the original optional crypt objects")
 fixtures.add_argument("--rune-mesh", action="store_true", help="test the 3D rune board inside the original inventory")
 fixtures.add_argument("--rune-solution", type=pathlib.Path, help="replay the P2 drags recorded in a mode 75 log")
@@ -91,6 +92,10 @@ elif args.menu_save:
         shutil.copyfile(args.menu_save, work / f"blackdahlia.{slot:03}")
     startup = "--boot-param=0"
     ready = "opened the original MAINMENU.SMK"
+elif args.toolbar_save:
+    shutil.copyfile(args.toolbar_save, work / "blackdahlia.077")
+    startup = "-x77"
+    ready = "loaded 3 original mouse cursors"
 elif args.finale_save:
     shutil.copyfile(args.finale_save, work / "blackdahlia.047")
     startup = "-x47"
@@ -1061,6 +1066,31 @@ try:
         click(462, 230)
         assert p.wait(timeout=8) == 0
         print("Original inventory rejection, rune hotspot, scroll buttons, item selection and empty notice verified.")
+    elif args.toolbar_save:
+        openings = content().count("opened the original TB0.BBM")
+        move(320, 240)
+        key(0x1B)
+        wait_for(lambda: content().count("opened the original TB0.BBM") > openings)
+        # TB0 is centered at (320, 240). Sample the left portion of the
+        # rows, away from the mouse sprite on the right edge.
+        area = (*position(270, 149), *position(347, 331))
+        move(390, 240)
+        idle = capture().crop(area)
+        for row in range(8):
+            row_top = 170 + 18 * row
+            move(360, row_top + 8)
+            changed = ImageChops.difference(idle, capture().crop(area)).getbbox()
+            assert changed, (row, "Toolbar highlight is missing")
+            top_pixels = position(0, row_top)[1] - area[1]
+            bottom_pixels = position(0, row_top + 18)[1] - area[1]
+            assert changed[1] >= top_pixels and changed[3] <= bottom_pixels, (row, changed, "Highlight overlaps a different menu row")
+        move(390, 240)
+        assert not ImageChops.difference(idle, capture().crop(area)).getbbox(), "Toolbar did not restore the idle artwork"
+        # The old hitboxes selected Help from this edge of the Notebook row.
+        click(320, 239)
+        wait_for(lambda: "opened the original NOTEBOOK.PCX with 1 notes" in content())
+        key(0x1B)
+        print("All eight toolbar highlights, idle restoration and the notebook row edge verified.")
     elif args.menu_save:
         def confirm_restore(check_cancel=False):
             prompt = "opened the original SAVE3.BBM restore prompt"

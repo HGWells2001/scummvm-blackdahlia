@@ -21914,7 +21914,9 @@ ToolbarChoice BlackDahliaEngine::runOriginalToolbar(Common::FSDirectory &data, c
 	const auto &panel = assets[0];
 	const Common::Point origin(CLIP<int>(position.x - panel.w / 2, 0, kWidth - panel.w),
 	                           CLIP<int>(position.y - panel.h / 2, 0, kHeight - panel.h));
-	const Common::Point first = origin + Common::Point(21, 14);
+	// The native hotspot setup at 0x415a56 and 0x415a79 adds 21 to Y
+	// and 14 to X. The highlight bitmaps occupy the same rectangles.
+	const Common::Point first = origin + Common::Point(14, 21);
 	const int rowHeight = 18;
 	const Common::Rect buttons(first.x, first.y, first.x + assets[1].w, first.y + kToolbarActions * rowHeight);
 	const auto hit = [&](const Common::Point &pos) {

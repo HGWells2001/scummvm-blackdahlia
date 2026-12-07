@@ -522,3 +522,7 @@ Nel PE italiano BD_WIN._XE (SHA-256 `df9a2634e3f6403d37a019a28b2a16ea53e66fbbdbd
 Il PE italiano registra la destinazione in `SmackToBuffer` a `0x412b74` e `0x44c245` con l'ultimo argomento zero. In SMACKW32.DLL (SHA-256 `b373ebe0d82fea9562ff7f9d40325d24bfeb8d345a01e1b9eb12587b06cb15bc`) il ramo `0x10006b70–0x10006b8d` raddoppia il passo di scrittura e dimezza il conteggio delle righe interlacciate. Con un buffer 640×480 inizializzato a 127 e le chiamate originali `SmackOpen`, `SmackToBuffer` e `SmackDoFrame`, BS101A.SSK e CIN110B.SSK modificano 148 righe pari e nessuna dispari. C10S2.SMK modifica tutte le 452 righe. Dei 646 SSK sfusi rilevati nei dati italiani, 554 dichiarano il flag di interlacciamento.
 
 La prova con righe nere alternate del commit `9fcfea3` è stata ritirata per la resa visiva. Il porting usa di nuovo l'immagine a righe duplicate prodotta dal decodificatore condiviso. Restano da confrontare le transizioni che nell'originale conservano un contenuto sotto il filmato e gli artefatti già presenti nella sorgente.
+
+### Barra di gioco
+
+Il PE italiano centra TB0.BBM a `0x415954–0x415977` e limita il pannello al rettangolo dello schermo. La registrazione degli hotspot aggiunge 21 a Y a `0x415a56` e 14 a X a `0x415a79`, passando poi alla riga successiva con un incremento verticale di 18 a `0x415aac`. Le immagini TB1–TB8 misurano 88×18 pixel. Sovrapporle al pannello a (14, 21) copre per intero le scritte corrispondenti. L'origine invertita lasciava affiorare le scritte sottostanti e spostava le zone di clic.
