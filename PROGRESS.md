@@ -1186,3 +1186,10 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - Nel salvataggio di C16A il flag 179 marcava la chiave in uso anche dopo l'annullamento di P15. All'apertura della serratura viene rimosso il riferimento rimasto nei vecchi salvataggi se la chiave è presente e il dente è ancora nel cassetto. Il tentativo corrente conserva il riferimento soltanto dopo la raccolta. I salvataggi personali sono stati consultati in sola lettura.
 - Build Windows Release x64, rilevamento, avvio da salvataggio e modi 7, 20, 33 e 34 riusciti in `%TEMP%/blackdahlia-tests-6ab3c354f4754030a8dbf5fc81774765`. Il modo 191 con SDL Surface ha verificato l'annullamento con Esc, il secondo uso dalla barra originale e la raccolta del dente con il mouse. Log in `%TEMP%/blackdahlia-live-cursor-a8l8lyjg`.
 - Il modo 39 ha verificato anche la seconda chiave e l'invito in C19A. Log in `%TEMP%/blackdahlia-tests-2e1964c8a55c4500aadd2d2c59ab8340`.
+
+## Sopraluce della porta 23C
+
+- Nel panorama C18A/N2 il clic raggiunge il record AGES `0x087d`. La verifica preliminare azzerava la copia del flag 108, quindi la seconda valutazione sceglieva un ramo diverso prima di assegnare il gestore. Ora il motore usa il primo esito per il dispatch e avvia il ramo originale con JP218E e la transizione a C19A.
+- Build Windows Release x64, rilevamento, avvio da salvataggio e modi 7, 8, 19, 20, 30 e 50 riusciti. Log in `%TEMP%/blackdahlia-tests-da39420cb2054f6886da12473d6bbb17` e `%TEMP%/blackdahlia-tests-9abddbd2d833465a9896906258c8b3fa`.
+- La prova con il mouse su SDL Surface ha riprodotto JP218E per tutti i 198 fotogrammi ed è entrata in C19A partendo da una copia del salvataggio della segnalazione. Log in `%TEMP%/blackdahlia-live-cursor-2roizohf`.
+- Il modo 37 ha completato JP218C, la raccolta dal carretto e JP218E fino a C19A. Scrive `blackdahlia.076` subito dopo la raccolta. La prova del clic su SDL Surface è riuscita anche da questo slot. Log in `%TEMP%/blackdahlia-tests-584e32a8c3974f1f9935e8027da4c9a7` e `%TEMP%/blackdahlia-live-cursor-vfcwlmus`.

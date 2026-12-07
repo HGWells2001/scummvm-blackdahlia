@@ -229,6 +229,8 @@ L'INIT di C15A controlla DW215ID, DW215IC, DW215IB e i flag 111, 38 e 109 prima 
 
 Il dettaglio a `0x095a` usa il flag 108. Il clic a `0x09dc` riproduce JP218D, assegna 108 a `0x0a05` e disabilita il punto di raccolta. A `0x087d`, il ramo senza oggetto esegue JP218C. Il ramo con l'oggetto esegue JP218E, azzera 108 e trasferisce a `c19A`. Il modo 37 percorre i due rami. Nelle viste di dettaglio il motore dà precedenza al rettangolo più piccolo quando copre la stessa posizione di un'uscita più ampia.
 
+L'hotspot del sopraluce `0x087d` ha il rettangolo sorgente `[1796, 2073) × [0, 96)`. Il ramo di successo consuma 108 a `0x08d4` prima del trasferimento a `0x08e2`. Per scegliere il gestore, il motore usa un solo esito di valutazione su copie dei flag. Eseguire di nuovo l'evento su quelle stesse copie selezionava il ramo con 108 già azzerato.
+
 ### Visite al vaso in C19A
 
 Il gestore a `0x1245` apre vase_mid, vase e vase_stuff. La prima visita imposta 110 e 37 a `0x1575` e `0x1591`. La seconda chiama CIN219B a `0x1541`, imposta 315 e riprende il chiamante fino al trasferimento in N2 a `0x129f`. La terza acquisisce la foto con 111 a `0x14f8`. Il modo 38 percorre le tre visite e verifica che la foto si aggiunga soltanto nell'ultima.

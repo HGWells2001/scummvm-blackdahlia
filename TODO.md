@@ -30,7 +30,7 @@
 
 - [ ] Verificare gli altri dettagli dello studio e confrontarne la resa con l'originale. I modi 132 e 133 verificano i prerequisiti di CD2B durante la partita, la cassaforte, il fascicolo e il passaggio a C12B.
 
-- [x] Verificare insieme C15A, C17A, il carretto, il vaso e l'armadio di C19A. I modi 131 e 132 ripartono dai salvataggi della partita e verificano l'invito, il dente da C16A, i colloqui di ritorno e il trasferimento CD2B. I modi 36–39 collaudano le singole sequenze, incluso il numero di telefono errato.
+- [x] Verificare insieme C15A, C17A, il carretto, il vaso e l'armadio di C19A. I modi 131 e 132 ripartono dai salvataggi della partita e verificano l'invito, il dente da C16A, i colloqui di ritorno e il trasferimento CD2B. I modi 36–39 collaudano le singole sequenze, incluso il numero di telefono errato. La prova `--bellhop-door-save` verifica anche il clic sul sopraluce di C18A dopo il caricamento.
 
 - [ ] Completare il percorso di C26A e il ritorno a C13A. I modi 38 e 39 verificano le tre visite al vaso, le due chiavi, l'apertura dell'armadio e l'invito.
 

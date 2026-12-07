@@ -48,6 +48,7 @@ fixtures.add_argument("--map-photos", action="store_true", help="compare map hig
 fixtures.add_argument("--toolbar-save", type=pathlib.Path, help="check the original toolbar highlights and click targets from a save")
 fixtures.add_argument("--music-slider", action="store_true", help="check the music slider placement, drag and mixer settings")
 fixtures.add_argument("--dresser-key", action="store_true", help="retry the original P15 lock after cancelling with the key in use")
+fixtures.add_argument("--bellhop-door-save", type=pathlib.Path, help="click the C18A transom from the mode 37 save")
 fixtures.add_argument("--crypt-object", choices=("artifact", "rocks"), help="use the original optional crypt objects")
 fixtures.add_argument("--rune-mesh", action="store_true", help="test the 3D rune board inside the original inventory")
 fixtures.add_argument("--rune-solution", type=pathlib.Path, help="replay the P2 drags recorded in a mode 75 log")
@@ -106,6 +107,10 @@ elif args.music_slider:
 elif args.dresser_key:
     startup = "--boot-param=191"
     ready = "opened the original dresser lock"
+elif args.bellhop_door_save:
+    shutil.copyfile(args.bellhop_door_save, work / "blackdahlia.076")
+    startup = "-x76"
+    ready = "loaded 3 original mouse cursors"
 elif args.finale_save:
     shutil.copyfile(args.finale_save, work / "blackdahlia.047")
     startup = "-x47"
@@ -1106,6 +1111,16 @@ try:
         assert p.wait(timeout=12) == 0
         assert "verified retrying the original dresser lock after cancellation" in content()
         print("Saved key lockout repaired, cancellation retried from the toolbar, and tooth collected.")
+    elif args.bellhop_door_save:
+        assert "c18a.aex -> p2a/c18s2.pcx" in content().lower()
+        move(320, 110)
+        u.mouse_event(0x0002, 0, 0, 0, 0)
+        time.sleep(0.15)
+        u.mouse_event(0x0004, 0, 0, 0, 0)
+        wait_for(lambda: "c19a.aex ->" in content().lower(), timeout=190)
+        assert re.search(r"(?:movie jp218e\.ssk displayed [^\n]*completed|IAVF .*jp218e\.tsh completed)",
+                         content(), re.IGNORECASE)
+        print("The C18A transom played JP218E and entered C19A after loading the save.")
     elif args.music_slider:
         click(480, 345)
         wait_for(lambda: "opened the original OPTION1.BBM" in content())

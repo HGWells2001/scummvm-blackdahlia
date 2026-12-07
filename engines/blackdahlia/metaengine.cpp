@@ -19586,8 +19586,19 @@ bool BlackDahliaEngine::verifyC18Cart(Common::FSDirectory &data, const AgesPanor
 	state.enabled[0] = state.enabled[1] = true;
 	AgesPanorama next;
 	if (!applyViewEvent(data, section, script, *view, 1, state) || _flags.getValOrDefault(108) ||
-	    !runViewCalls(data, section, script, *view, 0, state, {}, true) || !_flags.getValOrDefault(108) ||
-	    !runViewCalls(data, section, script, *view, 1, state, {}, false, cart.script, &next) ||
+	    !runViewCalls(data, section, script, *view, 0, state, {}, true) || !_flags.getValOrDefault(108))
+		return false;
+	if (!arrival) {
+		_savePanorama = cart;
+		_savePanorama.horizontalOffset = 1921 - kWidth / 2;
+		_savePanorama.verticalOffset = 0;
+		_saveAvailable = true;
+		const auto checkpoint = saveGameState(76, "C18A door after collecting the statuette");
+		_saveAvailable = false;
+		if (checkpoint.getCode() != Common::kNoError)
+			return false;
+	}
+	if (!runViewCalls(data, section, script, *view, 1, state, {}, false, cart.script, &next) ||
 	    !next.script.baseName().equalsIgnoreCase("c19a.aex") || next.blockOffset != 0x0ebe || _flags.getValOrDefault(108))
 		return false;
 	debug(1, "Black Dahlia: verified C18A's cart and item-gated transfer to C19A");
@@ -21056,23 +21067,26 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 							return sceneScript.executeViewEvent(*interactiveView, index, flags, scenes, transition) &&
 							       moveEncounter(data, *panorama, sceneScript, Common::move(transition), flags, scenes, next, sound, frame);
 						}
-						AgesFlags mapFlags = _flags;
-						AgesSceneFlags mapScenes = _sceneFlags;
-						AgesEntryResult mapPlan;
-						if (index >= 0 && sceneScript.executeViewEvent(*interactiveView, index, mapFlags, mapScenes, mapPlan) &&
-						    mapPlan.actions.size() == 3 && mapPlan.actions[0].kind == AgesEntryAction::kOpenWorldMap) {
+						AgesFlags flags = _flags;
+						AgesSceneFlags scenes = _sceneFlags;
+						AgesEntryResult plan;
+						AgesCall call;
+						const bool evaluated = index >= 0 &&
+						                       sceneScript.executeViewEvent(*interactiveView, index, flags, scenes, plan, &call);
+						if (evaluated && call.kind == AgesCall::kNone && plan.actions.size() == 3 &&
+						    plan.actions[0].kind == AgesEntryAction::kOpenWorldMap) {
 							if (openMap())
 								return true;
 							continue;
 						}
-						AgesCall call;
-						if (index >= 0 && sceneScript.executeViewEvent(*interactiveView, index, mapFlags, mapScenes, mapPlan, &call) &&
-						    ((call.kind == AgesCall::kMenu && supportsMenuPrefix(mapPlan)) || isPanoramaDocumentCall(sceneScript, call) ||
+						if (evaluated &&
+						    ((call.kind == AgesCall::kMenu && supportsMenuPrefix(plan)) || isPanoramaDocumentCall(sceneScript, call) ||
 						     isPanoramaPuzzleCall(call) ||
-						     supportsScriptTransfer(mapPlan) || supportsMovieTransfer(mapPlan) || supportsGameEnd(mapPlan) ||
-						     supportsPanoramaInsert(mapPlan) || isTunnelLever(*interactiveView, mapPlan) ||
-						     isTunnelFanSwitch(*interactiveView, mapPlan) ||
-						     isGrateCinematic(*interactiveView, mapPlan) || startsBaggageTimer(*interactiveView, mapPlan))) {
+						     supportsScriptTransfer(plan) || supportsMovieTransfer(plan) || supportsGameEnd(plan) ||
+						     supportsPanoramaInsert(plan) || isTunnelLever(*interactiveView, plan) ||
+						     isTunnelFanSwitch(*interactiveView, plan) ||
+						     isGrateCinematic(*interactiveView, plan) ||
+						     startsBaggageTimer(*interactiveView, plan))) {
 							if (!stillImage)
 								decoder.pauseVideo(true);
 							interaction.currentFrame = frame;
