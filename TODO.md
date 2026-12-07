@@ -81,7 +81,7 @@
 
 - [ ] Confrontare con l'eseguibile originale le varianti delle porte, dell'argano, dei cilindri e delle rune. I modi 157 e 158 verificano il percorso continuo da E02 a E14 e i salvataggi .059 e .058 senza predisporre indizi.
 
-- [ ] Confrontare lo scorrimento e i limiti delle altre viste di tipo 4 con il codice nativo Windows. C06B/N6 usa le dimensioni originali e il modo 166 controlla la corrispondenza tra immagine e puntatore.
+- [ ] Confrontare lo scorrimento e i limiti delle altre viste di tipo 4 con il codice nativo Windows. C06B/N6 usa le dimensioni originali. Il modo 166 controlla la corrispondenza tra immagine e puntatore e verifica il ritorno immediato all'icona della cabina dopo la chiusura del telefono.
 
 - [ ] Completare il treno da blackdahlia.055. I modi 159–161 hanno collegato E14, il baule di Collins, i sei vagoni, lo spago e l'ufficio del conduttore nella stessa partita. Verificare cabina di Winslow, cassa P59 e arrivo a Los Angeles col salvataggio ottenuto in partita.
 

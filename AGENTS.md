@@ -168,7 +168,7 @@
 
 - Il modo 157 riparte da .060, attraversa P38–P42 e raggiunge E07 con torcia e bussola. Il modo 158 riparte da .059, arriva a E11 e risolve P44, usa il sacco raccolto in partita e risolve P2 prima di prendere il pugnale. Usa almeno 600 secondi per includere CIN413B e CIN414A.
 
-- Dopo modifiche alla cabina C06B esegui il modo 23 e il test interattivo --text-prompt phone. Il test copre le fasce dello schermo, il puntatore sulla cabina e il clic originale di accesso al telefono.
+- Dopo modifiche alla cabina C06B esegui il modo 23 e il test interattivo `--text-prompt phone`. Il test copre le fasce dello schermo, il clic originale di accesso al telefono, il movimento del puntatore sul disco e il ripristino del puntatore nella posizione corrente dopo aver chiuso il telefono.
 
 - I modi 159–161 collegano E14 alla chiesa, alla base aerea, ai sei vagoni e all'ufficio del conduttore. Copia blackdahlia.058 con -SaveFixture e lancia i modi in ordine. Il modo 159 richiede almeno 1000 secondi per includere i filmati della chiesa e della base.
 

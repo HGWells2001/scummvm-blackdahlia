@@ -475,8 +475,18 @@ try:
             verify((308, 192), (348, 205))
             click(315, 60)
             assert "loaded detail c06s7.pcx" not in content()
+            cursor_area = (*position(285, 35), *position(345, 89))
+            outside_cursor = capture().crop(cursor_area)
+            assert outside_cursor.getcolors(1) is None, "The cursor was missing from the border"
             click(315, 190)
             wait_for(lambda: "opened telephone keypad c06s7.pcx" in content())
+            move(315, 60)
+            key(0x1B)
+            wait_for(lambda: not ImageChops.difference(outside_cursor, capture().crop(cursor_area)).getbbox(), timeout=12)
+            print("The booth restored its cursor at the current position after closing the keypad.", flush=True)
+            click(315, 190)
+            wait_for(lambda: content().count("opened telephone keypad c06s7.pcx") == 2)
+            verify((357, 140), (237, 273))
             keys = {"2": (357, 140), "6": (237, 273), "7": (269, 318),
                     "5": (232, 219), "9": (372, 333)}
             click(357, 92)
@@ -623,13 +633,22 @@ try:
             time.sleep(0.25)
 
         move(300, 240)
-        first = capture()
         with Image.open(pathlib.Path(args.data) / "P6A" / "L11Z1.PCX") as source:
             border = tuple(source.getpalette()[:3])
-        for area in ((20, 15, 620, 85), (20, 395, 620, 470)):
-            left_x, top_y, right_x, bottom_y = area
-            pixels = first.crop((*position(left_x, top_y), *position(right_x, bottom_y)))
-            assert pixels.getextrema() == tuple((value, value) for value in border), area
+
+        def window_has_borders():
+            frame = capture()
+            if frame.crop(image_area).getcolors(1):
+                return None
+            for top_y, bottom_y in ((15, 85), (395, 470)):
+                pixels = frame.crop((*position(20, top_y), *position(620, bottom_y)))
+                # SDL Surface may quantize the palette to RGB565.
+                if any(low != high or abs(low - value) > 7
+                       for (low, high), value in zip(pixels.getextrema(), border)):
+                    return None
+            return frame
+
+        first = wait_for(window_has_borders)
         click(320, 45)
         assert "opened fixed view l11_window2" not in content()
         drag_window(140, 450)

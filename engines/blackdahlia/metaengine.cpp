@@ -3015,6 +3015,10 @@ bool BlackDahliaEngine::showTelephone(Common::FSDirectory &data, const Common::P
 		_system->updateScreen();
 	};
 	const auto bounds = [&](uint index) { return script.getHotspotBounds(phone.events[index], true); };
+	const auto hotspotAt = [&](const Common::Point &position, const Common::Array<uint> &candidates) {
+		const auto local = position - kSceneHotspotOrigin;
+		return Common::find_if(candidates.begin(), candidates.end(), [&](uint index) { return bounds(index).contains(local); });
+	};
 	struct PhoneAudio {
 		Audio::Mixer *mixer;
 		Audio::SoundHandle tone, speech;
@@ -3121,6 +3125,15 @@ bool BlackDahliaEngine::showTelephone(Common::FSDirectory &data, const Common::P
 			event.type = Common::EVENT_KEYDOWN;
 			event.kbd.keycode = *testDial ? Common::KeyCode(*testDial++) : Common::KEYCODE_ESCAPE;
 		} else if (!_eventMan->pollEvent(event)) {
+			const auto position = _eventMan->getMousePos();
+			const auto digit = hotspotAt(position, keys);
+			const auto exit = hotspotAt(position, exits);
+			if (digit != keys.end())
+				mouse.select(script.getHotspotCursor(phone.events[*digit]));
+			else if (exit != exits.end())
+				mouse.select(script.getHotspotCursor(phone.events[*exit]));
+			else
+				mouse.showDefault();
 			mouse.advance(_system->getMillis());
 			_system->updateScreen();
 			_system->delayMillis(10);
@@ -3135,26 +3148,12 @@ bool BlackDahliaEngine::showTelephone(Common::FSDirectory &data, const Common::P
 				digit = key - Common::KEYCODE_0;
 			else if (key >= Common::KEYCODE_KP0 && key <= Common::KEYCODE_KP9)
 				digit = key - Common::KEYCODE_KP0;
-		} else if (event.type == Common::EVENT_LBUTTONUP || event.type == Common::EVENT_MOUSEMOVE) {
-			const Common::Point local = event.mouse - kSceneHotspotOrigin;
-			for (uint i = 0; i < keys.size(); ++i) {
-				if (bounds(keys[i]).contains(local)) {
-					digit = i;
-					break;
-				}
-			}
-			const auto exit = Common::find_if(exits.begin(), exits.end(), [&](uint index) { return bounds(index).contains(local); });
-			if (event.type == Common::EVENT_MOUSEMOVE) {
-				if (digit >= 0)
-					mouse.select(script.getHotspotCursor(phone.events[keys[digit]]));
-				else if (exit != exits.end())
-					mouse.select(script.getHotspotCursor(phone.events[*exit]));
-				else
-					mouse.showDefault();
-				continue;
-			}
+		} else if (event.type == Common::EVENT_LBUTTONUP) {
+			const auto hit = hotspotAt(event.mouse, keys);
+			if (hit != keys.end())
+				digit = hit - keys.begin();
 			debug(2, "Black Dahlia: telephone click at (%d,%d), digit %d", event.mouse.x, event.mouse.y, digit);
-			closed = digit < 0 && exit != exits.end();
+			closed = digit < 0 && hotspotAt(event.mouse, exits) != exits.end();
 		} else if (event.type == Common::EVENT_RBUTTONUP) {
 			closed = true;
 		}
@@ -3224,6 +3223,16 @@ bool BlackDahliaEngine::visitDepotPhone(Common::FSDirectory &data, const Common:
 	const Common::Rect viewport(origin.x, origin.y, origin.x + width, origin.y + height);
 	const Common::Point crop(CLIP(current.horizontalOffset + origin.x, 0, maxX),
 	                         current.verticalOffset < 0 ? maxY / 2 : CLIP(current.verticalOffset, 0, maxY));
+	const auto hotspotAt = [&](const Common::Point &position) {
+		if (viewport.contains(position)) {
+			const auto source = position - origin + crop;
+			for (uint index = 0; index < view.events.size(); ++index) {
+				if (script.getHotspotBounds(view.events[index], true).contains(source))
+					return int(index);
+			}
+		}
+		return -1;
+	};
 	const auto draw = [&]() {
 		_system->getPaletteManager()->setPalette(image.getPalette());
 		_system->fillScreen(0);
@@ -3283,28 +3292,17 @@ bool BlackDahliaEngine::visitDepotPhone(Common::FSDirectory &data, const Common:
 		while (_eventMan->pollEvent(event)) {
 			if (event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE)
 				return interact(2);
-			if (event.type != Common::EVENT_MOUSEMOVE && event.type != Common::EVENT_LBUTTONUP)
-				continue;
-			if (!viewport.contains(event.mouse)) {
-				if (event.type == Common::EVENT_MOUSEMOVE)
-					mouse.showDefault();
-				continue;
-			}
-			const Common::Point source = event.mouse - origin + crop;
-			bool hit = false;
-			for (uint index = 0; index < view.events.size(); ++index) {
-				if (!script.getHotspotBounds(view.events[index], true).contains(source))
-					continue;
-				hit = true;
-				if (event.type == Common::EVENT_MOUSEMOVE)
-					mouse.select(script.getHotspotCursor(view.events[index]));
-				else if (!interact(index) || !next.script.empty())
+			if (event.type == Common::EVENT_LBUTTONUP) {
+				const int index = hotspotAt(event.mouse);
+				if (index >= 0 && (!interact(index) || !next.script.empty()))
 					return !next.script.empty();
-				break;
 			}
-			if (!hit && event.type == Common::EVENT_MOUSEMOVE)
-				mouse.showDefault();
 		}
+		const int index = hotspotAt(_eventMan->getMousePos());
+		if (index >= 0)
+			mouse.select(script.getHotspotCursor(view.events[index]));
+		else
+			mouse.showDefault();
 		mouse.advance(_system->getMillis());
 		_system->updateScreen();
 		_system->delayMillis(10);
@@ -20049,6 +20047,12 @@ bool BlackDahliaEngine::pollTransferHotspots(Common::FSDirectory &data, const Ag
 	ScriptMouse mouse(data);
 	if (!mouse.showDefault())
 		return false;
+	const auto hotspotAt = [&](const Common::Point &position) {
+		const auto local = position - origin;
+		return Common::find_if(view.events.begin(), view.events.end(), [&](const AgesEvent &event) {
+			return script.getHotspotBounds(event, true).contains(local);
+		});
+	};
 	debug(1, "Black Dahlia: entered fixed view %s", view.name.c_str());
 	if (testClick) {
 		Common::Event click;
@@ -20063,24 +20067,18 @@ bool BlackDahliaEngine::pollTransferHotspots(Common::FSDirectory &data, const Ag
 		while (_eventMan->pollEvent(event)) {
 			if (event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE)
 				return false;
-			if (event.type != Common::EVENT_MOUSEMOVE && event.type != Common::EVENT_LBUTTONUP)
-				continue;
-			const Common::Point local(event.mouse.x - origin.x, event.mouse.y - origin.y);
-			bool hover = false;
-			for (uint i = 0; i < view.events.size(); ++i) {
-				if (!script.getHotspotBounds(view.events[i], true).contains(local))
-					continue;
-				hover = true;
-				if (event.type == Common::EVENT_MOUSEMOVE)
-					mouse.select(script.getHotspotCursor(view.events[i]));
-				else
-					return script.executeViewEvent(view, i, flags, scenes, result) && !result.view &&
-					       !result.script.empty();
-				break;
+			if (event.type == Common::EVENT_LBUTTONUP) {
+				const auto hit = hotspotAt(event.mouse);
+				if (hit != view.events.end())
+					return script.executeViewEvent(view, hit - view.events.begin(), flags, scenes, result) &&
+					       !result.view && !result.script.empty();
 			}
-			if (!hover && event.type == Common::EVENT_MOUSEMOVE)
-				mouse.showDefault();
 		}
+		const auto hit = hotspotAt(_eventMan->getMousePos());
+		if (hit != view.events.end())
+			mouse.select(script.getHotspotCursor(*hit));
+		else
+			mouse.showDefault();
 		mouse.advance(_system->getMillis());
 		_system->updateScreen();
 		_system->delayMillis(10);

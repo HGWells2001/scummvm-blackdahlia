@@ -472,6 +472,8 @@ L'opcode AGES 0x19 apre il campo del nome nel deposito a C06B/0x135c con stile 2
 
 Nel renderer della cabina il percorso a 0x40c15f usa il blit piatto a 0x40df38 con la finestra standard da 600 × 300. Il gestore degli hotspot a 0x40d904 respinge i punti fuori dalla finestra. Per il tipo 4 il ramo a 0x40d947 usa la riga della camera e sottrae metà della larghezza dal centro orizzontale. I due ingressi di C06B a 0x1147 e 0x117d impostano NEXTNODE (244, 516). L'origine sorgente è quindi (216, 244). Windows Live Test in modalità 166 verifica le fasce e la selezione del telefono con il puntatore.
 
+La cabina, il disco del telefono e le schermate statiche di trasferimento ricalcolano l'hotspot del puntatore dalle coordinate correnti dopo le interazioni modali. Un movimento durante una schermata figlia può essere già stato consumato al ritorno. Il clic usa la stessa geometria del puntatore, comprese le fasce inattive della cabina.
+
 ### Panorami parziali, finestra L11 e filmato della rotazione
 
 Il PE italiano legge il profilo della vista al ramo 0x4182c4. Nel record AGES di tipo 3 il valore è la word a +8. Il profilo 24 usa una larghezza angolare di 2560 pixel e una focale di 400 anche se il supporto è più stretto. C30 usa 1300 pixel, L05 ne usa 1784 e i panorami del treno esaminati ne usano 1280 o 1340. Le altre larghezze angolari indicate a 0x418310 sono 3072, 2432 e 2048. La routine a 0x40a460 produce la tabella di campionamento. Quando la larghezza angolare supera quella reale, 0x40d86d ferma la camera quando la prima o l'ultima colonna tocca il bordo della sorgente. Il clic usa la stessa proiezione. tools/inspect-panorama-projection.py confronta ogni pixel del riquadro a tre altezze con la tabella del PE e legge l'eseguibile in sola lettura.
