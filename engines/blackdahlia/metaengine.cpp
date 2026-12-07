@@ -509,7 +509,7 @@ private:
 	bool verifyContinuousC19(Common::FSDirectory &data, const AgesPanorama &c13a);
 	bool verifyContinuousSecondCityEnd(Common::FSDirectory &data, const AgesPanorama &c19a);
 	bool visitEncounter(Common::FSDirectory &data, const AgesPanorama &current, const AgesScript &script,
-	                    const AgesBlock &view, AgesPanorama &next, int testShot = 0, uint16 testHotspot = 0);
+	                    const AgesBlock &view, AgesPanorama &next, int testShot = 0, const Common::Point *testClick = nullptr);
 	bool moveEncounter(Common::FSDirectory &data, const AgesPanorama &current, const AgesScript &script,
 	                   AgesEntryResult result, AgesFlags &flags, AgesSceneFlags &scenes, AgesPanorama &next,
 	                   EncounterAudio &sound, const Graphics::Surface *source = nullptr);
@@ -12716,7 +12716,7 @@ bool BlackDahliaEngine::moveEncounter(Common::FSDirectory &data, const AgesPanor
 }
 
 bool BlackDahliaEngine::visitEncounter(Common::FSDirectory &data, const AgesPanorama &current, const AgesScript &script,
-                                       const AgesBlock &view, AgesPanorama &next, int testShot, uint16 testHotspot) {
+                                       const AgesBlock &view, AgesPanorama &next, int testShot, const Common::Point *testClick) {
 	const auto section = current.media.getParent();
 	const bool still = view.kind == 0;
 	EncounterAudio sound{_mixer, {}, {}};
@@ -12822,7 +12822,9 @@ bool BlackDahliaEngine::visitEncounter(Common::FSDirectory &data, const AgesPano
 	const auto *bullets = hud.getSurface();
 
 	const auto hotspotAt = [&](const Common::Point &position) -> int {
-		const Common::Point local(position.x - area.left, position.y - area.top);
+		// AGES registers the rectangles against the standard scene window.
+		// The separate P9 pixel mask is relative to the centered movie.
+		const Common::Point local = position - kSceneHotspotOrigin;
 		// In the first shooting views the target is registered after, and
 		// lies inside, the broad area that handles missed shots.
 		for (uint i = view.events.size(); i > 0; --i) {
@@ -12831,22 +12833,6 @@ bool BlackDahliaEngine::visitEncounter(Common::FSDirectory &data, const AgesPano
 		}
 		return -1;
 	};
-	Common::Point testPoint(-1, -1);
-	if (testHotspot) {
-		const auto target = Common::find_if(view.events.begin(), view.events.end(), [testHotspot](const AgesEvent &event) {
-			return event.offset == testHotspot;
-		});
-		if (target == view.events.end())
-			return false;
-		Common::Rect bounds = script.getHotspotBounds(*target, true);
-		bounds.clip(width, height);
-		if (bounds.isEmpty())
-			return false;
-		testPoint = Common::Point(area.left + bounds.left + bounds.width() / 2,
-		                          area.top + bounds.top + bounds.height() / 2);
-		if (hotspotAt(testPoint) != target - view.events.begin())
-			return false;
-	}
 	const Common::Rect screenBounds(kWidth, kHeight);
 	Graphics::ManagedSurface frame(kWidth, kHeight, Graphics::PixelFormat::createFormatCLUT8());
 	const auto draw = [&](bool showHud) {
@@ -12901,7 +12887,7 @@ bool BlackDahliaEngine::visitEncounter(Common::FSDirectory &data, const AgesPano
 		}
 		if (maskNumber ? (stopped && now - stopped >= wait) : now - started >= wait) {
 			movie.stop();
-			if (testHotspot)
+			if (testClick)
 				return false;
 			return moveEncounter(data, current, script, Common::move(deadlinePlan), deadlineFlags, deadlineScenes, next, sound);
 		}
@@ -12914,8 +12900,8 @@ bool BlackDahliaEngine::visitEncounter(Common::FSDirectory &data, const AgesPano
 			if (event.type == Common::EVENT_LBUTTONUP && !testShot)
 				click = event.mouse;
 		}
-		if (testHotspot && background && showHud) {
-			click = testPoint;
+		if (testClick && background && showHud) {
+			click = *testClick;
 		} else if (testShot > 0 && mask && !stopped) {
 			for (int y = area.top; y < area.bottom && click.x < 0; y += 2) {
 				for (int x = area.left; x < area.right; x += 2) {
@@ -12957,7 +12943,7 @@ bool BlackDahliaEngine::visitEncounter(Common::FSDirectory &data, const AgesPano
 			}
 			if (result.view) {
 				movie.stop();
-				if (testHotspot && testShot < 0 &&
+				if (testClick && testShot < 0 &&
 				    (!flags.getValOrDefault(306) || !result.view->name.equalsIgnoreCase("loose")))
 					return false;
 				return moveEncounter(data, current, script, Common::move(result), flags, scenes, next, sound);
@@ -13024,7 +13010,8 @@ bool BlackDahliaEngine::verifyEncounterAmmo(Common::FSDirectory &data) {
 		return false;
 	const auto *view = findView(script, &current, current.media);
 	AgesPanorama next;
-	if (!view || !visitEncounter(data, current, script, *view, next, -1, 0x0c09) ||
+	const Common::Point miss(320, 240);
+	if (!view || !visitEncounter(data, current, script, *view, next, -1, &miss) ||
 	    !next.script.empty() || _flags.getValOrDefault(121))
 		return false;
 	debug(1, "Black Dahlia: verified C10B's loss after all six shots missed");
@@ -13072,8 +13059,9 @@ bool BlackDahliaEngine::verifyEncounterApproach(Common::FSDirectory &data, const
 		return false;
 	}
 	const auto *first = findView(script, &aim, aim.media);
-	const uint16 target = alternate ? 0x0ebf : 0x0c70;
-	if (!first || !visitEncounter(data, aim, script, *first, moving, 1, target) ||
+	// Screen positions taken from the visible bottle and the valve in the original frames.
+	const Common::Point target = alternate ? Common::Point(465, 379) : Common::Point(233, 100);
+	if (!first || !visitEncounter(data, aim, script, *first, moving, 1, &target) ||
 	    moving.blockOffset != (alternate ? 0x0f41 : 0x0ce6) || _flags.getValOrDefault(301) == alternate) {
 		warning("Black Dahlia: the C10B target did not lead to its timed panorama");
 		return false;

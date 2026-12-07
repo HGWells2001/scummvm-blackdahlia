@@ -1147,3 +1147,9 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - Il modo 74 ha verificato l’uso della gemma in E13, la raccolta del pugnale e l’ingresso in E14 dopo i filmati originali. Log in `%TEMP%/blackdahlia-tests-07300280277243cabc0421e87c6759c6`.
 - La ripetizione dei 24 trascinamenti sul desktop Windows è da completare con la finestra di ScummVM in primo piano. Il test si è fermato quando ha perso il focus.
 - Gli indirizzi dell’aggancio nell’eseguibile italiano e il metodo di proiezione sono in `docs/ages-expressions.md`. Per il confronto con l’originale restano la luce sulle facce e la fedeltà della rotazione a piccoli incrementi.
+
+## Bersagli del deposito C10B
+
+- I rettangoli AGES usano la finestra standard di 600 × 300, con origine a (20, 90). Usare invece l'angolo del filmato centrato spostava le aree interattive di 76 pixel verso l'alto. L'origine è stata verificata a `0x411102–0x411121` nell'eseguibile italiano. La maschera animata P9 usa l'origine del filmato a (20, 14), come indica il callback a `0x41ea78`.
+- Le verifiche di C10B usano punti sulla valvola e sulla bottiglia nei fotogrammi originali. In precedenza usavano il centro dell'area calcolata dallo stesso codice, quindi accettavano lo sfasamento. Per le altre verifiche del deposito riprendere da TODO.md.
+- Build separata Windows Release x64, rilevamento e modi 7, 29, 129, 134 e 135 riusciti. I due percorsi arrivano a C12A dopo i filmati originali. Sono verificati anche la scadenza senza clic e l'esaurimento delle munizioni. Log in `%TEMP%/blackdahlia-tests-29c1ea4fc08f4c9bb92ac3ffed3f0927`, `%TEMP%/blackdahlia-tests-e0826ed3e7e04bb1b912bf7d5a5e655e`, `%TEMP%/blackdahlia-tests-325e7b12ac92438690f939f4391ff48a` e `%TEMP%/blackdahlia-tests-fd8e56114a8e4092a9ea3b4d3d5071a2`.

@@ -17,8 +17,8 @@
 - Dopo modifiche ai panorami esegui i modi 8, 9, 10 e 20 per la proiezione, l'inquadratura iniziale, le aree interattive e il ripristino della camera. Per il modo 9 usa 600 secondi per includere tutti i filmati dell'apertura.
 - Il modo 28 verifica due cicli dello stesso panorama animato. Eseguilo dopo modifiche alla riproduzione Smacker dei panorami.
 - Il modo 29 verifica la sconfitta a tempo in N3B, un colpo valido nella maschera P9 di N2B e l'ingresso in C12A attraverso CD2A. Usa un timeout di almeno 320 secondi.
-- Il modo 129 parte dal panorama C10B/N1, verifica l'ingresso in N2 e colpisce i due bersagli fino a C12A. Esegui i modi 29 e 129 dopo modifiche alle aree interattive o al finale dell'incontro. Usa almeno 320 secondi.
-- Il modo 134 verifica la sconfitta dopo sei colpi mancati in N2. Il modo 135 segue N1, N3 e N3B fino a C12A. Per il modo 135 usa almeno 320 secondi.
+- Il modo 129 parte dal panorama C10B/N1, mira alla valvola come si vede nel filmato di N2 e usa la maschera in N2B fino a C12A. Esegui i modi 29 e 129 dopo modifiche alle aree interattive o al finale dell'incontro. Usa almeno 320 secondi.
+- Il modo 134 verifica la sconfitta dopo sei colpi mancati in N2. Il modo 135 segue N1, mira alla bottiglia in N3 e usa la maschera in N3B fino a C12A. Dopo modifiche alle coordinate degli hotspot di C10B esegui entrambi. Per il modo 135 usa almeno 320 secondi.
 - Il modo 30 verifica le varianti 3 e 4 di WMAP con le risorse WMAP2. Abbinalo ai modi 13 e 19 dopo cambiamenti alla mappa. Usa almeno 360 secondi per includere i filmati del modo 13.
 - Il modo 31 verifica l'ingresso di CD2A, il dialogo di C12A/N0 e il primo panorama di C12A. Usa un timeout di almeno 500 secondi.
 
