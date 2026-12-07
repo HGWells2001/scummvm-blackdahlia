@@ -1159,3 +1159,8 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - La libreria italiana scrive 148 righe alterne in BS101A.SSK e CIN110B.SSK. Il decodificatore condiviso di ScummVM raddoppia ciascuna riga e il motore applica ora la presentazione a righe alterne ai filmati di scena SSK e ai segmenti IAVF. Il test confronta anche un fotogramma progressivo che mantiene le sue 452 righe.
 - Gli indirizzi, l'impronta della DLL originale e la prova con il buffer sono in `docs/ages-expressions.md`. Restano da confrontare eventuali blocchi di compressione indicando il filmato e il fotogramma.
 - Build Windows Release x64, rilevamento e modi 6, 7, 9, 127 e 179 riusciti. L'apertura ha completato i 16 segmenti IAVF e i tre filmati SSK prima del rientro nel panorama. Il censimento verifica 41 file IAVF e 86 segmenti. Log in `%TEMP%/blackdahlia-tests-25e03b8df06f4d41a8d49fd60762ee21`, `%TEMP%/blackdahlia-tests-ca0ffe5c455548b0939a98b849006bf1` e `%TEMP%/blackdahlia-tests-1124663b31da4cba8247a0e2a49c6445`.
+
+## Ripristino della resa dei filmati
+
+- Ritirata la composizione con righe nere alternate dopo il riscontro visivo dell'utente. Il codice del motore coincide con `d146794`, la build Windows già distribuita con la correzione del deposito. Il collegamento di avvio è stato riportato a quell'eseguibile. La segnalazione iniziale degli artefatti rimane aperta.
+- Rilevamento e modi 6, 9, 127 e 179 riusciti sulla build ripristinata. Log in `%TEMP%/blackdahlia-tests-8805323a5405439f99bc588c2eff02b0`, `%TEMP%/blackdahlia-tests-a82de39d0f7e4e96a80731f1366b78a1` e `%TEMP%/blackdahlia-tests-acf5355fad104269a8c3c003df7d71b4`.
