@@ -1085,8 +1085,51 @@ try:
         key(0x24)  # Home resets the folds and rotation.
         move(510, 398)
         assert not ImageChops.difference(initial, capture().crop(bounds)).getbbox(), "Reset did not unfold the sheet"
+
+        def crease_action(point, action, folds):
+            event = f"P26 {action} the invitation ({folds} folds)"
+            before = content().count(event)
+            click(*point)
+            wait_for(lambda: content().count(event) > before, timeout=4)
+
+        # Fold opposite columns inwards. Open the first flap directly while
+        # leaving the second fold in place, then compare with the second fold alone.
+        crease_action((162, 279), "folded", 1)
+        crease_action((337, 279), "folded", 2)
+        crease_action((172, 279), "unfolded", 1)
+        move(510, 398)
+        right_only = capture().crop(bounds)
+        key(0x24)
+        crease_action((337, 279), "folded", 1)
+        move(510, 398)
+        assert not ImageChops.difference(right_only, capture().crop(bounds)).getbbox(), "Opening the first flap changed the second one"
+
+        # A horizontal fold across the first vertical flap makes that flap
+        # dependent. Its exposed upper edge cannot undo the lower fold.
+        key(0x24)
+        crease_action((162, 279), "folded", 1)
+        crease_action((283, 308), "folded", 2)
+        move(510, 398)
+        dependent = capture().crop(bounds)
+        dependent.save(work / "invitation-dependent.png")
+        click(169, 196)
+        time.sleep(0.35)
+        move(510, 398)
+        after = capture().crop(bounds)
+        assert not ImageChops.difference(dependent, after).getbbox(), "A dependent flap could be opened"
+
+        # A fold of the wider side moves the sheet beyond its resting outline.
+        # The new view should still fit when the sheet turns.
+        key(0x24)
+        crease_action((174, 279), "folded", 1)
+        flip_invitation()
+        move(550, 392)
+        full_page = capture().crop((*position(0, 0), *position(500, 450)))
+        wide_fold = full_page.getbbox()
+        assert wide_fold and 0 < wide_fold[0] < wide_fold[2] < full_page.width, "The sheet left the folding area horizontally"
+        assert 0 < wide_fold[1] < wide_fold[3] < full_page.height, "The sheet left the folding area vertically"
         click(565, 451)
-        print("P26 help, rotation, all eight folds, mouse unfolding, reopening, undo and reset verified.")
+        print("P26 solution, independent flaps, wide fold, reopening, undo and reset verified.")
     elif args.inventory_pages:
         image_area = (*position(10, 10), *position(450, 445))
 

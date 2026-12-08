@@ -7906,9 +7906,10 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 		drawInvitation();
 		draw();
 	};
-	const auto animateInvitation = [&](const InvitationFold &fold, bool undo) {
+	const auto animateInvitation = [&](const InvitationFold &fold, int opening) {
+		const bool undo = opening >= 0;
 		if (undo) {
-			_invitationFolds.pop_back();
+			_invitationFolds.remove_at(opening);
 			invitation.restore(_invitationFolds);
 		}
 		const uint32 duration = 240;
@@ -8355,12 +8356,9 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 					invitationPress.x = -1;
 					if (!turningInvitation) {
 						const auto local = pos - previewOrigin();
-						const auto fold = invitation.pick(*invitationRaster, local);
-						if (fold.valid() && _invitationFolds.size() < kInvitationFoldLimit)
-							animateInvitation(fold, false);
-						else if (!_invitationFolds.empty() &&
-						         invitation.atOuterFold(*invitationRaster, local, _invitationFolds.back()))
-							animateInvitation(InvitationFold(_invitationFolds.back()), true);
+						const auto action = invitation.pick(*invitationRaster, local, _invitationFolds);
+						if (action.fold.valid())
+							animateInvitation(action.fold, action.opening);
 					}
 					continue;
 				}
@@ -8438,7 +8436,7 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 				if (key == Common::KEYCODE_ESCAPE)
 					closed = true;
 				else if (invitationRaster && key == Common::KEYCODE_u && !_invitationFolds.empty())
-					animateInvitation(InvitationFold(_invitationFolds.back()), true);
+					animateInvitation(InvitationFold(_invitationFolds.back()), int(_invitationFolds.size()) - 1);
 				else if (invitationRaster && key == Common::KEYCODE_HOME) {
 					_invitationFolds.clear();
 					invitation.restore(_invitationFolds);
@@ -8466,8 +8464,7 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 			mouse.select(cursors[page]);
 		else if (useButton.contains(pointer) || exitButton.contains(pointer) || hitItem(pointer) >= 0 ||
 		         previous.contains(pointer) || next.contains(pointer) || scrollDirection(pointer) || runeDetail.contains(pointer) ||
-		         (invitationRaster && (invitation.pick(*invitationRaster, pointer - previewOrigin()).valid() ||
-		                               (!_invitationFolds.empty() && invitation.atOuterFold(*invitationRaster, pointer - previewOrigin(), _invitationFolds.back())))) ||
+		         (invitationRaster && invitation.pick(*invitationRaster, pointer - previewOrigin(), _invitationFolds).fold.valid()) ||
 		         gripPress >= 0 || gripHit(pointer) ||
 		         (lockbox && (lockbox->holding() || lockbox->hit(pointer - previewOrigin()) >= 0)) ||
 		         (rockPreview && (rockPreview->held() >= 0 || rockPreview->hit(pointer - previewOrigin()) >= 0)))

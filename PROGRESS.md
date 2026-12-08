@@ -1302,3 +1302,10 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - Build Windows Release x64, rilevamento, modo 7, modo 20 col salvataggio v16 e avvio da salvataggio, e modo 178 riusciti in `%TEMP%/blackdahlia-tests-ba97b593b76d40bbbe68a1ddf5f03a59`. Il modo 56 ha verificato anche la sequenza della porta P35 e l'arrivo a C41A in `%TEMP%/blackdahlia-tests-5136a3a44f654f6ab9058f96b3981e5e`.
 - I modi 34 e 39 hanno completato le regressioni di cassetta, dente e invito di C19A in `%TEMP%/blackdahlia-tests-675d1fd3329c487c9a8f308bcfbf2d61`. L'ispezione in sola lettura ha validato entrambe le texture e tutti i 32 triangoli di FOLDING.GS, oltre ai modelli di RUNES.PL.
 - I modi 74 e 75 hanno verificato il decodificatore MCG condiviso con P2, la soluzione del sacco di rune, il ripristino delle posizioni e la raccolta del pugnale in `%TEMP%/blackdahlia-tests-4771f495bae84d28a1f0ccf81db1e120`.
+
+## Lembi indipendenti e selezione delle pieghe P26
+
+- Puntatore e clic verificano lo stesso bordo visibile e misurano la distanza dal segmento di piega. Una piega bloccata resta ferma anche vicino all'incrocio con un altro bordo.
+- Il clic può riaprire un lembo esposto anche dopo altre pieghe. Il controllo esclude le pieghe dipendenti e verifica che le pile rimanenti corrispondano. L'eseguibile italiano distingue i lembi indipendenti a `0x43d365` prima dell'annullamento. La proiezione ricentra il foglio se una piega ampia lo porta fuori dall'inquadratura iniziale.
+- Le prove col mouse dal salvataggio .064 hanno verificato le otto pieghe e gli otto contorni, la riapertura di un lembo indipendente con l'altro ancora piegato, il blocco del lembo dipendente e la rotazione di una piega ampia. Log e catture in `%TEMP%/blackdahlia-live-cursor-mkocsfzv` (SDL Surface) e `%TEMP%/blackdahlia-live-cursor-mn261usx` (OpenGL).
+- La build Windows Release x64 ha superato rilevamento, modi 7, 20 e 178 e avvio da salvataggio in `%TEMP%/blackdahlia-tests-61be99cb8bc4429ab6d4f301031efbdf`. Le regressioni 34 e 39 su cassetta, denti e invito di C19A sono riuscite in `%TEMP%/blackdahlia-tests-63d92aea561d44d09623688483c8fb82`.

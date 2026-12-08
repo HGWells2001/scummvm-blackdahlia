@@ -24,6 +24,11 @@ struct InvitationFold {
 static constexpr uint kInvitationFoldLimit = 16;
 static constexpr int kInvitationTurn = 1440;
 
+struct InvitationAction {
+	InvitationFold fold;
+	int opening = -1;
+};
+
 // Each GS part supplies one of the 32 triangles in the creased sheet.
 class FoldingInvitation {
 public:
@@ -112,6 +117,8 @@ public:
 		const uint32 mask = progress ? moving(fold) : 0;
 		const float c = std::cos(progress * float(M_PI)), s = std::sin(progress * float(M_PI));
 		const float divisor = fold.x * fold.x + fold.y * fold.y;
+		RuneVector posed[kTriangles][3];
+		float minX = 0, maxX = 0, minY = 0, maxY = 0;
 		raster.clear();
 		for (uint i = 0; i < kTriangles; ++i) {
 			for (uint j = 0; j < 3; ++j) {
@@ -123,8 +130,22 @@ public:
 					v.y += fold.y * displacement * (1 - c);
 					v.z = v.z * c + (fold.back ? -1 : 1) * s * displacement * std::sqrt(divisor);
 				}
-				const auto camera = rotation.apply(v);
-				const float depth = 1 / (6.2f - camera.z);
+				posed[i][j] = v;
+				minX = MIN(minX, v.x);
+				maxX = MAX(maxX, v.x);
+				minY = MIN(minY, v.y);
+				maxY = MAX(maxY, v.y);
+			}
+		}
+		// Moving a wide flap over a narrow one can carry the sheet away from
+		// the initial square. Keep its silhouette inside the folding area.
+		const float xOffset = MAX(0.0f, maxX - 2.4f) + MIN(0.0f, minX + 2.4f);
+		const float yOffset = MAX(0.0f, maxY - 2.4f) + MIN(0.0f, minY + 2.4f);
+		for (uint i = 0; i < kTriangles; ++i) {
+			for (uint j = 0; j < 3; ++j) {
+				const auto &v = posed[i][j];
+				const auto camera = rotation.apply({v.x - xOffset, v.y - yOffset, v.z});
+				const float depth = 1 / MAX(1.0f, 6.2f - camera.z);
 				_projected[i][j] = {249 + 512 * camera.x * depth, 224 - 480 * camera.y * depth, depth, 0, 0};
 			}
 			const auto &a = _projected[i][0];
@@ -141,47 +162,44 @@ public:
 		}
 	}
 
-	// With the cursor near a crease, the triangle on its side determines the flap.
-	InvitationFold pick(const RuneRasterizer &raster, Common::Point pointer) const {
+	// Use the exposed face to choose the side of each projected hinge.
+	InvitationAction pick(const RuneRasterizer &raster, Common::Point pointer,
+	                      const Common::Array<InvitationFold> &history) const {
 		const int i = raster.objectAt(pointer);
 		if (i < 0)
 			return {};
 		const auto &points = _triangles[i].points;
-		InvitationFold nearest;
-		float distance = 14;
+		int edge = -1;
+		float distance = 14 * 14;
 		for (uint j = 0; j < 3; ++j) {
-			const uint next = (j + 1) % 3;
-			const auto delta = points[next] - points[j];
-			InvitationFold fold;
-			fold.x = delta.y;
-			fold.y = -delta.x;
-			fold.level = fold.x * points[j].x + fold.y * points[j].y;
-			if (fold.side(points[(j + 2) % 3]) < 0) {
-				fold.x = -fold.x;
-				fold.y = -fold.y;
-				fold.level = -fold.level;
-			}
-			fold.back = _back;
-			const float d = edgeDistance(_projected[i][j], _projected[i][next], pointer);
-			if (d < distance && moving(fold) && hasOppositeEdge(fold, points[j], points[next])) {
-				nearest = fold;
+			const float d = edgeDistanceSquared(_projected[i][j], _projected[i][(j + 1) % 3], pointer);
+			if (d < distance) {
 				distance = d;
+				edge = j;
 			}
 		}
-		return nearest;
-	}
-
-	bool atOuterFold(const RuneRasterizer &raster, Common::Point pointer, const InvitationFold &last) const {
-		const int i = raster.objectAt(pointer);
-		if (i < 0)
-			return false;
-		for (uint j = 0; j < 3; ++j) {
-			const uint next = (j + 1) % 3;
-			if (!last.side(_triangles[i].points[j]) && !last.side(_triangles[i].points[next]) &&
-			    edgeDistance(_projected[i][j], _projected[i][next], pointer) < 12)
-				return true;
+		if (edge < 0)
+			return {};
+		const auto a = points[edge], b = points[(edge + 1) % 3];
+		const auto delta = b - a;
+		InvitationFold fold;
+		fold.x = delta.y;
+		fold.y = -delta.x;
+		fold.level = fold.x * a.x + fold.y * a.y;
+		if (fold.side(points[(edge + 2) % 3]) < 0) {
+			fold.x = -fold.x;
+			fold.y = -fold.y;
+			fold.level = -fold.level;
 		}
-		return false;
+		fold.back = _back;
+		if (hasOppositeEdge(fold, a, b))
+			return history.size() < kInvitationFoldLimit && moving(fold) ? InvitationAction{fold, -1} : InvitationAction{};
+		if (distance < 12 * 12) {
+			const int opening = findOpening(history, a, b);
+			if (opening >= 0)
+				return {history[opening], opening};
+		}
+		return {};
 	}
 
 private:
@@ -200,26 +218,83 @@ private:
 		return u.x * v.y - u.y * v.x;
 	}
 
-	static float edgeDistance(const RuneVertexOnScreen &a, const RuneVertexOnScreen &b, Common::Point p) {
+	static float edgeDistanceSquared(const RuneVertexOnScreen &a, const RuneVertexOnScreen &b, Common::Point p) {
 		const float x = b.x - a.x, y = b.y - a.y;
 		const float norm = x * x + y * y;
 		if (norm < 1)
-			return 100;
-		return std::fabs(x * (p.y - a.y) - y * (p.x - a.x)) / std::sqrt(norm);
+			return 10000;
+		const float projection = CLIP(((p.x - a.x) * x + (p.y - a.y) * y) / norm, 0.0f, 1.0f);
+		const float dx = p.x - a.x - x * projection, dy = p.y - a.y - y * projection;
+		return dx * dx + dy * dy;
+	}
+
+	static bool hasEdge(const Triangle &triangle, Common::Point a, Common::Point b) {
+		bool hasA = false, hasB = false;
+		for (const auto &point : triangle.points) {
+			hasA |= point == a;
+			hasB |= point == b;
+		}
+		return hasA && hasB;
 	}
 
 	bool hasOppositeEdge(const InvitationFold &fold, Common::Point a, Common::Point b) const {
 		for (const auto &triangle : _triangles) {
-			bool hasA = false, hasB = false, opposite = false;
-			for (const auto &point : triangle.points) {
-				hasA |= point == a;
-				hasB |= point == b;
-				opposite |= fold.side(point) < 0;
-			}
-			if (hasA && hasB && opposite)
-				return true;
+			if (hasEdge(triangle, a, b))
+				for (const auto &point : triangle.points)
+					if (fold.side(point) < 0)
+						return true;
 		}
 		return false;
+	}
+
+	int findOpening(const Common::Array<InvitationFold> &history, Common::Point a, Common::Point b) const {
+		for (int index = int(history.size()) - 1; index >= 0; --index) {
+			const auto &hinge = history[index];
+			if (hinge.side(a) || hinge.side(b))
+				continue;
+			FoldingInvitation replay;
+			for (uint i = 0; i < kTriangles; ++i)
+				replay._triangles[i] = _flat[i];
+			bool legal = true;
+			uint32 flap = 0;
+			for (uint i = 0; i < history.size() && legal; ++i) {
+				if (int(i) == index) {
+					flap = replay.moving(hinge);
+					continue;
+				}
+				if (flap & replay.moving(history[i]))
+					legal = false;
+				else
+					legal = replay.apply(history[i]);
+			}
+			if (!legal)
+				continue;
+			const uint32 moving = replay.moving(hinge);
+			bool onFlap = false;
+			for (uint i = 0; i < kTriangles && !onFlap; ++i)
+				onFlap = (moving & (uint32(1) << i)) && hasEdge(replay._triangles[i], a, b);
+			// A previous flap can open without disturbing the later folds only
+			// if moving its fold to the end produces the same visible stacks.
+			if (onFlap && replay.apply(hinge) && sameStacks(replay))
+				return index;
+		}
+		return -1;
+	}
+
+	bool sameStacks(const FoldingInvitation &other) const {
+		for (uint i = 0; i < kTriangles; ++i)
+			for (uint j = 0; j < 3; ++j)
+				if (_triangles[i].points[j] != other._triangles[i].points[j])
+					return false;
+		for (uint i = 0; i < kTriangles; ++i)
+			for (uint j = i + 1; j < kTriangles; ++j) {
+				const auto &points = _triangles[i].points;
+				const auto &otherTriangle = _triangles[j];
+				if (hasEdge(otherTriangle, points[0], points[1]) && hasEdge(otherTriangle, points[0], points[2]) &&
+				    (_triangles[i].layer < otherTriangle.layer) != (other._triangles[i].layer < other._triangles[j].layer))
+					return false;
+			}
+		return true;
 	}
 };
 
