@@ -36,7 +36,9 @@
 #include "common/system.h"
 #include "common/textconsole.h"
 #include "common/tokenizer.h"
+#include "common/translation.h"
 #include "engines/advancedDetector.h"
+#include "engines/dialogs.h"
 #include "engines/engine.h"
 #include "engines/util.h"
 #include "graphics/cursorman.h"
@@ -54,6 +56,8 @@
 
 namespace BlackDahlia {
 
+static constexpr char kOriginalVideoOption[] = "blackdahlia_original_video";
+class SceneSmackerDecoder;
 static const int kWidth = 640;
 static const int kHeight = 480;
 static constexpr int kPanoramaWidth = 600;
@@ -307,7 +311,7 @@ public:
 
 	bool hasFeature(EngineFeature feature) const override {
 		return feature == kSupportsReturnToLauncher || feature == kSupportsLoadingDuringRuntime ||
-		       feature == kSupportsSavingDuringRuntime;
+		       feature == kSupportsSavingDuringRuntime || feature == kSupportsChangingOptionsDuringRuntime;
 	}
 
 	Common::Error run() override;
@@ -321,6 +325,7 @@ private:
 	bool pollViewEvent(Common::Event &event, Video::VideoDecoder *video);
 	bool interrupted(bool skipOnMouseRelease = true, Video::VideoDecoder *video = nullptr);
 	void present(Video::SmackerDecoder &decoder, const Graphics::Surface &frame, bool update = true);
+	void presentSceneMovieFrame(SceneSmackerDecoder &decoder, const Graphics::Surface &frame, bool original, bool update = true);
 	void presentPanorama(const Graphics::Surface &frame, int offset, const Common::Array<PanoramaHotspot> *regions = nullptr,
 	                     int verticalOffset = -1, uint16 profile = 0);
 	MainMenuChoice runMainMenu(Common::FSDirectory &data, const Common::Point *testClick = nullptr);
@@ -3969,6 +3974,23 @@ bool BlackDahliaEngine::playSceneMovie(Common::FSDirectory &data, const Common::
 }
 
 class SceneSmackerDecoder : public Video::SmackerDecoder {
+public:
+	bool isYInterlaced() const { return (_header.flags & 6) == 2; }
+
+	const Graphics::Surface &scanlineFrame(const Graphics::Surface &frame) {
+		if (_scanlines.w != frame.w || _scanlines.h != frame.h)
+			_scanlines.create(frame.w, frame.h, frame.format);
+		const Graphics::Palette palette(getPalette(), 256);
+		const byte black = palette.findBestColor(0, 0, 0);
+		for (int y = 0; y < frame.h; ++y) {
+			if (y & 1)
+				memset(_scanlines.getBasePtr(0, y), black, frame.w);
+			else
+				memcpy(_scanlines.getBasePtr(0, y), frame.getBasePtr(0, y), frame.w);
+		}
+		return *_scanlines.surfacePtr();
+	}
+
 protected:
 	void readNextPacket() override {
 		auto *track = static_cast<SmackerVideoTrack *>(getTrack(0));
@@ -3981,7 +4003,22 @@ protected:
 		}
 		SmackerDecoder::readNextPacket();
 	}
+
+private:
+	Graphics::ManagedSurface _scanlines;
 };
+
+void BlackDahliaEngine::presentSceneMovieFrame(SceneSmackerDecoder &decoder, const Graphics::Surface &frame,
+                                               bool original, bool update) {
+	if (!original || !decoder.isYInterlaced()) {
+		present(decoder, frame, update);
+		return;
+	}
+	// Reading the palette to choose the scanline color clears its dirty flag.
+	if (decoder.hasDirtyPalette())
+		_system->getPaletteManager()->setPalette(decoder.getPalette(), 0, 256);
+	present(decoder, decoder.scanlineFrame(frame), update);
+}
 
 static bool verifyCassandraMovieTail(Common::FSDirectory &data, const Common::Path &section) {
 	SceneSmackerDecoder decoder;
@@ -4017,6 +4054,7 @@ bool BlackDahliaEngine::playSmackerMovie(Common::FSDirectory &data, const Common
 	decoder.setSoundType(Audio::Mixer::kSpeechSoundType);
 	if (!openSmacker(data, path, decoder))
 		return false;
+	const bool original = ConfMan.getBool(kOriginalVideoOption);
 
 	MovieSubtitles captions(data, subtitle, subtitleFrame);
 	const bool cursorWasVisible = CursorMan.isVisible();
@@ -4034,7 +4072,7 @@ bool BlackDahliaEngine::playSmackerMovie(Common::FSDirectory &data, const Common
 				if (inventoryFrame)
 					inventoryFrame->draw(*frame, decoder.getPalette());
 				else
-					present(decoder, *frame, !captions.active());
+					presentSceneMovieFrame(decoder, *frame, original, !captions.active());
 				if (captions.active()) {
 					captions.draw(*_system, decoder.getPalette(), displayed, decoder.getFrameCount());
 					_system->updateScreen();
@@ -4049,7 +4087,7 @@ bool BlackDahliaEngine::playSmackerMovie(Common::FSDirectory &data, const Common
 	const bool completed = decoder.endOfVideo();
 	if (lastOrigin && captions.active() && lastFrame) {
 		_system->fillScreen(0);
-		present(decoder, *lastFrame);
+		presentSceneMovieFrame(decoder, *lastFrame, original);
 	}
 	decoder.stop();
 	CursorMan.showMouse(cursorWasVisible);
@@ -22025,12 +22063,47 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 }
 
 bool BlackDahliaEngine::verifyIavfFiles(Common::FSDirectory &data) {
+	const auto verifyPresentation = [&](SceneSmackerDecoder &decoder, const Graphics::Surface &frame) {
+		const Common::Point origin((kWidth - frame.w) / 2, (kHeight - frame.h) / 2);
+		const Graphics::Palette palette(decoder.getPalette(), 256);
+		const byte black = palette.findBestColor(0, 0, 0);
+		for (bool original : {false, true}) {
+			_system->getPaletteManager()->setPalette(decoder.getPalette(), 0, 256);
+			presentSceneMovieFrame(decoder, frame, original, false);
+			const auto *screen = _system->lockScreen();
+			if (!screen)
+				return false;
+			bool matches = true;
+			for (int y = 0; y < frame.h && matches; ++y) {
+				const auto *pixels = static_cast<const byte *>(screen->getBasePtr(origin.x, origin.y + y));
+				if (original && decoder.isYInterlaced() && (y & 1))
+					matches = Common::find_if(pixels, pixels + frame.w, [black](byte pixel) { return pixel != black; }) == pixels + frame.w;
+				else
+					matches = memcmp(pixels, frame.getBasePtr(0, y), frame.w) == 0;
+			}
+			_system->unlockScreen();
+			if (!matches)
+				return false;
+		}
+		return true;
+	};
+	for (const char *name : {"P1A/BS101A.SSK", "P1B/C10S2.SMK"}) {
+		SceneSmackerDecoder decoder;
+		if (!openSmacker(data, Common::Path(name), decoder))
+			return false;
+		const auto *frame = decoder.decodeNextFrame();
+		if (!frame || decoder.isYInterlaced() != Common::String(name).hasSuffix(".SSK") ||
+		    !verifyPresentation(decoder, *frame))
+			return false;
+	}
+
 	Common::ArchiveMemberList members;
 	data.listMembers(members);
 	Common::Path shortest;
 	uint32 duration = 0;
 	uint files = 0;
 	uint segments = 0;
+	bool verifiedInterlacedSegment = false;
 	for (const auto &member : members) {
 		const Common::Path path = member->getPathInArchive();
 		if (!path.baseName().hasSuffixIgnoreCase(".tsh"))
@@ -22042,11 +22115,17 @@ bool BlackDahliaEngine::verifyIavfFiles(Common::FSDirectory &data) {
 			return false;
 		}
 		for (const auto &segment : movie.segments) {
-			Video::SmackerDecoder decoder;
+			SceneSmackerDecoder decoder;
 			Common::SeekableReadStream *stream = segment.openSmacker(file);
-			if (!stream || !decoder.loadStream(stream) || !decoder.decodeNextFrame()) {
+			const auto *frame = stream && decoder.loadStream(stream) ? decoder.decodeNextFrame() : nullptr;
+			if (!frame) {
 				warning("Black Dahlia: cannot decode segment of %s", path.toString().c_str());
 				return false;
+			}
+			if (!verifiedInterlacedSegment && decoder.isYInterlaced()) {
+				if (!verifyPresentation(decoder, *frame))
+					return false;
+				verifiedInterlacedSegment = true;
 			}
 			++segments;
 		}
@@ -22058,7 +22137,10 @@ bool BlackDahliaEngine::verifyIavfFiles(Common::FSDirectory &data) {
 		++files;
 	}
 	debug(1, "Black Dahlia: verified %u IAVF files and %u segments", files, segments);
-	return !shortest.empty() && playSceneMovie(data, shortest);
+	if (!verifiedInterlacedSegment || shortest.empty())
+		return false;
+	debug(1, "Black Dahlia: verified both video settings on interlaced Smacker and IAVF and on progressive Smacker");
+	return playSceneMovie(data, shortest);
 }
 
 bool BlackDahliaEngine::playPanoramaSpinMovie(Common::FSDirectory &data) {
@@ -22078,6 +22160,7 @@ bool BlackDahliaEngine::playIavf(Common::FSDirectory &data, const Common::Path &
 	IavfMovie movie;
 	if (!movie.load(file))
 		return false;
+	const bool original = ConfMan.getBool(kOriginalVideoOption);
 	MovieSubtitles captions(data, subtitle, subtitleFrame);
 	uint frameCount = 0;
 	if (captions.active())
@@ -22102,7 +22185,7 @@ bool BlackDahliaEngine::playIavf(Common::FSDirectory &data, const Common::Path &
 		if (skip)
 			break;
 		Common::SeekableReadStream *stream = segment.openSmacker(file);
-		Video::SmackerDecoder decoder;
+		SceneSmackerDecoder decoder;
 		if (!stream || !decoder.loadStream(stream)) {
 			_mixer->stopHandle(handle);
 			CursorMan.showMouse(cursorWasVisible);
@@ -22137,7 +22220,7 @@ bool BlackDahliaEngine::playIavf(Common::FSDirectory &data, const Common::Path &
 			if (inventoryFrame)
 				inventoryFrame->draw(*frame, decoder.getPalette());
 			else
-				present(decoder, *frame, !captions.active());
+				presentSceneMovieFrame(decoder, *frame, original, !captions.active());
 			if (captions.active()) {
 				captions.draw(*_system, decoder.getPalette(), ++displayed, frameCount);
 				_system->updateScreen();
@@ -22147,7 +22230,7 @@ bool BlackDahliaEngine::playIavf(Common::FSDirectory &data, const Common::Path &
 		}
 		if (lastOrigin && captions.active() && lastFrame && (skip || &segment == &movie.segments.back())) {
 			_system->fillScreen(0);
-			present(decoder, *lastFrame);
+			presentSceneMovieFrame(decoder, *lastFrame, original);
 		}
 	}
 
@@ -24034,6 +24117,23 @@ Common::Error BlackDahliaEngine::run() {
 class MetaEngine final : public AdvancedMetaEngine<ADGameDescription> {
 public:
 	const char *getName() const override { return "blackdahlia"; }
+	void registerDefaultSettings(const Common::String &target) const override {
+		AdvancedMetaEngineBase::registerDefaultSettings(target);
+		ConfMan.registerDefault(kOriginalVideoOption, false);
+	}
+
+	GUI::OptionsContainerWidget *buildEngineOptionsWidget(GUI::GuiObject *boss, const Common::String &name,
+	                                                       const Common::String &target) const override {
+		ExtraGuiOption option = {_s("Original video rendering"), _s("Show scanlines in interlaced cutscenes as in the original Windows game."),
+		                         kOriginalVideoOption, false, 0, 0};
+#ifdef USE_TRANSLATION
+		if (TransMan.getCurrentLanguage().hasPrefix("it")) {
+			option.label = "Resa video originale";
+			option.tooltip = "Mostra le righe alternate nei filmati interlacciati, come nell'edizione Windows.";
+		}
+#endif
+		return new GUI::ExtraGuiOptionsWidget(boss, name, target, {option});
+	}
 	Common::KeymapArray initKeymaps(const char *target) const override {
 		auto keymaps = AdvancedMetaEngine<ADGameDescription>::initKeymaps(target);
 		for (auto *keymap : keymaps) {

@@ -5,6 +5,7 @@ param(
     [Parameter(Mandatory)][string]$GameData,
     [string]$DllDirectory,
     [string]$SaveFixture,
+    [switch]$OriginalVideo,
     [int[]]$Modes = @(7, 12),
     [int]$TimeoutSeconds = 600
 )
@@ -24,6 +25,9 @@ if ($SaveFixture) {
 }
 $config = Join-Path $testDirectory 'scummvm.ini'
 "[scummvm]`nenable_unsupported_game_warning=false" | Set-Content -LiteralPath $config -Encoding ascii
+if ($OriginalVideo) {
+    'blackdahlia_original_video=true' | Add-Content -LiteralPath $config -Encoding ascii
+}
 function Invoke-Engine([string[]]$EngineArguments, [string]$OutputName) {
     $output = Join-Path $testDirectory $OutputName
     $process = Start-Process -FilePath $Engine -ArgumentList $EngineArguments -WindowStyle Hidden -PassThru -RedirectStandardOutput $output

@@ -37,6 +37,7 @@ fixtures = parser.add_mutually_exclusive_group()
 fixtures.add_argument("--telegram-save", type=pathlib.Path, help="test P68 from the mode 119 save")
 fixtures.add_argument("--menu-save", type=pathlib.Path, help="test the original menu from the mode 20 save")
 fixtures.add_argument("--scummvm-menu-save", type=pathlib.Path, help="check F5 and the native ScummVM save and load dialogs")
+fixtures.add_argument("--scummvm-video-save", type=pathlib.Path, help="toggle original video rendering from the ScummVM menu")
 fixtures.add_argument("--finale-save", type=pathlib.Path, help="play L22 with the mouse from the continuous mode 171 save")
 fixtures.add_argument("--dialogue", action="store_true", help="test the original dialogue scroll arrows")
 fixtures.add_argument("--subtitles", action="store_true", help="test the subtitles of the original library interview")
@@ -102,8 +103,8 @@ elif args.menu_save:
         shutil.copyfile(args.menu_save, work / f"blackdahlia.{slot:03}")
     startup = "--boot-param=0"
     ready = "opened the original MAINMENU.SMK"
-elif args.toolbar_save or args.scummvm_menu_save:
-    shutil.copyfile(args.toolbar_save or args.scummvm_menu_save, work / "blackdahlia.077")
+elif args.toolbar_save or args.scummvm_menu_save or args.scummvm_video_save:
+    shutil.copyfile(args.toolbar_save or args.scummvm_menu_save or args.scummvm_video_save, work / "blackdahlia.077")
     startup = "-x77"
     ready = "loaded 3 original mouse cursors"
 elif args.music_slider:
@@ -1240,6 +1241,15 @@ try:
         key(0x1B)
         wait_for(lambda: re.search(r"^music_volume=126$", ini.read_text(), re.MULTILINE))
         print("Original slider track, unchanged grab, live mixer endpoints and persisted volume verified.")
+    elif args.scummvm_video_save:
+        key(0x74)  # F5
+        for expected in ("true", "false"):
+            key(ord("O"))
+            click(101, 123)
+            click(477, 380)
+            time.sleep(0.35)  # Let ScummVM release the Windows config file before reading it.
+            wait_for(lambda: f"blackdahlia_original_video={expected}" in ini.read_text())
+        print("Original video rendering was enabled and disabled from ScummVM's Game options.")
     elif args.scummvm_menu_save:
         panorama_area = (*position(80, 120), *position(560, 365))
         move(600, 440)

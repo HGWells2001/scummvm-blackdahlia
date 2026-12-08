@@ -1272,3 +1272,10 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - I quattro passaggi udibili sono nella traccia originale P27SPIN. La posa arresta quella traccia e riproduce una volta P27PULL. La rotazione sonora riparte dopo il breve ritardo originale quando il giocatore tiene ancora un simbolo in mano.
 - La build Windows Release x64 ha superato rilevamento, avvio da salvataggio e modi 7, 20 e 55 in `%TEMP%/blackdahlia-tests-238bd203b3cf453e8142413931734596`. Il modo 55 verifica che la rotazione parta solo dopo il ritardo, che si arresti alla posa e che rimanga attivo soltanto il suono di posa.
 - Il modo 57 ha verificato il passaggio dalla porta al sogno planetario e il ritorno da Cassandra in `%TEMP%/blackdahlia-tests-d548209fa88b4c46a4cd74cf3b78792b`.
+
+## Opzione per la resa video originale
+
+- La scheda Gioco delle opzioni di ScummVM offre «Resa video originale», accessibile anche con F5 in partita. La preferenza è salvata per il gioco e applicata all'avvio del filmato successivo. La modalità ripristina le righe alternate in Smacker e nei segmenti Smacker di IAVF con interlacciamento verticale. La resa predefinita duplica le righe.
+- La build Windows Release x64 ha superato rilevamento, avvio da salvataggio e modi 6, 20 e 198 con resa predefinita in `%TEMP%/blackdahlia-tests-65a15f5fd8c04b6f82bf1492fb1f14cb`. I modi 6, 127 e 179 sono riusciti anche con la resa originale in `%TEMP%/blackdahlia-tests-676e897c6fe3438c81c8c0ab634aad0f`. Il modo 6 controlla entrambe le rese per un filmato interlacciato, uno progressivo e un segmento IAVF.
+- La prova su desktop ha aperto le opzioni da F5, attivato e disattivato la casella e verificato il salvataggio di entrambe le impostazioni in `%TEMP%/blackdahlia-live-cursor-hs7vgagq`.
+- Il modo 9 con la resa originale attiva ha riprodotto l'apertura fino a C02A in `%TEMP%/blackdahlia-tests-0523abcbc4024f419e51d5105a2c995b`.
