@@ -4257,7 +4257,7 @@ uint16 BlackDahliaEngine::chooseDialogue(Common::FSDirectory &data, const Common
 	const int lineHeight = 14;
 	const int visible = MIN<int>(choices.size(), 3);
 	const int last = choices.size() - visible;
-	const bool scrollButtons = style == 1 && last > 0;
+	const bool scrollButtons = last > 0;
 	const int textLimit = kWidth - 2 * padding;
 	int textWidth = 0;
 	int rowHeight = lineHeight;
@@ -4314,8 +4314,9 @@ uint16 BlackDahliaEngine::chooseDialogue(Common::FSDirectory &data, const Common
 	const Common::Rect panel(left, top, left + width, top + height);
 	const Common::Rect previous(panel.left, panel.bottom + 5, panel.left + arrows[0].w, panel.bottom + 5 + arrows[0].h);
 	const Common::Rect following(panel.right - arrows[2].w, panel.bottom + 5, panel.right, panel.bottom + 5 + arrows[2].h);
-	const byte ink = 254, activeInk = 251, highlight = 248;
-	int first = 0, selected = 0;
+	// The native SMALL.FNT menu maps the selected glyph to black over color 248.
+	const byte ink = 254, activeInk = palette.findBestColor(0, 0, 0), highlight = 248;
+	int first = 0, selected = -1;
 	Common::Point pointer = _eventMan->getMousePos();
 	const auto getRow = [&](int row) {
 		const int y = panel.top + 1 + row * rowHeight;
@@ -4329,7 +4330,8 @@ uint16 BlackDahliaEngine::chooseDialogue(Common::FSDirectory &data, const Common
 			const Common::Rect bounds = getRow(row);
 			if (i == selected)
 				frame.fillRect(bounds, highlight);
-			int lineY = bounds.top + (rowHeight - int(lines.size()) * lineHeight) / 2;
+			const int textHeight = (int(lines.size()) - 1) * lineHeight + font.getFontHeight();
+			int lineY = bounds.top + (rowHeight - textHeight) / 2;
 			for (const auto &line : lines) {
 				font.drawString(frame.surfacePtr(), line, bounds.left + padding, lineY, width - 2 * padding,
 				                i == selected ? activeInk : ink);
@@ -4367,6 +4369,9 @@ uint16 BlackDahliaEngine::chooseDialogue(Common::FSDirectory &data, const Common
 	ScriptMouse mouse(data);
 	if (!mouse.showDefault())
 		return 0;
+	selected = hit(pointer);
+	if (selected >= 0 || scrollAt(pointer))
+		mouse.select(9);
 	if (testChoice) {
 		const auto *choice = Common::find_if(choices.begin(), choices.end(), [testChoice](const AgesMenuChoice &item) {
 			return item.offset == testChoice;
@@ -23963,7 +23968,7 @@ Common::Error BlackDahliaEngine::run() {
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il menu originale.");
 	} else if (bootMode == 122) {
 		AgesScript script;
-		Image::PCXDecoder background;
+		SceneSmackerDecoder background;
 		Common::Array<AgesMenuChoice> choices, alternate;
 		AgesSceneFlags scenes;
 		const AgesBlock *merylo = nullptr;
@@ -23980,14 +23985,12 @@ Common::Error BlackDahliaEngine::run() {
 			    !alternate.empty() && alternate.back().offset == 0x1a1f)
 				choices.push_back(alternate.back());
 		}
-		if (choices.size() != 4 || !loadSceneImage(data, Common::Path("P1A/C01Z1B.PCX"), background)) {
+		const auto *image = openSmacker(data, Common::Path("P1A/PM103IA.SSK"), background) ? background.decodeNextFrame() : nullptr;
+		if (choices.size() != 4 || !image) {
 			result = Common::Error(Common::kUnknownError, "Impossibile preparare la prova delle scelte originali.");
 		} else {
-			const auto *image = background.getSurface();
-			_system->getPaletteManager()->setPalette(background.getPalette());
 			_system->fillScreen(0);
-			_system->copyRectToScreen(image->getPixels(), image->pitch,
-			                          (kWidth - image->w) / 2, (kHeight - image->h) / 2, image->w, image->h);
+			present(background, *image);
 			if (chooseDialogue(data, choices, merylo->events[1].menuStyle) == 0x1a1f)
 				debug(1, "Black Dahlia: verified the original scroll arrows and fourth dialogue choice");
 			else if (!shouldQuit())

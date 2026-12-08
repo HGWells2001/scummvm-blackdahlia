@@ -427,23 +427,44 @@ try:
         next_arrow = (x + width - 5, y + height + 10)
         text_bounds = (*position(x, y), *position(x + width, y + height))
         move(320, 365)
-        first = capture().crop(text_bounds)
+        rest = capture()
+        rest.save(work / "dialogue-rest.png")
+        first = rest.crop(text_bounds)
         artwork = (pathlib.Path(args.data) / "BDAHLIA/INTERFAC/DBMENU0.BBM").read_bytes()
-        color = artwork.index(b"CMAP") + 8 + 254 * 3
-        assert tuple(artwork[color:color + 3]) in first.getdata(), "The original text color was not displayed"
+        palette = artwork.index(b"CMAP") + 8
+        red = tuple(artwork[palette + 254 * 3:palette + 255 * 3])
+        highlight = tuple(artwork[palette + 248 * 3:palette + 249 * 3])
+        # SDL Surface can quantize the palette to RGB565.
+        tolerance = 7 if args.backend == "surfacesdl" else 0
+
+        def matches_color(pixel, color):
+            return all(abs(channel - expected) <= tolerance for channel, expected in zip(pixel, color))
+
+        row_height = (height - 2) // 3
+        row_end = position(x, y + 1 + row_height)[1] - text_bounds[1]
+        assert any(matches_color(pixel, red) for pixel in first.getdata()), "The original text color was not displayed"
+        move(x + 2, y + row_height)
+        hover = capture()
+        hover.save(work / "dialogue-highlight.png")
+        hovered = hover.crop(text_bounds)
+        first_row = (0, 0, first.width, row_end)
+        original_glyph = [after for before, after in zip(first.crop(first_row).getdata(), hovered.crop(first_row).getdata())
+                          if matches_color(before, red)]
+        assert original_glyph and all(max(pixel) < 32 for pixel in original_glyph), "Highlighted glyph ink is not black"
+        assert any(matches_color(pixel, highlight) for pixel in hovered.crop(first_row).getdata()), "The original highlight color was not displayed"
+        move(320, 365)
+        assert not ImageChops.difference(first, capture().crop(text_bounds)).getbbox(), "Highlight stayed visible after leaving the choice"
         click(*next_arrow)
         move(320, 365)
-        second = capture().crop(text_bounds)
-        assert ImageChops.difference(first, second).getbbox(), "Right arrow did not scroll the topics"
+        wait_for(lambda: ImageChops.difference(first, capture().crop(text_bounds)).getbbox(), timeout=3)
         click(*before_arrow)
         move(320, 365)
         assert not ImageChops.difference(first, capture().crop(text_bounds)).getbbox(), "Left arrow did not restore the topics"
         click(*next_arrow)
-        row_height = (height - 2) // 3
         click(x + width // 2, y + 1 + 2 * row_height + row_height // 2)
         assert p.wait(timeout=8) == 0
         assert "verified the original scroll arrows and fourth dialogue choice" in content()
-        print("Original dialogue arrows, return scroll and fourth choice verified.")
+        print("Original dialogue colors, hover, scroll arrows and fourth choice verified.")
     elif args.window_shutter:
         scene = (*position(100, 30), *position(500, 460))
         verify((304, 131), (475, 220))

@@ -1279,3 +1279,11 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - La build Windows Release x64 ha superato rilevamento, avvio da salvataggio e modi 6, 20 e 198 con resa predefinita in `%TEMP%/blackdahlia-tests-65a15f5fd8c04b6f82bf1492fb1f14cb`. I modi 6, 127 e 179 sono riusciti anche con la resa originale in `%TEMP%/blackdahlia-tests-676e897c6fe3438c81c8c0ab634aad0f`. Il modo 6 controlla entrambe le rese per un filmato interlacciato, uno progressivo e un segmento IAVF.
 - La prova su desktop ha aperto le opzioni da F5, attivato e disattivato la casella e verificato il salvataggio di entrambe le impostazioni in `%TEMP%/blackdahlia-live-cursor-hs7vgagq`.
 - Il modo 9 con la resa originale attiva ha riprodotto l'apertura fino a C02A in `%TEMP%/blackdahlia-tests-0523abcbc4024f419e51d5105a2c995b`.
+
+## Evidenziazione delle scelte di dialogo
+
+- Entrambi gli stili AGES usano SMALL.FNT. Le voci a riposo restano rosse. La voce sotto il puntatore usa glifi neri sul fondo chiaro originale. Il puntatore determina anche lo stato iniziale e il testo è centrato verticalmente nella riga. I due stili condividono la regola di scorrimento oltre tre voci.
+- Nell'eseguibile italiano `0x40822a` seleziona entrambi gli stili, `0x45b68e` disegna i glifi tramite le tabelle `0x496368` e `0x49636a` e `0x40332b` imposta il colore 248 dell'evidenziazione. Evidenza REA del renderer `ev_5f14aedaf9b5b0e116f71d88787daec3da48881cc78380987963f56e25bf9618`. Resta il confronto visivo diretto con l'originale in esecuzione.
+- Il modo 122 mostra le scelte di Merylo sotto il filmato originale. La prova desktop ha controllato i colori nelle due condizioni, il passaggio del mouse, entrambe le frecce e il clic sulla quarta voce. Catture e log in `%TEMP%/blackdahlia-live-cursor-r9hj_enm` (SDL Surface) e `%TEMP%/blackdahlia-live-cursor-06j6jsuo` (OpenGL).
+- La build Windows Release x64 ha superato rilevamento, modi 7 e 20 e avvio da salvataggio in `%TEMP%/blackdahlia-tests-03230c06a4844dbd82e55291f80b6822`.
+- I modi 12, 26 e 46 hanno superato le regressioni di Sullivan e Merylo in `%TEMP%/blackdahlia-tests-94e83fbb77d14e6296c8f9e59482b9ee`, con lo stesso renderer e la precedente scena diagnostica del modo 122.
