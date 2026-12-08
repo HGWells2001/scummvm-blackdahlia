@@ -60,6 +60,7 @@ fixtures.add_argument("--scene-labels", choices=("lockers", "cassandra", "temple
 fixtures.add_argument("--pipe-valves", action="store_true", help="test the original P32 valve drag and solution")
 fixtures.add_argument("--antechamber-bars", action="store_true", help="test the original P34 lever clicks and bars")
 fixtures.add_argument("--winslow-crate", action="store_true", help="test all 19 clicks and both inspection views of P59")
+fixtures.add_argument("--slider-code", action="store_true", help="type the original P46 code from the E09 close-up")
 fixtures.add_argument("--text-prompt", choices=("phone", "conductor"), help="test the original typed response")
 args = parser.parse_args()
 if args.telegram_save and (args.fullscreen or args.backend != "opengl"):
@@ -167,6 +168,9 @@ elif args.antechamber_bars:
 elif args.winslow_crate:
     startup = "--boot-param=173"
     ready = "opened the original P59 crate"
+elif args.slider_code:
+    startup = "--boot-param=195"
+    ready = "movie e09mid.smk displayed"
 elif args.text_prompt:
     style = 2 if args.text_prompt == "phone" else 1
     startup = "--boot-param=166" if style == 2 else "--boot-param=167"
@@ -563,6 +567,19 @@ try:
         assert p.wait(timeout=8) == 0
         assert "solved original P34 antechamber bars" in content()
         print("Original P34 tested with the mouse, including the moving bars and full solution.")
+    elif args.slider_code:
+        click(65, 168)
+        wait_for(lambda: "opened the original P46 slider lock" in content())
+        for letter in "BLOCKHEAD":
+            key(ord(letter))
+        wait_for(lambda: "accepted puzzle code blockhead" in content())
+        wait_for(lambda: "movie e09mid1.smk displayed" in content(), timeout=80)
+        focus_game()
+        key(0x1B)
+        if p.poll() is None:
+            key(0x1B)
+        assert p.wait(timeout=12) == 0
+        print("P46 accepted the original code and opened the next scripted detail.")
     elif args.winslow_crate:
         # Mode 92 finds a covered pixel in each original hotspot mask in this sequence.
         sequence = ((475, 81), (481, 128), (536, 359), (569, 103), (516, 114),

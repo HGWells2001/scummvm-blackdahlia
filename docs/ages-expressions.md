@@ -538,3 +538,11 @@ Il PE italiano centra TB0.BBM a `0x415954–0x415977` e limita il pannello al re
 ### Volume musica in Opzioni
 
 Il PE italiano centra OPTION1.BBM a `0x409506–0x40951b`. Il controllo della musica è a (25, 30) rispetto al pannello e ha larghezza 155 (`0x409531–0x409571`). Il pomello OPTION2.BBM misura 5×20 pixel. Il ramo orizzontale a `0x450354–0x45037c` sottrae la larghezza del pomello prima di convertire il valore in una posizione, per una corsa di 150 pixel. Il porting usa la stessa corsa in entrambe le direzioni di conversione, preserva il punto di presa e applica il valore al mixer di ScummVM durante il trascinamento.
+
+### Codici degli enigmi
+
+Nel PE italiano con SHA256 `df9a2634e3f6403d37a019a28b2a16ea53e66fbbdbd1fb647fb29cde810c9c43`, `0x4168ce` inizializza la sequenza e `0x41690d` avanza di un carattere alla volta. Un errore azzera la posizione. L'ultimo carattere attiva l'operazione dell'enigma. Il porting accetta anche le maiuscole e azzera una sequenza parziale quando cambia il focus.
+
+Le chiamate di riconoscimento sono a `0x41d8ad` (P8), `0x41eedc` (P11), `0x41f6b5` (P14), `0x420872` (P15), `0x42112d` (P21), `0x4220d7` (P22), `0x4231bd` (P27), `0x42501a` (P32), `0x425c87` (P34), `0x42637e` (P35), `0x426a5f` (P36), `0x4273e2` (P38), `0x42821a` (P39), `0x428fe3` (P40), `0x429e9d` (P41), `0x42b334` (P44), `0x42bca4` (P46), `0x42d09a` (P47), `0x42e51b` (P59), `0x431182` (P67), `0x431b49` (P68), `0x433ad4` (P73), `0x4347e5` (P76) e `0x4380fe` (gemma P2, identificata come P26 nelle guide). Il ripristino delle rune usa `0x438136`. Il codice diagnostico globale a `0x4115f4` è distinto dai codici degli enigmi. Il riscontro REA delle stringhe è `ev_fb177e7f96c38da5632a2154b683bc75e3a615b1b0a9a6970127593c4dff053b`. I puntatori a `ladybug` e `boxtop` sono stati riscontrati anche nel disassemblato a `0x427a59` e `0x42db85`.
+
+E09 chiama P46 dal dettaglio `e09mid` a `0x0995`, con risultato 244. Nel PE, `0x4079a2` chiama `0x42b688`. `P46_INI.INI` definisce la griglia, i 27 blocchi mobili e le quattro caselle da liberare. `0x42b90f–0x42b93e` costruisce le coordinate con passo 53. `0x42cb56` controlla le caselle dopo lo spostamento. Il comando usa PCX e BBM originali. Dallo stesso ramo di successo AGES prosegue con JP409A ed `e09mid1`.

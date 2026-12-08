@@ -401,6 +401,7 @@ private:
 	bool verifySecretHall(Common::FSDirectory &data, const AgesPanorama *arrival = nullptr, AgesPanorama *departure = nullptr);
 	bool showTempleCylinders(Common::FSDirectory &data, const Common::Path &section, uint face, AgesFlags &flags,
 	                         uint16 solvedFlag, bool verifyOnly);
+	bool showSliderLock(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags, uint16 resultFlag);
 	bool showRockPieces(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags, uint16 flag, bool verifyOnly);
 	bool showPlanetRings(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
 	                     uint16 resultFlag, bool verifyOnly);
@@ -526,6 +527,7 @@ private:
 	bool showSatchel(Common::FSDirectory &data, const Common::Path &section, uint16 photoFlag,
 	                 AgesFlags &flags, bool verifyOnly);
 	bool verifyLightTable(Common::FSDirectory &data);
+	bool verifyPuzzleCodes(Common::FSDirectory &data);
 	bool consumeLoadedGame(Common::FSDirectory &data, AgesPanorama &panorama);
 	bool playStory(Common::FSDirectory &data, const AgesPanorama &panorama, int bootMode);
 	void resetStory();
@@ -2581,6 +2583,38 @@ static bool loadTransparentPbm(Common::SeekableReadStream &stream, Graphics::Man
 
 static const char kLightTablePresetKey[] = "leadhead";
 
+class PuzzleCode {
+public:
+	explicit PuzzleCode(const char *text) : _text(text) {}
+
+	bool feed(const Common::Event &event) {
+		if (event.type == Common::EVENT_FOCUS_LOST) {
+			reset();
+			return false;
+		}
+		if (event.type != Common::EVENT_KEYDOWN || event.kbdRepeat)
+			return false;
+		const uint16 key = event.kbd.ascii;
+		const uint16 letter = key >= 'A' && key <= 'Z' ? key + ('a' - 'A') : key;
+		if (letter != _text[_length]) {
+			reset();
+			return false;
+		}
+		if (_text[++_length])
+			return false;
+		reset();
+		debug(1, "Black Dahlia: accepted puzzle code %s", _text);
+		return true;
+	}
+
+	void reset() { _length = 0; }
+
+private:
+	const char *_text;
+	uint _length = 0;
+};
+
+
 static bool readLightTablePreset(Common::FSDirectory &data, const Common::Path &section,
                                  Common::Array<Common::Point> &positions) {
 	Common::File file;
@@ -2772,7 +2806,7 @@ bool BlackDahliaEngine::showLightTable(Common::FSDirectory &data, const Common::
 		return true;
 	}
 
-	uint presetKey = 0;
+	PuzzleCode preset(kLightTablePresetKey);
 	bool closed = false;
 	while (!closed && !shouldQuit()) {
 		updateSceneMusic();
@@ -2783,19 +2817,13 @@ bool BlackDahliaEngine::showLightTable(Common::FSDirectory &data, const Common::
 				closed = true;
 			} else if (red) {
 				closed = event.type == Common::EVENT_LBUTTONUP;
-			} else if (event.type == Common::EVENT_KEYDOWN && !event.kbdRepeat) {
-				const uint16 key = event.kbd.ascii;
-				if (key != kLightTablePresetKey[presetKey])
-					presetKey = 0;
-				if (key == kLightTablePresetKey[presetKey] && ++presetKey == ARRAYSIZE(kLightTablePresetKey) - 1) {
-					presetKey = 0;
-					if (readLightTablePreset(data, section, positions)) {
-						held = -1;
-						draw();
-						debug(1, "Black Dahlia: aligned light-table fragments from P8.INI");
-					} else {
-						warning("Black Dahlia: could not read the original P8.INI positions");
-					}
+			} else if (preset.feed(event)) {
+				if (readLightTablePreset(data, section, positions)) {
+					held = -1;
+					draw();
+					debug(1, "Black Dahlia: aligned light-table fragments from P8.INI");
+				} else {
+					warning("Black Dahlia: could not read the original P8.INI positions");
 				}
 			} else if (event.type == Common::EVENT_LBUTTONDOWN) {
 				held = hit(event.mouse);
@@ -3460,7 +3488,7 @@ bool BlackDahliaEngine::showScriptDetail(Common::FSDirectory &data, const Common
 	    isFreightOfficeDetail(detail) || isLosAngelesMuseumDetail(detail) || isLosAngelesPassDetail(detail) ||
 	    isLosAngelesRoomDetail(detail) || isLosAngelesLockerDetail(detail) || isLosAngelesStudioDetail(detail) ||
 	    isLosAngelesEvidenceDetail(detail) || isBurningHouseDetail(detail) || isOfficeCabinetDetail(detail) ||
-	    isCryptObjectDetail(detail) ||
+	    isCryptObjectDetail(detail) || detail.name.equalsIgnoreCase("e09mid") || detail.name.equalsIgnoreCase("e09mid1") ||
 	    detail.media.equalsIgnoreCase("l02z1.pcx") ||
 	    detail.kind == 2 || (detail.kind == 0 && (detail.name.equalsIgnoreCase("police_report") ||
 	                                          detail.name.equalsIgnoreCase("holy_card") ||
@@ -4361,8 +4389,9 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 	const bool cabinetInterior = document.name.equalsIgnoreCase("inside_cabinet");
 	const bool artifactSlot = document.name.equalsIgnoreCase("e08mid1");
 	const bool rockPool = document.name.equalsIgnoreCase("e10z3");
-	const bool cryptMovie = isCryptObjectDetail(document) &&
-	                        (document.kind == 1 || document.media.hasSuffixIgnoreCase(".tsh"));
+	const bool cryptMovie = (isCryptObjectDetail(document) &&
+	                         (document.kind == 1 || document.media.hasSuffixIgnoreCase(".tsh"))) ||
+	                        document.name.equalsIgnoreCase("e09mid") || document.name.equalsIgnoreCase("e09mid1");
 	if (seatingChart || baggageList || requisition || document.media.equalsIgnoreCase("l17z1a.pcx"))
 		scenes[document.name] = true;
 	Common::Array<Common::String> notes;
@@ -4601,6 +4630,10 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 				if (!showRockPieces(data, section, pending, action.first, verifyOnly))
 					return false;
 				break;
+			case AgesEntryAction::kSliderLock:
+				if (!showSliderLock(data, section, pending, action.first))
+					return false;
+				break;
 			case AgesEntryAction::kStopSample:
 				if (_sceneAmbientPath.baseName().equalsIgnoreCase(action.media)) {
 					_mixer->stopHandle(_sceneAmbient);
@@ -4771,7 +4804,8 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 			signalCaller = call;
 			ok = script.executeSignalEvent(document, signalCaller.target, pending, pendingScenes, result, &call) && applyEvent();
 		}
-		if (ok && call.kind == AgesCall::kCommand && (call.target == 11 || call.target == 22 || call.target == 47)) {
+		if (ok && call.kind == AgesCall::kCommand &&
+		    (call.target == 11 || call.target == 22 || call.target == 46 || call.target == 47)) {
 			AgesCall next;
 			ok = script.resumeCall(document, call, pending, pendingScenes, result, &next) && applyEvent();
 			call = next;
@@ -5419,7 +5453,8 @@ static bool isPanoramaDocumentCall(const AgesScript &script, const AgesCall &cal
 	                  isLosAngelesPassDetail(*detail) || isLosAngelesHallDoor(*detail) || isLosAngelesRoomDetail(*detail) ||
 	                  isLosAngelesLockerDetail(*detail) || isLosAngelesStudioDetail(*detail) ||
 	                  isLosAngelesEvidenceDetail(*detail) || isBurningHouseDetail(*detail) ||
-	                  detail->name.equalsIgnoreCase("cuckoo_puzzle") ||
+	                  detail->name.equalsIgnoreCase("cuckoo_puzzle") || detail->name.equalsIgnoreCase("e09mid") ||
+	                  detail->name.equalsIgnoreCase("e09mid1") ||
 	                  detail->media.equalsIgnoreCase("l02z1.pcx") ||
 	                  isSinglePageDocument(*detail));
 }
@@ -6083,11 +6118,20 @@ bool BlackDahliaEngine::showRunePuzzle(Common::FSDirectory &data, AgesFlags &fla
 	debug(1, "Black Dahlia: opened the original inventory rune puzzle with GS models");
 	bool close = false;
 	Audio::SoundHandle sound;
+	PuzzleCode code("gemstone");
+	PuzzleCode resetCode("reset");
 	while (!close && !shouldQuit()) {
 		bool changed = false;
 		updateSceneMusic();
 		Common::Event event;
 		while (_eventMan->pollEvent(event)) {
+			const bool reset = resetCode.feed(event);
+			if (code.feed(event)) {
+				for (uint i = 0; i < _runeSlots.size(); ++i)
+					_runeSlots[i] = i / 8 * 8 + (8 - i % 8) % 8;
+				close = true;
+				break;
+			}
 			switch (event.type) {
 			case Common::EVENT_MOUSEMOVE:
 				if (rotating) {
@@ -6139,7 +6183,7 @@ bool BlackDahliaEngine::showRunePuzzle(Common::FSDirectory &data, AgesFlags &fla
 			case Common::EVENT_KEYDOWN:
 				if (event.kbd.keycode == Common::KEYCODE_ESCAPE)
 					close = true;
-				if (event.kbd.keycode == Common::KEYCODE_r) {
+				if (reset || event.kbd.keycode == Common::KEYCODE_r) {
 					for (auto &slot : _runeSlots)
 						slot = -1;
 					_runePositions = start;
@@ -7154,6 +7198,176 @@ const Common::Point RockPieces::solution[kRockPieceCount] = {
 	{298, 234}, {373, 234}, {148, 306}, {223, 307}, {298, 307}, {372, 307}
 };
 
+bool BlackDahliaEngine::showSliderLock(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
+                                     uint16 resultFlag) {
+	const auto folder = section.join("PUZZLE/P46");
+	const auto package = folder.appendComponent("PUZZLE.PL");
+	Common::ScopedPtr<Common::SeekableReadStream> backgroundFile(openPuzzleMember(data, package, "P46_BG.PCX"));
+	Common::ScopedPtr<Common::SeekableReadStream> layout(data.createReadStreamForMember(folder.appendComponent("P46_INI.INI")));
+	Image::PCXDecoder background;
+	Common::INIFile config;
+	if (!backgroundFile || !loadSceneImage(*backgroundFile, background) || !layout || !config.loadFromStream(*layout))
+		return false;
+
+	const int columns = 10, rows = 6, cellSize = 53;
+	const Common::Point pictureOrigin(20, 15), gridOrigin(36, 53);
+	const Common::Point cornerOrigins[] = {{21, 46}, {533, 47}, {21, 315}, {533, 315}};
+	struct Piece {
+		Common::Point cell;
+		int width, height;
+	};
+	Common::Array<Piece> pieces;
+	Graphics::ManagedSurface sprites[27], corners[4];
+	bool blocked[rows][columns] = {};
+	for (int i = 0; i < columns * rows; ++i) {
+		Common::String value;
+		if (!config.getKey(Common::String::format("square %d", i), "POSITION", value))
+			continue;
+		const int type = atoi(value.c_str());
+		const int x = i % columns, y = i / columns;
+		if (type >= 1 && type <= 3)
+			pieces.push_back({Common::Point(x, y), type == 2 ? 2 : 1, type == 3 ? 2 : 1});
+		else if (type == 4)
+			blocked[y][x] = true;
+	}
+	if (pieces.size() != ARRAYSIZE(sprites))
+		return false;
+	for (uint i = 0; i < pieces.size(); ++i) {
+		Common::ScopedPtr<Common::SeekableReadStream> file(
+		    openPuzzleMember(data, package, Common::String::format("P46_B%u.BBM", i)));
+		if (!file || !loadPaddedPbm(*file, sprites[i]) ||
+		    sprites[i].w != cellSize * pieces[i].width || sprites[i].h != cellSize * pieces[i].height)
+			return false;
+	}
+	for (uint i = 0; i < ARRAYSIZE(corners); ++i) {
+		Common::ScopedPtr<Common::SeekableReadStream> file(
+		    openPuzzleMember(data, package, Common::String::format("P46_C%u.BBM", i)));
+		if (!file || !loadPaddedPbm(*file, corners[i]))
+			return false;
+	}
+	Common::Array<Common::Point> targets;
+	for (uint i = 0; i < ARRAYSIZE(corners); ++i) {
+		Common::String value;
+		if (!config.getKey(Common::String::format("ans %u", i), "ANSWER", value) ||
+		    value.empty() || !Common::isDigit(value[0]))
+			return false;
+		const int cell = atoi(value.c_str());
+		if (cell >= columns * rows)
+			return false;
+		targets.push_back(Common::Point(cell % columns, cell / columns));
+	}
+	const auto footprint = [](const Piece &piece) {
+		return Common::Rect(piece.cell.x, piece.cell.y, piece.cell.x + piece.width, piece.cell.y + piece.height);
+	};
+	const auto hit = [&](const Common::Point &pos) {
+		const auto local = pos - pictureOrigin - gridOrigin;
+		if (!Common::Rect(columns * cellSize, rows * cellSize).contains(local))
+			return -1;
+		const Common::Point cell(local.x / cellSize, local.y / cellSize);
+		for (uint i = 0; i < pieces.size(); ++i) {
+			if (footprint(pieces[i]).contains(cell))
+				return int(i);
+		}
+		return -1;
+	};
+	const auto slidePiece = [&](int selected, Common::Point delta) {
+		Piece &piece = pieces[selected];
+		Piece moved{piece.cell + delta, piece.width, piece.height};
+		const auto rect = footprint(moved);
+		if (!Common::Rect(columns, rows).contains(rect))
+			return false;
+		for (int y = rect.top; y < rect.bottom; ++y) {
+			for (int x = rect.left; x < rect.right; ++x) {
+				if (blocked[y][x])
+					return false;
+			}
+		}
+		for (uint i = 0; i < pieces.size(); ++i) {
+			if (int(i) != selected && rect.intersects(footprint(pieces[i])))
+				return false;
+		}
+		piece = moved;
+		return true;
+	};
+	const auto solved = [&]() {
+		for (const auto &piece : pieces) {
+			const auto rect = footprint(piece);
+			for (const auto &target : targets) {
+				if (rect.contains(target))
+					return false;
+			}
+		}
+		return true;
+	};
+	Graphics::ManagedSurface display;
+	const auto draw = [&]() {
+		display.copyFrom(*background.getSurface());
+		for (uint i = 0; i < pieces.size(); ++i) {
+			const auto cell = pieces[i].cell;
+			display.blitFrom(sprites[i], gridOrigin + Common::Point(cell.x * cellSize, cell.y * cellSize));
+		}
+		for (uint i = 0; i < ARRAYSIZE(corners); ++i)
+			display.transBlitFrom(corners[i], cornerOrigins[i], 255);
+		_system->getPaletteManager()->setPalette(background.getPalette());
+		_system->fillScreen(0);
+		_system->copyRectToScreen(display.getPixels(), display.pitch, pictureOrigin.x, pictureOrigin.y, display.w, display.h);
+	};
+	ScriptMouse mouse(data);
+	if (!mouse.showDefault())
+		return false;
+	draw();
+	debug(1, "Black Dahlia: opened the original P46 slider lock");
+	PuzzleCode code("blockhead");
+	const auto canLeave = [&](const Common::Point &pos) {
+		const auto local = pos - pictureOrigin;
+		return local.x >= 0 && local.x < 600 &&
+		       ((local.y >= 0 && local.y < 48) || (local.y >= 382 && local.y < 450));
+	};
+	int held = -1;
+	Common::Point dragOrigin;
+	while (!shouldQuit()) {
+		updateSceneMusic();
+		Common::Event event;
+		while (_eventMan->pollEvent(event)) {
+			if (code.feed(event)) {
+				flags[resultFlag] = true;
+				return true;
+			}
+			if (event.type == Common::EVENT_RBUTTONUP ||
+			    (event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE))
+				return true;
+			if (event.type == Common::EVENT_LBUTTONDOWN) {
+				held = hit(event.mouse);
+				dragOrigin = event.mouse;
+			} else if (event.type == Common::EVENT_LBUTTONUP || event.type == Common::EVENT_FOCUS_LOST) {
+				if (held < 0 && event.type == Common::EVENT_LBUTTONUP && canLeave(event.mouse))
+					return true;
+				held = -1;
+			} else if (event.type == Common::EVENT_MOUSEMOVE && held >= 0) {
+				const auto drag = event.mouse - dragOrigin;
+				const bool horizontal = ABS(drag.x) >= ABS(drag.y);
+				const int displacement = horizontal ? drag.x : drag.y;
+				const int direction = displacement < 0 ? -1 : 1;
+				const Common::Point step(horizontal ? direction : 0, horizontal ? 0 : direction);
+				for (int distance = ABS(displacement); distance > cellSize / 2 && slidePiece(held, step); distance -= cellSize) {
+					dragOrigin += Common::Point(step.x * cellSize, step.y * cellSize);
+					if (solved()) {
+						flags[resultFlag] = true;
+						return true;
+					}
+					draw();
+				}
+			}
+		}
+		const auto pointer = _eventMan->getMousePos();
+		mouse.select(held >= 0 || hit(pointer) >= 0 ? 9 : canLeave(pointer) ? 11 : 0);
+		mouse.advance(_system->getMillis());
+		_system->updateScreen();
+		_system->delayMillis(10);
+	}
+	return false;
+}
+
 bool BlackDahliaEngine::showRockPieces(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
                                      uint16 flag, bool verifyOnly) {
 	const Common::Path package("PUZZLE.PL");
@@ -7204,11 +7418,18 @@ bool BlackDahliaEngine::showRockPieces(Common::FSDirectory &data, const Common::
 			return false;
 		closed = true;
 	}
+	PuzzleCode code("rock33");
 	while (!closed && !shouldQuit()) {
 		updateSceneMusic();
 		bool dirty = false;
 		Common::Event event;
 		while (!closed && _eventMan->pollEvent(event)) {
+			if (code.feed(event)) {
+				board.release();
+				board.positions.assign(RockPieces::solution, RockPieces::solution + kRockPieceCount);
+				closed = dirty = true;
+				break;
+			}
 			if ((event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE) ||
 			    (event.type == Common::EVENT_LBUTTONUP && board.held() < 0 && event.mouse.y < 70)) {
 				closed = true;
@@ -7340,6 +7561,7 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 	const Common::Rect previous(166, 452, 190, 480), next(474, 452, 500, 480);
 	const Common::Rect previewArea(500, 452);
 	uint first = 0;
+	PuzzleCode lockboxCode("loghouse");
 	int selected = 0;
 	int hover = -1;
 	Common::Rect runeDetail;
@@ -7628,6 +7850,7 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 		return true;
 	};
 	const auto updatePreview = [&]() {
+		lockboxCode.reset();
 		_mixer->stopHandle(previewVoice);
 		queuedVoice.reset();
 		preview.free();
@@ -7820,6 +8043,7 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 					draw();
 				}
 			} else if (event.type == Common::EVENT_FOCUS_LOST) {
+				lockboxCode.reset();
 				if (lockbox && lockbox->holding()) {
 					lockbox->cancel();
 					drawLockbox({});
@@ -7913,6 +8137,11 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 					scrollPreview(cropY + direction * 24);
 				else
 					select(selected + direction);
+			} else if (lockbox && lockboxCode.feed(event)) {
+				flags[223] = true;
+				flags[202] = true;
+				updatePreview();
+				draw();
 			} else if (event.type == Common::EVENT_KEYDOWN) {
 				const auto key = event.kbd.keycode;
 				if (key == Common::KEYCODE_ESCAPE)
@@ -10483,9 +10712,15 @@ bool BlackDahliaEngine::showTempleCylinders(Common::FSDirectory &data, const Com
 		Audio::SoundHandle effects;
 		int row = -1, lastX = 0;
 		bool closed = false;
+		PuzzleCode code("temple");
 		while (!closed && !shouldQuit() && memcmp(_templeFrames.data(), answer, sizeof(answer))) {
 			Common::Event event;
 			while (!closed && _eventMan->pollEvent(event)) {
+				if (code.feed(event)) {
+					_templeFrames.assign(answer, answer + ARRAYSIZE(answer));
+					closed = true;
+					break;
+				}
 				if (event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE) {
 					closed = true;
 				} else if (event.type == Common::EVENT_LBUTTONDOWN) {
@@ -10668,9 +10903,14 @@ bool BlackDahliaEngine::showPlanetRings(Common::FSDirectory &data, const Common:
 			return false;
 		int dragged = -1;
 		bool closed = false;
+		PuzzleCode code("sunspot");
 		while (!closed && !unlocked && !shouldQuit()) {
 			Common::Event event;
 			while (!closed && !unlocked && _eventMan->pollEvent(event)) {
+				if (code.feed(event)) {
+					unlocked = true;
+					break;
+				}
 				const auto local = event.mouse - origin;
 				switch (event.type) {
 				case Common::EVENT_KEYDOWN:
@@ -10862,6 +11102,7 @@ bool BlackDahliaEngine::showWinslowCrate(Common::FSDirectory &data, const Common
 		return true;
 	}
 	debug(1, "Black Dahlia: opened the original P59 crate");
+	PuzzleCode code("boxtop");
 	while (!shouldQuit()) {
 		updateSceneMusic();
 		const auto pointer = _eventMan->getMousePos();
@@ -10876,6 +11117,10 @@ bool BlackDahliaEngine::showWinslowCrate(Common::FSDirectory &data, const Common
 		_system->updateScreen();
 		Common::Event event;
 		while (_eventMan->pollEvent(event)) {
+			if (code.feed(event)) {
+				flags[resultFlag] = true;
+				return true;
+			}
 			const bool escape = event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE;
 			if (crate.view() != WinslowCrate::kExterior) {
 				if (escape || (event.type == Common::EVENT_LBUTTONUP && !inspectionCenter.contains(event.mouse))) {
@@ -11073,6 +11318,7 @@ bool BlackDahliaEngine::showTreasureGear(Common::FSDirectory &data, const Common
 		if (!mouse.showDefault())
 			return false;
 		const auto canLeave = [](const Common::Point &pos) { return pos.x < 85 || pos.x > 520; };
+		PuzzleCode code("gearoil");
 		while (!shouldQuit() && stage < ARRAYSIZE(gearEnds)) {
 			const auto pos = _eventMan->getMousePos();
 			const int region = hit(pos);
@@ -11082,6 +11328,10 @@ bool BlackDahliaEngine::showTreasureGear(Common::FSDirectory &data, const Common
 			_system->updateScreen();
 			Common::Event event;
 			while (stage < ARRAYSIZE(gearEnds) && _eventMan->pollEvent(event)) {
+				if (code.feed(event)) {
+					flags[resultFlag] = true;
+					return true;
+				}
 				if (event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE)
 					return true;
 				if (event.type != Common::EVENT_LBUTTONUP)
@@ -11379,9 +11629,14 @@ bool BlackDahliaEngine::showTreasureKeys(Common::FSDirectory &data, const Common
 			draw();
 			return true;
 		};
+		PuzzleCode code("keypunch");
 		while (!shouldQuit() && !solved()) {
 			Common::Event event;
 			while (_eventMan->pollEvent(event) && !solved()) {
+				if (code.feed(event)) {
+					flags[resultFlag] = true;
+					return true;
+				}
 				if (event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE)
 					return true;
 				const int slot = hit(event.mouse);
@@ -11584,9 +11839,14 @@ bool BlackDahliaEngine::showVaultLock(Common::FSDirectory &data, const Common::P
 		const auto canLeave = [](const Common::Point &pos) {
 			return Common::Rect(15, 20, 129, 470).contains(pos) || Common::Rect(475, 20, 615, 470).contains(pos);
 		};
+		PuzzleCode code("ladybug");
 		while (!shouldQuit() && !lock.solved()) {
 			Common::Event event;
 			while (!lock.solved() && _eventMan->pollEvent(event)) {
+				if (code.feed(event)) {
+					flags[resultFlag] = true;
+					return true;
+				}
 				if (event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE)
 					return true;
 				if (event.type == Common::EVENT_LBUTTONDOWN) {
@@ -11763,6 +12023,7 @@ bool BlackDahliaEngine::showCandlePins(Common::FSDirectory &data, const Common::
 		ScriptMouse mouse(data);
 		if (!mouse.showDefault())
 			return false;
+		PuzzleCode code("nimble");
 		while (!shouldQuit() && !solved) {
 			updateSceneMusic();
 			const auto pos = _eventMan->getMousePos();
@@ -11771,6 +12032,10 @@ bool BlackDahliaEngine::showCandlePins(Common::FSDirectory &data, const Common::
 			_system->updateScreen();
 			Common::Event event;
 			while (!solved && _eventMan->pollEvent(event)) {
+				if (code.feed(event)) {
+					solved = true;
+					break;
+				}
 				if (event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE)
 					return true;
 				if (event.type != Common::EVENT_LBUTTONUP)
@@ -11853,6 +12118,7 @@ bool BlackDahliaEngine::showTowerButtons(Common::FSDirectory &data, const Common
 		if (!mouse.showDefault())
 			return false;
 		int previous = -2;
+		PuzzleCode code("triangle");
 		while (!shouldQuit() && completed < ARRAYSIZE(sequence)) {
 			updateSceneMusic();
 			const int hover = hit(_eventMan->getMousePos());
@@ -11868,6 +12134,10 @@ bool BlackDahliaEngine::showTowerButtons(Common::FSDirectory &data, const Common
 			_system->updateScreen();
 			Common::Event event;
 			while (_eventMan->pollEvent(event)) {
+				if (code.feed(event)) {
+					completed = ARRAYSIZE(sequence);
+					break;
+				}
 				if (event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE)
 					return true;
 				if (event.type != Common::EVENT_LBUTTONUP)
@@ -12015,10 +12285,16 @@ bool BlackDahliaEngine::showDoorSymbols(Common::FSDirectory &data, const Common:
 			return surface != nullptr;
 		};
 		bool done = false;
+		PuzzleCode code("cancan");
 		while (!done && !shouldQuit() && !solved()) {
 			updateSceneMusic();
 			Common::Event event;
 			while (_eventMan->pollEvent(event)) {
+				if (code.feed(event)) {
+					board.assign(solution, solution + ARRAYSIZE(solution));
+					held = kEmpty;
+					break;
+				}
 				if (event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE) {
 					done = true;
 					break;
@@ -12230,10 +12506,15 @@ bool BlackDahliaEngine::showMuseumDrawers(Common::FSDirectory &data, const Commo
 		return flags.getValOrDefault(flag);
 	}
 
+	PuzzleCode code("arthur");
 	while (!flags.getValOrDefault(flag) && !shouldQuit()) {
 		updateSceneMusic();
 		Common::Event event;
 		while (_eventMan->pollEvent(event)) {
+			if (code.feed(event)) {
+				flags[flag] = true;
+				return true;
+			}
 			if (event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE) {
 				if (closeup < 0)
 					return true;
@@ -12433,6 +12714,7 @@ bool BlackDahliaEngine::showSealLock(Common::FSDirectory &data, const Common::Pa
 
 	int dragged = -1;
 	int startX = 0;
+	PuzzleCode code("ringding");
 	while (!flags.getValOrDefault(flag) && !shouldQuit()) {
 		updateSceneMusic();
 		const int hover = targetAt(_eventMan->getMousePos());
@@ -12442,6 +12724,10 @@ bool BlackDahliaEngine::showSealLock(Common::FSDirectory &data, const Common::Pa
 			return false;
 		Common::Event event;
 		while (_eventMan->pollEvent(event)) {
+			if (code.feed(event)) {
+				flags[flag] = true;
+				return true;
+			}
 			if (event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE)
 				return true;
 			if (event.type == Common::EVENT_LBUTTONDOWN) {
@@ -12615,6 +12901,7 @@ bool BlackDahliaEngine::showSafeDial(Common::FSDirectory &data, const Common::Pa
 		return true;
 	}
 
+	PuzzleCode code("masterlock");
 	while (!flags.getValOrDefault(flag) && !shouldQuit()) {
 		updateSceneMusic();
 		const Control hover = targetAt(_eventMan->getMousePos());
@@ -12624,6 +12911,10 @@ bool BlackDahliaEngine::showSafeDial(Common::FSDirectory &data, const Common::Pa
 			return false;
 		Common::Event event;
 		while (_eventMan->pollEvent(event)) {
+			if (code.feed(event)) {
+				flags[flag] = true;
+				return true;
+			}
 			if (event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE)
 				return true;
 			if (event.type == Common::EVENT_LBUTTONUP && !operate(targetAt(event.mouse)))
@@ -12728,6 +13019,7 @@ bool BlackDahliaEngine::showTurnKey(Common::FSDirectory &data, const Common::Pat
 		}
 		return flags.getValOrDefault(flag);
 	}
+	PuzzleCode code("turnkey");
 	while (!flags.getValOrDefault(flag) && !shouldQuit()) {
 		updateSceneMusic();
 		const int hover = targetAt(_eventMan->getMousePos());
@@ -12737,6 +13029,10 @@ bool BlackDahliaEngine::showTurnKey(Common::FSDirectory &data, const Common::Pat
 			return false;
 		Common::Event event;
 		while (_eventMan->pollEvent(event)) {
+			if (code.feed(event)) {
+				flags[flag] = true;
+				return true;
+			}
 			if (event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE)
 				return true;
 			if (event.type == Common::EVENT_LBUTTONUP && !turn(targetAt(event.mouse)))
@@ -14664,10 +14960,16 @@ bool BlackDahliaEngine::showPipeValves(Common::FSDirectory &data, const Common::
 	int lastDirection = 0;
 	double previous = 0;
 	bool closed = false;
+	PuzzleCode code("pressure");
 	while (!closed && !shouldQuit()) {
 		updateSceneMusic();
 		Common::Event event;
 		while (!closed && _eventMan->pollEvent(event)) {
+			if (code.feed(event)) {
+				flags[resultFlag] = true;
+				closed = true;
+				break;
+			}
 			switch (event.type) {
 			case Common::EVENT_MOUSEMOVE: {
 				const int direction = active < 0 ? 0 : dragTo(active, event.mouse, previous);
@@ -14863,10 +15165,16 @@ bool BlackDahliaEngine::showAntechamberBars(Common::FSDirectory &data, const Com
 	int barStep = 0;
 	uint32 nextFrame = 0;
 	bool closed = false;
+	PuzzleCode code("barbell");
 	while (!closed && !shouldQuit()) {
 		updateSceneMusic();
 		Common::Event event;
 		while (!closed && _eventMan->pollEvent(event)) {
+			if (code.feed(event)) {
+				flags[resultFlag] = true;
+				closed = true;
+				break;
+			}
 			if (active < 0 && event.type == Common::EVENT_LBUTTONUP && leverAt(event.mouse) >= 0) {
 				active = leverAt(event.mouse);
 				activate(active, moving);
@@ -18287,10 +18595,16 @@ bool BlackDahliaEngine::showTelescopeView(Common::FSDirectory &data, const Commo
 	bool held = false;
 	Common::Point previous;
 	Common::RandomSource filmChoice("blackdahlia-telescope");
+	PuzzleCode code("peeper");
 	while (!shouldQuit()) {
 		updateSceneMusic();
 		Common::Event event;
 		while (_eventMan->pollEvent(event)) {
+			if (code.feed(event)) {
+				_telescopeSetting = targets[0];
+				flags[solvedFlag] = true;
+				return true;
+			}
 			if (event.type == Common::EVENT_KEYDOWN) {
 				if (event.kbd.keycode == Common::KEYCODE_ESCAPE)
 					return true;
@@ -18466,6 +18780,7 @@ bool BlackDahliaEngine::showCuckooClock(Common::FSDirectory &data, const Common:
 	int held = -1;
 	int previousAngle = 0;
 	bool closed = false;
+	PuzzleCode code("bongo");
 	while (!closed && !shouldQuit()) {
 		updateSceneMusic();
 		const uint32 now = _system->getMillis();
@@ -18485,6 +18800,11 @@ bool BlackDahliaEngine::showCuckooClock(Common::FSDirectory &data, const Common:
 		}
 		Common::Event event;
 		while (!closed && _eventMan->pollEvent(event)) {
+			if (code.feed(event)) {
+				flags[resultFlag] = true;
+				closed = true;
+				break;
+			}
 			if (event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE) {
 				closed = true;
 			} else if (event.type == Common::EVENT_LBUTTONDOWN && !reading) {
@@ -18581,8 +18901,8 @@ bool BlackDahliaEngine::showLosAngelesCane(Common::FSDirectory &data, bool verif
 		_system->copyRectToScreen(image.getPixels(), image.pitch, origin.x, origin.y, image.w, image.h);
 		_system->updateScreen();
 	};
+	static const int differences[] = {3, 6, 21};
 	const auto solved = [&]() {
-		const int differences[] = {3, 6, 21};
 		for (uint i = 0; i < ARRAYSIZE(differences); ++i) {
 			if ((_caneFrames[i] + frameCount - _caneFrames[3]) % frameCount != differences[i])
 				return false;
@@ -18629,10 +18949,16 @@ bool BlackDahliaEngine::showLosAngelesCane(Common::FSDirectory &data, bool verif
 		int part = -1;
 		int lastY = 0;
 		bool closed = false;
+		PuzzleCode code("candycane");
 		while (!closed && !solved() && !shouldQuit()) {
 			updateSceneMusic();
 			Common::Event event;
 			while (!solved() && _eventMan->pollEvent(event)) {
+				if (code.feed(event)) {
+					for (uint i = 0; i < ARRAYSIZE(differences); ++i)
+						_caneFrames[i] = (_caneFrames[3] + differences[i]) % frameCount;
+					break;
+				}
 				if (event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE) {
 					closed = true;
 					break;
@@ -18807,7 +19133,7 @@ bool BlackDahliaEngine::showTelegram(Common::FSDirectory &data, int test) {
 		}
 		return false;
 	}
-	if (test == 2) {
+	const auto assemble = [&]() {
 		Common::Point positions[kTelegramPieces];
 		positions[0] = Common::Point(5, 50);
 		positions[11] = Common::Point(405, 55);
@@ -18817,6 +19143,9 @@ bool BlackDahliaEngine::showTelegram(Common::FSDirectory &data, int test) {
 		}
 		for (auto &piece : _telegramPieces)
 			piece.position = positions[piece.index];
+	};
+	if (test == 2) {
+		assemble();
 		auto &piece = *Common::find_if(_telegramPieces.begin(), _telegramPieces.end(),
 		                              [](const TelegramPiece &entry) { return entry.index == 0; });
 		piece.position.x += 11;
@@ -18831,10 +19160,16 @@ bool BlackDahliaEngine::showTelegram(Common::FSDirectory &data, int test) {
 	bool closed = false;
 	bool dirty = false;
 	uint32 lastPan = _system->getMillis();
+	PuzzleCode code("teleport");
 	while (!closed && !_flags.getValOrDefault(249) && !shouldQuit()) {
 		updateSceneMusic();
 		Common::Event event;
 		while (!closed && !_flags.getValOrDefault(249) && _eventMan->pollEvent(event)) {
+			if (code.feed(event)) {
+				assemble();
+				_flags[249] = solved();
+				break;
+			}
 			switch (event.type) {
 			case Common::EVENT_KEYDOWN:
 				closed = event.kbd.keycode == Common::KEYCODE_ESCAPE;
@@ -20066,6 +20401,113 @@ bool BlackDahliaEngine::verifyLightTable(Common::FSDirectory &data) {
 		warning("Black Dahlia: original P8.INI alignment regression failed");
 		return false;
 	}
+	return true;
+}
+
+bool BlackDahliaEngine::verifyPuzzleCodes(Common::FSDirectory &data) {
+	const auto queue = [&](const char *letters, bool escape = true) {
+		Common::Event event;
+		event.type = Common::EVENT_KEYDOWN;
+		for (const char *letter = letters; *letter; ++letter) {
+			event.kbd = Common::KeyState(static_cast<Common::KeyCode>(*letter), *letter);
+			_eventMan->pushEvent(event);
+		}
+		if (escape) {
+			event.kbd = Common::KeyState(Common::KEYCODE_ESCAPE);
+			_eventMan->pushEvent(event);
+		}
+	};
+	const auto flush = [&]() {
+		Common::Event event;
+		while (_eventMan->pollEvent(event)) {}
+	};
+	using Puzzle = bool (BlackDahliaEngine::*)(Common::FSDirectory &, const Common::Path &, AgesFlags &, uint16, bool);
+	static const struct {
+		const char *code, *section;
+		uint16 flag;
+		Puzzle open;
+	} puzzles[] = {
+		{"masterlock", "P2A", 222, &BlackDahliaEngine::showSafeDial},
+		{"turnkey", "P2A", 224, &BlackDahliaEngine::showTurnKey},
+		{"arthur", "P2C", 226, &BlackDahliaEngine::showMuseumDrawers},
+		{"ringding", "P2A", 227, &BlackDahliaEngine::showSealLock},
+		{"cancan", "P3A", 228, &BlackDahliaEngine::showDoorSymbols},
+		{"pressure", "P3B", 230, &BlackDahliaEngine::showPipeValves},
+		{"barbell", "P3B", 231, &BlackDahliaEngine::showAntechamberBars},
+		{"triangle", "P3A", 232, &BlackDahliaEngine::showTowerButtons},
+		{"nimble", "P3B", 233, &BlackDahliaEngine::showCandlePins},
+		{"sunspot", "P4A", 234, &BlackDahliaEngine::showPlanetRings},
+		{"ladybug", "P4A", 235, &BlackDahliaEngine::showVaultLock},
+		{"keypunch", "P4A", 236, &BlackDahliaEngine::showTreasureKeys},
+		{"gearoil", "P4A", 237, &BlackDahliaEngine::showTreasureGear},
+		{"rock33", "P4B", 245, &BlackDahliaEngine::showRockPieces},
+		{"boxtop", "P5A", 247, &BlackDahliaEngine::showWinslowCrate},
+		{"peeper", "P6A", 250, &BlackDahliaEngine::showTelescopeView},
+		{"bongo", "P6A", 251, &BlackDahliaEngine::showCuckooClock}
+	};
+	for (const auto &puzzle : puzzles) {
+		AgesFlags flags;
+		const Common::Path section(puzzle.section);
+		queue(puzzle.code);
+		if (!(this->*puzzle.open)(data, section, flags, puzzle.flag, false) || !flags.getValOrDefault(puzzle.flag)) {
+			warning("Black Dahlia: puzzle code verification failed for %s", puzzle.code);
+			return false;
+		}
+		flush();
+	}
+
+	AgesFlags flags;
+	flags[118] = true;
+	queue("loghouse", false);
+	const Common::Array<InventoryTestInput> inventoryTick{{0, 0, Common::EVENT_MOUSEMOVE}};
+	if (chooseInventoryItem(data, flags, {}, &inventoryTick) || !flags.getValOrDefault(202) || !flags.getValOrDefault(223) ||
+	    flags.getValOrDefault(114) || flags.getValOrDefault(119))
+		return false;
+	flush();
+	queue("gemstone");
+	if (!showRunePuzzle(data, flags, false) || !flags.getValOrDefault(220))
+		return false;
+	flush();
+	queue("reset");
+	if (!showRunePuzzle(data, flags, false) || flags.getValOrDefault(220))
+		return false;
+	flush();
+	queue("temple");
+	if (!showTempleCylinders(data, Common::Path("P4B"), 2, flags, 243, false) || !flags.getValOrDefault(243))
+		return false;
+	flush();
+	queue("candycane");
+	if (!showLosAngelesCane(data, false) || !_flags.getValOrDefault(248))
+		return false;
+	flush();
+	queue("teleport");
+	if (!showTelegram(data, 0) || !_flags.getValOrDefault(249))
+		return false;
+	flush();
+
+	AgesScript script;
+	if (!loadAgesScript(data, Common::Path("BDAHLIA/SCRIPT/E09.AEX"), script))
+		return false;
+	const auto *lock = script.findDetail(0x093c);
+	AgesEntryResult entry;
+	AgesCall puzzle;
+	AgesSceneFlags scenes;
+	const Common::Path section("P4B");
+	if (!lock || !script.executeViewEvent(*lock, 1, flags, scenes, entry, &puzzle) ||
+	    puzzle.kind != AgesCall::kCommand || puzzle.target != 46)
+		return false;
+	queue("blockheax");
+	if (!showSliderLock(data, section, flags, 244) || flags.getValOrDefault(244))
+		return false;
+	queue("BLOCKHEAD");
+	if (!showSliderLock(data, section, flags, 244) || !flags.getValOrDefault(244))
+		return false;
+	flush();
+	AgesCall opened;
+	if (!script.resumeCall(*lock, puzzle, flags, scenes, entry, &opened) ||
+	    opened.kind != AgesCall::kDetail || opened.target != 0x09f1)
+		return false;
+	debug(1, "Black Dahlia: verified puzzle codes through the original puzzle screens");
 	return true;
 }
 
@@ -22850,6 +23292,15 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 13) {
 		if (!verifyWorldMap(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare la prima mappa.");
+	} else if (bootMode == 194) {
+		if (!verifyPuzzleCodes(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare i codici originali degli enigmi.");
+	} else if (bootMode == 195) {
+		AgesScript script;
+		const auto *lock = loadAgesScript(data, Common::Path("BDAHLIA/SCRIPT/E09.AEX"), script) ?
+		                   script.findDetail(0x093c) : nullptr;
+		if (!lock || !showScriptDetail(data, Common::Path("P4B"), script, *lock, nullptr) || !_flags.getValOrDefault(244))
+			result = Common::Error(Common::kUnknownError, "Impossibile completare il dettaglio originale di P46.");
 	} else if (bootMode == 190) {
 		for (uint16 flag = 20; flag <= 24; ++flag)
 			_flags[flag] = true;
