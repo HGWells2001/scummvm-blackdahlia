@@ -1260,3 +1260,9 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - D02LITE ora copre tutta la vista. Ogni campione della maschera illumina un blocco 2×2 e la composizione si ferma ai bordi del panorama. La riproduzione parte dal primo fotogramma quando lo script installa l'effetto.
 - Il confronto con il PE italiano ha verificato tutti i 180.000 pixel visibili nei fotogrammi 0, 19 e 59. Il modo 201 controlla gli stessi fotogrammi nel motore e verifica le fasce nere. Build Windows Release x64, rilevamento, avvio da salvataggio e modi 7, 8, 20, 200 e 201 riusciti in `%TEMP%/blackdahlia-tests-31e575b64e05463d98c6ed2374d6e4f5`.
 - Il modo 48 ha verificato anche l'ingresso al museo con la torcia in `%TEMP%/blackdahlia-tests-74549fa4b5b14ebe9ca108a32dee7da6`.
+
+## Rotazione dei simboli di P27
+
+- I simboli sollevati dalla porta del primo sogno riproducono i 30 fotogrammi originali a 15 Hz, con il centro allineato al puntatore e l'indice 4 trasparente. Il pacchetto contiene un ciclo distinto per ciascuno dei dieci simboli.
+- Build Windows Release x64, rilevamento, avvio da salvataggio e modi 7, 20 e 55 riusciti in `%TEMP%/blackdahlia-tests-39a1950f06f4485d929ae9eb311b8aa9`. Il modo 55 verifica il ciclo, il ritorno al puntatore, gli scambi e la soluzione. Il modo 57 ha verificato l'ingresso reale in P27 e l'uscita da Saturno in `%TEMP%/blackdahlia-tests-5285429230ef47b18ff993fac1460144`.
+- Il modo 29 ha verificato il mirino di C10B, la scadenza del tempo, il colpo valido e l'arrivo a C12A in `%TEMP%/blackdahlia-tests-149fe24d1b9541aabb1c40395ec24e24`.

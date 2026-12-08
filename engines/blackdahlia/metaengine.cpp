@@ -12299,6 +12299,8 @@ bool BlackDahliaEngine::showDoorSymbols(Common::FSDirectory &data, const Common:
 	};
 	static constexpr byte kEmpty = 99;
 	const Common::Path package = section.join("PUZZLE/P27/PUZZLE.PL");
+	static constexpr uint kRotationFrames = 30;
+	static constexpr uint kRotationFrameMillis = 1000 / 15;
 	Common::ScopedPtr<Common::SeekableReadStream> backgroundFile(openPuzzleMember(data, package, "P27_BG.PCX"));
 	Image::PCXDecoder background;
 	if (!backgroundFile || !background.loadStream(*backgroundFile) ||
@@ -12347,9 +12349,18 @@ bool BlackDahliaEngine::showDoorSymbols(Common::FSDirectory &data, const Common:
 		_mixer->playStream(Audio::Mixer::kSFXSoundType, &effects, sound);
 		if (held == kEmpty)
 			return mouse.showDefault();
-		const auto name = Common::String::format("P27_S%u.BBM", held);
-		Common::ScopedPtr<Common::SeekableReadStream> tile(openPuzzleMember(data, package, name));
-		return tile && mouse.loadCustom(24, *tile) && mouse.select(24);
+		Common::Array<Graphics::ManagedSurface> frames(kRotationFrames);
+		for (uint i = 0; i < frames.size(); ++i) {
+			const auto name = Common::String::format("P27_M%u%02u.PCX", held, i);
+			Common::ScopedPtr<Common::SeekableReadStream> member(openPuzzleMember(data, package, name));
+			Image::PCXDecoder animationFrame;
+			if (!member || !animationFrame.loadStream(*member) ||
+			    animationFrame.getSurface()->w != 72 || animationFrame.getSurface()->h != 72)
+				return false;
+			frames[i].copyFrom(*animationFrame.getSurface());
+		}
+		return mouse.loadCustomAnimation(24, frames, background.getPalette().data(), 4, kRotationFrameMillis) &&
+		       mouse.select(24);
 	};
 
 	Graphics::ManagedSurface frame;
@@ -12385,7 +12396,12 @@ bool BlackDahliaEngine::showDoorSymbols(Common::FSDirectory &data, const Common:
 	bool ok = true;
 	if (verifyOnly) {
 		paint();
-		ok = !solved() && hit(sockets[0] + origin + Common::Point(18, 18)) == 0;
+		ok = !solved() && hit(sockets[0] + origin + Common::Point(18, 18)) == 0 && choose(0);
+		for (uint i = 0; ok && i <= kRotationFrames; ++i) {
+			mouse.advance(1000 + i * kRotationFrameMillis);
+			ok = mouse.resource() == 24 && mouse.frame() == i % kRotationFrames;
+		}
+		ok = ok && choose(0) && held == kEmpty && mouse.resource() == 23;
 		for (uint i = 0; ok && i < board.size(); ++i) {
 			if (board[i] == solution[i])
 				continue;
@@ -12397,7 +12413,7 @@ bool BlackDahliaEngine::showDoorSymbols(Common::FSDirectory &data, const Common:
 		}
 		ok = ok && solved();
 		if (ok)
-			debug(1, "Black Dahlia: verified the P27 board, tile swaps and the original target");
+			debug(1, "Black Dahlia: verified the P27 board, tile swaps and the original target with 30 rotating cursor frames");
 	} else {
 		left.setRate(Common::Rational(10) / left.getFrameRate());
 		right.setRate(Common::Rational(10) / right.getFrameRate());

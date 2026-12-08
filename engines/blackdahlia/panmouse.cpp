@@ -128,6 +128,7 @@ bool PanoramaMouse::CursorImage::load(Common::SeekableReadStream &input, uint fr
 	size = dimensions;
 	size.x = frameWidth;
 	frames = frameCount;
+	frameMillis = 50;
 	hotspot = anchor;
 	return true;
 }
@@ -180,13 +181,47 @@ bool ScriptMouse::showDefault() {
 bool ScriptMouse::loadCustom(uint id, Common::SeekableReadStream &file) {
 	if (id < 24 || !_images[24].load(file))
 		return false;
+	installCustom(id);
+	return true;
+}
+
+bool ScriptMouse::loadCustomAnimation(uint id, const Common::Array<Graphics::ManagedSurface> &frames,
+                                      const byte *palette, byte transparent, uint frameMillis) {
+	if (id < 24 || frames.empty() || !frameMillis)
+		return false;
+	const int width = frames.front().w;
+	const int height = frames.front().h;
+	PanoramaMouse::CursorImage image;
+	image.size = Common::Point(width, height);
+	image.hotspot = Common::Point(width / 2, height / 2);
+	image.frames = frames.size();
+	image.frameMillis = frameMillis;
+	image.pixels.resize(width * height * frames.size());
+	auto *dest = image.pixels.data();
+	for (const auto &frame : frames) {
+		if (frame.w != width || frame.h != height || frame.format.bytesPerPixel != 1)
+			return false;
+		for (int y = 0; y < height; ++y) {
+			const auto *row = static_cast<const byte *>(frame.getBasePtr(0, y));
+			for (int x = 0; x < width; ++x) {
+				const byte color = row[x];
+				const auto *rgb = palette + 3 * color;
+				*dest++ = color == transparent ? 0 : kCursorFormat.RGBToColor(rgb[0], rgb[1], rgb[2]);
+			}
+		}
+	}
+	_images[24] = Common::move(image);
+	installCustom(id);
+	return true;
+}
+
+void ScriptMouse::installCustom(uint id) {
 	_customId = id;
 	if (_resource == 24 && _pushed) {
 		_frame = 0;
 		_animationStart = 0;
 		present();
 	}
-	return true;
 }
 
 bool PanoramaMouse::CursorImage::loadResource(Common::FSDirectory &data, uint resource) {
@@ -278,7 +313,8 @@ void ScriptMouse::advance(uint32 now) {
 		return;
 	if (!_animationStart)
 		_animationStart = now;
-	const uint frame = ((now - _animationStart) / 50) % _images[_resource].frames;
+	const auto &image = _images[_resource];
+	const uint frame = ((now - _animationStart) / image.frameMillis) % image.frames;
 	if (frame != _frame) {
 		_frame = frame;
 		present();

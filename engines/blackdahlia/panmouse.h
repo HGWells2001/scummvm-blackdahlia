@@ -53,6 +53,7 @@ private:
 		Common::Point size;
 		Common::Point hotspot;
 		uint frames = 1;
+		uint frameMillis = 50;
 
 		bool load(Common::SeekableReadStream &input, uint frameCount = 1);
 		bool loadResource(Common::FSDirectory &data, uint resource);
@@ -93,12 +94,15 @@ public:
 	bool select(uint id);
 	bool showDefault();
 	bool loadCustom(uint id, Common::SeekableReadStream &file);
+	bool loadCustomAnimation(uint id, const Common::Array<Graphics::ManagedSurface> &frames,
+	                         const byte *palette, byte transparent, uint frameMillis);
 	void setLabel(const Graphics::Surface *label);
 	void advance(uint32 now);
 	uint resource() const { return _resource; }
 	uint frame() const { return _frame; }
 
 private:
+	void installCustom(uint id);
 	bool showResource(uint resource);
 	void present();
 	Common::FSDirectory &_data;
