@@ -1,44 +1,54 @@
 # Black Dahlia per ScummVM
 
-Motore sperimentale per **Black Dahlia (1998)**, edizione Windows. Nel menu, **Nuova partita** avvia gli script originali e riproduce i filmati di apertura fino al primo panorama di `C02A`. Un clic sinistro, Esc o Spazio salta il filmato corrente. Usa le frecce orizzontali o trascina con il mouse per esplorare il panorama. Ai bordi, le frecce originali indicano il verso di rotazione. Tieni premuto il tasto sinistro su un bordo per ruotare in continuo. I puntatori sono letti dai file BBM dell'installazione, inclusi palette, trasparenza e punto di aggancio.
+Motore sperimentale per **Black Dahlia (1998)**, edizione Windows. Esegue gli script AGES 2.50 e legge menu, panorami, dialoghi, filmati e altri contenuti dai dati del gioco originale.
 
-L'interprete AGES 2.50 segue gli ingressi di `BD.AEX`, `C01A.AEX` e `C02A.AEX`. Nel primo panorama si può accendere la luce e ispezionare le rune. Le aree della mappa nei due uffici permettono di passare dal proprio ufficio a quello di Sullivan e tornare, usando la prima mappa animata. I sottotitoli, l'inquadratura verticale, le altre interazioni, i dialoghi, gli enigmi e i salvataggi richiedono ancora sviluppo.
+## Stato del progetto
 
-Nel panorama premi **D** o fai clic destro per aprire la vista diagnostica dei dettagli PCX disponibili. Un clic sull'immagine riporta al panorama.
+Su Windows x64, un percorso di prova collegato tramite salvataggi intermedi ha raggiunto il finale partendo dall'apertura. Il finale è stato verificato anche con il mouse da un salvataggio ottenuto durante quel percorso, fino al ritorno al menu originale. Il motore resta sperimentale. Restano da verificare rami alternativi, varianti dei dati e la fedeltà di diverse interazioni rispetto all'eseguibile originale. [Registro dei progressi](PROGRESS.md) · [Lavoro rimanente](TODO.md)
 
-Premi **V** nel panorama per aprire **Filmati della scena**. Il motore apre i file originali `.tsh` in formato IAVF e usa l'alias Smacker `.ssk` quando manca il file con quel nome sul disco. Un clic o Spazio interrompe la riproduzione e riporta al panorama.
+- I panorami statici e animati supportano l'esplorazione orizzontale e verticale, i passaggi tra scene e i puntatori originali.
+- La progressione AGES gestisce dialoghi, documenti interattivi, mappe, inventario, raccolta e uso degli oggetti e gli enigmi coperti dal percorso di prova.
+- Il menu originale, la barra di gioco, il taccuino e le scelte di dialogo usano grafica e caratteri del gioco.
+- I filmati Smacker e IAVF seguono il volume delle voci. La musica di sottofondo ha un controllo separato. Nella scheda **Gioco** delle opzioni di ScummVM, **Resa video originale** mostra le righe alternate nei filmati interlacciati.
 
-Dal menu scegli **Panorami** per sfogliare i panorami video Smacker e panorami statici PCX citati dagli script AGES e aprirli dalle cartelle dei dischi. L'elenco distingue le varianti dello stesso file su dischi diversi. Dettagli e filmati vengono cercati sul disco del panorama e, in sua assenza, sugli altri dischi se il nome identifica un solo file. **Backspace** torna al menu dopo la visione.
+## Avvio
+
+Occorrono una build di ScummVM con il motore `blackdahlia` abilitato e i dati originali di Black Dahlia per Windows. Il rilevamento è stato verificato con i dati dell'edizione italiana. Mantieni la struttura dei file esistente, con `BDAHLIA`, `P1A` e le altre cartelle dei dischi nella stessa radice.
+
+1. Apri la build di ScummVM con il motore abilitato.
+2. Scegli **Aggiungi gioco** e seleziona la cartella che contiene `BDAHLIA` e `P1A`.
+3. Avvia **Black Dahlia** e scegli **Nuova partita** nel menu originale.
+
+Per controllare il rilevamento o avviare il gioco da PowerShell, usa i comandi seguenti dalla cartella dell'eseguibile. [Opzioni da riga di comando di ScummVM](https://docs.scummvm.org/en/latest/advanced_topics/command_line.html)
+
+```powershell
+.\scummvm.exe --path="C:\Giochi\Black Dahlia" --detect
+.\scummvm.exe --path="C:\Giochi\Black Dahlia" blackdahlia
+```
+
+Durante l'esplorazione, trascina con il mouse o usa le frecce orizzontali per ruotare il panorama. Nei panorami della storia, **Esc** o il clic destro aprono la barra originale quando disponibile e **I** apre l'inventario. **F5** apre il menu di ScummVM. Puoi salvare e caricare da quel menu o usare **Salva** e **Ripristina** dell'interfaccia originale nelle scene in cui l'operazione è disponibile.
 
 ## Compilazione
 
-`--boot-param=9` esegue la stessa apertura di **Nuova partita** e termina dopo la visualizzazione del primo panorama.
-`--boot-param=10` verifica l'accensione e lo spegnimento della luce, la composizione delle immagini e la scoperta delle rune con i dati originali.
-`--boot-param=11` riproduce i trasferimenti di andata e ritorno nell'ufficio con la luce accesa e spenta.
-`--boot-param=12` verifica gli otto punti di ispezione semplici nei due panorami dell'ufficio e le aree di uscita dai dettagli PCX. Durante la partita questi dettagli si aprono cliccando gli oggetti.
-`--boot-param=13` verifica la prima mappa, l'illuminazione animata, i flag di accesso e il trasferimento fra il proprio ufficio e quello di Sullivan.
-`--boot-param=14` verifica l'ingresso a C06A dalla mappa, le due camminate da N2 e la visualizzazione dei panorami video di arrivo.
-Il test apre anche le animazioni del cassetto centrale e dell'archivio e verifica il ritorno attraverso i rispettivi eventi di uscita, l'articolo e i due documenti con quattro pagine.
-Nel cassetto centrale sono disponibili l'articolo e le quattro pagine delle note naziste, con ritorno al cassetto tramite gli eventi AGES. Nell'archivio si possono sfogliare le note Pensky, con attesa e voce introduttiva. Entrambi i documenti mostrano i puntatori originali di uscita e cambio pagina. La raccolta richiede ancora sviluppo.
+1. Copia [`engines/blackdahlia`](engines/blackdahlia) da questo repository nella directory `engines` di un albero sorgente separato di ScummVM. [Sorgenti di ScummVM](https://github.com/scummvm/scummvm)
+2. Abilita il motore con `--enable-engine=blackdahlia`. Su Windows passa l'opzione a `create_project` quando generi la soluzione per Visual Studio, poi compila in **Release x64**. Nelle build che usano `configure`, passa la stessa opzione a `./configure` e compila con `make`. [Opzioni di create_project](https://github.com/scummvm/scummvm/blob/master/devtools/create_project/create_project.cpp) · [Opzioni di configure](https://github.com/scummvm/scummvm/blob/master/configure)
 
-Su Windows, `tools/test-engine.ps1 -Engine <scummvm.exe> -GameData <cartella-gioco>` verifica il rilevamento ed esegue i test `7` e `12`. `-Modes` seleziona altre prove; `-DllDirectory` indica eventualmente la cartella delle librerie della build. I log vengono conservati nella cartella temporanea, fuori dai dati originali e dal repository.
+## Collaudo e diagnostica
 
-1. Copia `engines/blackdahlia` in `engines` nei sorgenti di ScummVM.
-2. Aggiungi `--enable-engine=blackdahlia` al comando `configure` o `create_project` e ricompila.
-3. In ScummVM usa **Aggiungi gioco** e seleziona la cartella che contiene `BDAHLIA` e `P1A`.
+Da PowerShell, nella radice di questo repository, esegui il rilevamento, la verifica degli script AGES e le prove di apertura e salvataggio con il seguente comando.
 
-Il collaudo su Windows x64 ha verificato il rilevamento e la riproduzione dei 61 fotogrammi del panorama da 2.560 × 512 pixel con dispositivi SDL simulati. Il test grafico Windows ha verificato il trascinamento, i due bordi e le frecce da tastiera. L'opzione `--boot-param=1` verifica il caricamento dei dettagli e riproduce il panorama fino all'ultimo fotogramma. `--boot-param=2` apre direttamente la vista interattiva. `--boot-param=3` apre direttamente il menu. `--boot-param=4` verifica l'apertura dei filmati della scena e riproduce per intero il più breve. `--boot-param=5` scansiona gli script e decodifica il primo fotogramma di ciascuna voce del catalogo. Per l'edizione esaminata sono state verificate 261 voci, di cui 116 panorami statici PCX, e risolti 429 riferimenti a risorse su altri dischi. `--boot-param=6` verifica i file IAVF dell'installazione. Nel collaudo sono stati aperti 41 file, decodificato il primo fotogramma di tutti gli 86 segmenti e riprodotto per intero il clip più breve. `--boot-param=7` convalida 122 script AGES, 1.516 blocchi, 3.069 gestori di eventi, 16.085 istruzioni e 3.233 destinazioni di salto. Il test esegue le assegnazioni iniziali dei flag 20 e 21 e verifica il trasferimento al primo panorama.
+```powershell
+.\tools\test-engine.ps1 -Engine "C:\Build\scummvm.exe" -GameData "C:\Giochi\Black Dahlia" -Modes 7,9,20 -TimeoutSeconds 600
+```
 
-## Formati
+Usa `-DllDirectory` se la build cerca le DLL in una cartella separata. Il test deposita log e salvataggi di prova nella cartella temporanea. Le altre prove, compresi i test con il mouse e la cattura audio del mixer, sono descritte nelle [istruzioni di collaudo](AGENTS.md).
 
-Il motore individua l'edizione tramite le impronte di `BD.AEX`, `MAINMENU.SMK` e `BDINTRO.TSH`. Il lettore IAVF ricostruisce i segmenti Smacker in memoria e usa la posizione sulla traccia PCM per temporizzare i fotogrammi. Le risorse originali si leggono dall'installazione dell'utente.
+Per ispezionare risorse e passaggi, avvia ScummVM con `--boot-param=2`. Nell'anteprima, **D** apre i dettagli, **V** i filmati della scena e **N** i collegamenti locali ricavati dagli script. Il modo `--boot-param=5` verifica il catalogo dei panorami dei dischi.
 
-Riferimenti tecnici [MultimediaWiki IAVF](https://wiki.multimedia.cx/index.php/IAVF) e [analisi IAVF di Alex Bevilacqua](https://alexbevi.com/blog/2026/07/15/reconstructing-rippers-iavf-media-pipeline/).
+## Risorse del progetto
 
-Codice GPL-3.0-or-later. La copia del gioco è richiesta per l'esecuzione.
+- [Note tecniche su AGES, formati e interfaccia](docs/ages-expressions.md)
+- [Strumenti di analisi e test](tools/)
+- [Licenza GPL-3.0-or-later](COPYING)
 
-Lo [stato di sviluppo](PROGRESS.md) riporta le funzionalità disponibili, i limiti e i test di regressione.
-
-## Viste collegate
-
-Premi **N** nel panorama per vedere i passaggi locali ricavati dagli eventi AGES. Per provarli, scegli **Panorami**, poi `C06A.AEX` con `C06S2A.SMK`. Sono disponibili N1 e N3. Il selettore espone le destinazioni senza eseguire le condizioni e le azioni intermedie degli eventi. Nei passaggi lineari il motore riproduce in ordine i filmati di camminata indicati nello script. `--boot-param=8` verifica i due collegamenti di `C06A.AEX` il passaggio con due filmati tra N2 e N5 di `C35B.AEX` il collegamento diretto da `E03.AEX` a `E02.AEX` e le due varianti del filmato di camminata in `C02A.AEX`, selezionate dal flag AGES 319. I trasferimenti verso un altro script vengono mostrati quando il gestore contiene un passaggio diretto, eventualmente preceduto da filmati di camminata supportati.
+Per giocare serve una copia del gioco. Le risorse originali sono lette dall'installazione dell'utente.
