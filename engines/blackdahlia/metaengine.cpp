@@ -30,6 +30,7 @@
 #include "common/formats/ini-file.h"
 #include "common/fs.h"
 #include "common/hashmap.h"
+#include "common/md5.h"
 #include "common/memstream.h"
 #include "common/ptr.h"
 #include "common/random.h"
@@ -555,7 +556,8 @@ private:
 	bool playStory(Common::FSDirectory &data, const AgesPanorama &panorama, int bootMode);
 	void resetStory();
 	bool loadCompass(Common::FSDirectory &data);
-	void drawCompass(int offset, int width);
+	void drawCompass(int offset);
+	bool verifyCompass(Common::FSDirectory &data);
 	bool applyLightingAction(Common::FSDirectory &data, const Common::Path &section, const AgesEntryAction &action);
 	void startMusicFade(uint16 delay, uint16 duration);
 	void updateSceneMusic();
@@ -789,7 +791,7 @@ void BlackDahliaEngine::presentPanorama(const Graphics::Surface &frame, int offs
 		}
 	}
 	if (!_compass.empty())
-		drawCompass(offset, frame.w);
+		drawCompass(offset);
 	if (regions && !regions->empty()) {
 		byte palette[256 * 3];
 		_system->getPaletteManager()->grabPalette(palette, 0, 256);
@@ -2353,22 +2355,25 @@ bool BlackDahliaEngine::playTransitionMovies(Common::FSDirectory &data, const Co
 	return !shouldQuit();
 }
 
+static bool loadPaddedPbm(Common::SeekableReadStream &stream, Graphics::ManagedSurface &sprite,
+                          byte *palette = nullptr, uint16 transparent = 255);
+
 bool BlackDahliaEngine::loadCompass(Common::FSDirectory &data) {
 	if (!_compass.empty())
 		return true;
 	Common::File file;
-	Image::IFFDecoder decoder;
-	if (!file.open("BDAHLIA/INTERFAC/COMPASS.BBM", data) || !decoder.loadStream(file) || !decoder.getSurface() ||
-	    decoder.getSurface()->w != 89 || decoder.getSurface()->h != 89 ||
-	    decoder.getSurface()->format.bytesPerPixel != 1 || decoder.getPalette().size() != 256)
+	Graphics::ManagedSurface sprite;
+	byte palette[256 * 3];
+	if (!file.open("BDAHLIA/INTERFAC/COMPASS.BBM", data) || !loadPaddedPbm(file, sprite, palette) ||
+	    sprite.w != 89 || sprite.h != 89)
 		return false;
-	_compass.copyFrom(*decoder.getSurface());
-	_compassPalette = decoder.getPalette();
+	_compass = Common::move(sprite);
+	_compassPalette = Graphics::Palette(palette, 256);
 	_compassScenePalette.clear();
 	return true;
 }
 
-void BlackDahliaEngine::drawCompass(int offset, int width) {
+void BlackDahliaEngine::drawCompass(int offset) {
 	byte rgb[256 * 3];
 	_system->getPaletteManager()->grabPalette(rgb, 0, 256);
 	if (_compassScenePalette.empty() || memcmp(rgb, _compassScenePalette.data(), sizeof(rgb))) {
@@ -2377,10 +2382,11 @@ void BlackDahliaEngine::drawCompass(int offset, int width) {
 		for (uint i = 0; i < 255; ++i)
 			_compassRemap[i] = _compassScenePalette.findBestColor(colors[3 * i], colors[3 * i + 1], colors[3 * i + 2]);
 	}
-	const int shift = (offset + kWidth / 2 - _compassColumn) * 360 / width;
-	const double angle = ((shift + _compassHeading) % 360) * (3.14159265358979323846 / 180.0);
+	const int column = _projection.sourceX(kWidth / 2, offset);
+	const int shift = (column - _compassColumn) * 360 / _projection.width();
+	const double angle = ((shift + _compassHeading) % 360) * (M_PI / 180.0);
 	const double sine = sin(angle), cosine = cos(angle);
-	const int center = _compass.w / 2;
+	const int center = (_compass.w + 1) / 2; // The Italian PE passes (45,45) to 0x42481c.
 	for (int y = 0; y < _compass.h; ++y) {
 		byte *row = _panoramaPixels.data() + (kHeight - _compass.h + y) * kWidth + kWidth - _compass.w;
 		for (int x = 0; x < _compass.w; ++x) {
@@ -2393,6 +2399,46 @@ void BlackDahliaEngine::drawCompass(int offset, int width) {
 				row[x] = _compassRemap[pixel];
 		}
 	}
+}
+
+bool BlackDahliaEngine::verifyCompass(Common::FSDirectory &data) {
+	if (!loadCompass(data))
+		return false;
+	_system->getPaletteManager()->setPalette(_compassPalette);
+	Graphics::ManagedSurface frame(2560, kPanoramaHeight, Graphics::PixelFormat::createFormatCLUT8());
+	frame.clear(0);
+	static const struct {
+		int entryColumn, entryHeading, column;
+		const char *digest;
+	} cases[] = {
+		{128, 0, 128, "69498c7596a68fe4a93776cd390e1cdb"},
+		{2432, 90, 2432, "6a6f7f234f737cf34bb997e757866290"},
+		{2432, 0, 512, "6a6f7f234f737cf34bb997e757866290"},
+		{640, 0, 1920, "6df77fed80eafa16c0d8ce1c84f1c0e6"},
+		{640, 0, 0, "b159d1ea32257e65b0803dcb92219364"}
+	};
+	// Reference digests come from the word-padded BBM at the four cardinal angles.
+	for (const auto &test : cases) {
+		_compassColumn = test.entryColumn;
+		_compassHeading = test.entryHeading;
+		presentPanorama(*frame.surfacePtr(), test.column - kWidth / 2);
+		const Common::Rect bounds(kWidth - _compass.w, kHeight - _compass.h, kWidth, kHeight);
+		byte pixels[89 * 89];
+		for (int y = 0; y < kHeight; ++y) {
+			for (int x = 0; x < kWidth; ++x) {
+				const byte pixel = _panoramaPixels[y * kWidth + x];
+				if (bounds.contains(x, y))
+					pixels[(y - bounds.top) * bounds.width() + x - bounds.left] = pixel;
+				else if (pixel)
+					return false;
+			}
+		}
+		Common::MemoryReadStream sample(pixels, sizeof(pixels));
+		if (Common::computeStreamMD5AsString(sample) != test.digest)
+			return false;
+	}
+	debug(1, "Black Dahlia: verified padded compass pixels, HUD position, cardinal bearings and wraparound");
+	return true;
 }
 
 bool BlackDahliaEngine::applyLightingAction(Common::FSDirectory &data, const Common::Path &section, const AgesEntryAction &action) {
@@ -3777,8 +3823,6 @@ static bool readGameText(Common::FSDirectory &data, uint16 id, Common::String &t
 }
 
 
-static bool loadPaddedPbm(Common::SeekableReadStream &stream, Graphics::ManagedSurface &sprite,
-                          byte *palette = nullptr, uint16 transparent = 255);
 static void remapInterfaceBitmap(Graphics::ManagedSurface &surface, const byte *rgb,
                                  const Graphics::Palette &palette, int transparent);
 
@@ -15725,7 +15769,9 @@ bool BlackDahliaEngine::verifyGraveyardTunnels(Common::FSDirectory &data, const 
 			if (saved.getCode() != Common::kNoError || loadGameState(62).getCode() != Common::kNoError ||
 			    !consumeLoadedGame(data, restored) || restored.blockOffset != current.blockOffset ||
 			    restored.entryColumn != current.entryColumn || restored.entryHeading != current.entryHeading ||
-			    restored.horizontalOffset != current.horizontalOffset || _compass.empty())
+			    restored.horizontalOffset != current.horizontalOffset || _compass.empty() ||
+			    !previewScene(data, 1, &restored) ||
+			    _compassColumn != restored.entryColumn || _compassHeading != restored.entryHeading)
 				return false;
 			current = Common::move(restored);
 		}
@@ -16560,7 +16606,8 @@ bool BlackDahliaEngine::verifyCryptRoute(Common::FSDirectory &data, bool solveTe
 		}
 		current = Common::move(next);
 	}
-	if (current.entryHeading != 300 || !previewScene(data, 1, &current))
+	if (current.entryHeading != 300 || !previewScene(data, 1, &current) ||
+	    _compassColumn != current.entryColumn || _compassHeading != current.entryHeading)
 		return false;
 	_savePanorama = current;
 	_saveAvailable = true;
@@ -21592,10 +21639,6 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	                   baggage || scriptName.hasPrefixIgnoreCase("T04");
 	if (!baggage)
 		_suitcaseDelay = 0;
-	if (panorama && crypt) {
-		_compassColumn = panorama->entryColumn;
-		_compassHeading = panorama->entryHeading;
-	}
 	const bool towerAnnex = scriptName.equalsIgnoreCase("C41B.AEX");
 	const bool towerMuseum = scriptName.equalsIgnoreCase("C41A.AEX") || towerAnnex;
 	const bool thirdCity = scriptName.equalsIgnoreCase("C29A.AEX") || scriptName.equalsIgnoreCase("C30A.AEX") ||
@@ -21604,8 +21647,12 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	                       scriptName.equalsIgnoreCase("C32B.AEX") || scriptName.equalsIgnoreCase("C34A.AEX") ||
 	                       scriptName.equalsIgnoreCase("C39B.AEX") || scriptName.equalsIgnoreCase("C40.AEX");
 	const bool tunnels = scriptName.equalsIgnoreCase("C35B.AEX");
-	if (!tunnels && !crypt)
+	if (panorama && (tunnels || crypt)) {
+		_compassColumn = panorama->entryColumn;
+		_compassHeading = panorama->entryHeading;
+	} else if (!tunnels && !crypt) {
 		_compass.free();
+	}
 	const bool secretRooms = scriptName.equalsIgnoreCase("C37B.AEX") || scriptName.equalsIgnoreCase("C38B.AEX");
 	const bool santini = scriptName.equalsIgnoreCase("C33A.AEX");
 	const bool timedExterior = scriptName.equalsIgnoreCase("C26A.AEX") || scriptName.equalsIgnoreCase("C22B.AEX");
@@ -23825,6 +23872,9 @@ Common::Error BlackDahliaEngine::run() {
 			result = Common::Error(Common::kUnknownError, "Impossibile aprire il bastone e raccogliere la sua mappa.");
 		else
 			debug(1, "Black Dahlia: verified selecting and reopening P67, candycane and collecting the map from the inventory");
+	} else if (bootMode == 204) {
+		if (!verifyCompass(data))
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare il disegno e la direzione della bussola.");
 	} else if (bootMode == 203) {
 		const auto section = readDiscSection(data, 5);
 		AgesScript script;

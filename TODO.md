@@ -57,7 +57,7 @@
 
 - [ ] Collaudare da N1B il filmato di sconfitta e l'apertura verso E07, compresa la riapertura di P42 e il ripristino della torcia da un salvataggio in E05. Il modo 68 copre già la camminata, l'indizio e il primo azionamento dell'argano.
 
-- [ ] Collaudare dal ramo di fuga di E05 tutte le diramazioni della cripta. I modi 69 e 70 verificano trappola e fuga fino a E07/N1. Verificare il ripristino della bussola e i percorsi verso ciascuna porta del tempio.
+- [ ] Collaudare dal ramo di fuga di E05 tutte le diramazioni della cripta. I modi 69 e 70 verificano trappola e fuga fino a E07/N1. I modi 71, 148 e 204 verificano orientamento, ripristino e disegno della bussola. Restano il confronto del ricampionamento a gradazioni intermedie con il gioco originale e i percorsi verso le altre porte del tempio.
 
 - [ ] Confrontare i cilindri P44 con il gioco originale. Il modo 73 verifica il percorso da E07 a E11, le quattro facce e la persistenza prima del trasferimento a E13. Restano le altre destinazioni della cripta e il finale.
 

@@ -65,6 +65,7 @@ fixtures.add_argument("--antechamber-bars", action="store_true", help="test the 
 fixtures.add_argument("--winslow-crate", action="store_true", help="test all 19 clicks and both inspection views of P59")
 fixtures.add_argument("--tower-panels", action="store_true", help="test hover, clicks and the solution of the P35 tower panels")
 fixtures.add_argument("--santini-report", action="store_true", help="test the overlapping hotspots and three pages of Santini's report")
+fixtures.add_argument("--compass-save", type=pathlib.Path, help="check the compass and camera rotation from checkpoint 063 or 059")
 fixtures.add_argument("--slider-code", action="store_true", help="type the original P46 code from the E09 close-up")
 fixtures.add_argument("--text-prompt", choices=("phone", "conductor"), help="test the original typed response")
 args = parser.parse_args()
@@ -123,6 +124,10 @@ elif args.bellhop_door_save:
 elif args.finale_save:
     shutil.copyfile(args.finale_save, work / "blackdahlia.047")
     startup = "-x47"
+    ready = "loaded 3 original mouse cursors"
+elif args.compass_save:
+    shutil.copyfile(args.compass_save, work / "blackdahlia.076")
+    startup = "-x76"
     ready = "loaded 3 original mouse cursors"
 elif args.invitation_save:
     shutil.copyfile(args.invitation_save, work / "blackdahlia.064")
@@ -720,6 +725,33 @@ try:
         assert p.wait(timeout=55) == 0
         assert "verified AGES command 59, JP5T3E and the solved crate hotspot" in content()
         print("Original P59 pointer, both inspections and full mouse solution verified.")
+    elif args.compass_save:
+        region = (*position(551, 391), *position(640, 480))
+
+        def compass_image():
+            return capture().crop(region).convert("L").resize((89, 89), Image.Resampling.NEAREST)
+
+        move(320, 350)
+        before = compass_image()
+        before.save(work / "compass-restored.png")
+        low, high = before.getextrema()
+        assert high - low > 45, "The compass is missing or unreadable"
+        threshold = (low + high) // 2
+        # Ignore the outermost capture pixels where a fractional window scale can include the frame.
+        bright = before.crop((2, 2, 87, 87)).point(lambda value: 255 if value > threshold else 0)
+        x0, y0, x1, y1 = bright.getbbox()
+        assert 10 <= x0 < 23 and 64 <= x1 <= 76 and 2 <= y0 <= 24 and 63 <= y1 <= 74, (x0, y0, x1, y1)
+        for _ in range(8):
+            key(0x27)
+        turned = compass_image()
+        assert ImageChops.difference(before, turned).getbbox(), "The compass did not turn with the camera"
+        turned.save(work / "compass-turned.png")
+        for _ in range(8):
+            key(0x25)
+        restored = compass_image()
+        changed = sum(a != b for a, b in zip(before.getdata(), restored.getdata()))
+        assert changed < 89 * 89 * 0.02, f"Turning back changed {changed} compass pixels"
+        print("Single compass dial, restored heading and rotation verified.")
     elif args.finale_save:
         move(320, 245)
         u.mouse_event(0x0002, 0, 0, 0, 0)

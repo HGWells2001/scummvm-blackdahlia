@@ -1327,3 +1327,11 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - Lo screenshot corrisponde a C31Z1C.PCX, la terza pagina del rapporto in C31A. Il confronto con gli hotspot AGES e l'eseguibile italiano ha confermato il clic sul testo in alto, il cambio del cursore e l'assenza di un'etichetta. Dopo il clic l'indizio VO331A si disattiva e libera la parte sovrapposta del bordo usato per sfogliare.
 - Il modo 203 in SDL Surface ha verificato il puntatore, i due colloqui, le tre pagine, il clic sull'indizio, il ritorno all'indice e i flag 53 e 54. Log in `%TEMP%/blackdahlia-live-cursor-n1wyxnio`. La prova esercita il comportamento già presente nel motore.
 - La build Windows Release x64 ha superato rilevamento e modi 7 e 54. Il modo 54 ha verificato tutte le 19 schede, il colloquio su Hess e lo sblocco della torre C40. Log in `%TEMP%/blackdahlia-tests-f7255104116a4771ae33cafe98879936`.
+
+## Bussola di C35B ed E07
+
+- Il decoder toglie il byte di riempimento da ogni riga di COMPASS.BBM. La bussola mostra un solo quadrante da 89×89 nel riquadro originale. C35B applica il riferimento di NEXTNODE come E07. Il calcolo usa il centro proiettato e il perno (45,45) del PE italiano.
+- La build Windows Release x64 ha superato rilevamento e modo 204, che confronta l'intero riquadro alle quattro direzioni cardinali e al passaggio per lo zero. Log in `%TEMP%/blackdahlia-tests-53522668589b4625a546ebb2dd8afda8`.
+- SDL Surface ha verificato forma e rotazione al caricamento normale di C35B (.063) ed E07 (.059), poi il ritorno alla direzione di partenza. Log e catture locali in `%TEMP%/blackdahlia-live-cursor-4k_qpbp3` e `%TEMP%/blackdahlia-live-cursor-y63uxnf_`. La prova a schermo intero di C35B è in `%TEMP%/blackdahlia-live-cursor-rdk2xbh_`.
+- Il modo 148 ha ripristinato la bussola durante le dieci camminate di C35B e ha raggiunto C37B. Log in `%TEMP%/blackdahlia-tests-9a67b835c4cb41cbbb902758cde23060`. I modi 70 e 71 hanno verificato l'ingresso in E07 con torcia e bussola, il ripristino a 300 gradi e l'uscita a E11 in `%TEMP%/blackdahlia-tests-955f918a8ac7435da6b661c78e55f526`.
+- Riusciti anche i modi 7, 8, 9, 10 e 20 con apertura completa, panorami, luce dell'ufficio e avvio da salvataggio. Log in `%TEMP%/blackdahlia-tests-41301026090c4f4986ac8ec48be15edf`.
