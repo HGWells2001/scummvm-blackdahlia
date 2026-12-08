@@ -196,6 +196,7 @@
 - Mantieni la presentazione dei filmati senza righe nere alternate. Dopo modifiche alla presentazione esegui i modi 6, 9, 127 e 179. Il modo 6 verifica la lettura di tutti i segmenti IAVF. Il modo 127 riproduce il colloquio di Helen e il modo 179 controlla la riproduzione completa dopo il rilascio del mouse.
 - Il modo 198 verifica che MC330IB conservi il fotogramma e la palette per tutti i pacchetti vuoti in coda. Abbinalo al modo 138 per verificare il menu Sì/No di Cassandra lungo il percorso della partita.
 - Il modo 200 verifica il portale del primo sogno con eventi del mouse e attraversa le viste D02S2–D02S5 fino al ritorno al corridoio. Abbinalo ai modi 20 e 57. Il modo 199 ripete il percorso sul desktop con `python tools/test-document-cursor.py SCUMMVM_EXE GAME_DATA surfacesdl --dream-passage`.
+- Il modo 201 controlla i pixel della luce di D02A e le fasce nere su tre fotogrammi. Verifica la routine originale con `python tools/inspect-panorama-projection.py PE --dream-data GAME_DATA`, che usa FFmpeg per leggere le maschere e Unicorn per il compositing del PE italiano.
 
 - Per la prova reale di P77, usa tools/test-document-cursor.py con --finale-save e blackdahlia.047 prodotto dal modo 171. Avvia il gioco normalmente dal salvataggio, riproduce il filmato fino al mirino, usa il mouse sul bersaglio e verifica CIN623 e il ritorno al menu originale. La riproduzione di entrambi i filmati richiede alcuni minuti.
 

@@ -1254,3 +1254,9 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - Il clic sul portale di D02S1 apre D02S2 e abilita le quattro viste del passaggio. Il motore usa le regioni, le inquadrature, la luce animata D02LITE con D02.LTB e i campioni vocali del gioco.
 - Il modo 200 ha riprodotto CIN3D2A e inviato i clic al normale gestore dei panorami fino al ritorno a D02S1. Build Windows Release x64, rilevamento, avvio da salvataggio e modi 7, 20 e 200 in `%TEMP%/blackdahlia-tests-81c3e200295744d38d4145a91ca64b61`. Il percorso col mouse sul desktop ha raggiunto tutte le viste interne prima di perdere il focus della finestra. Log in `%TEMP%/blackdahlia-live-cursor-yxfityqv`.
 - I modi 8, 10, 57 e 198 hanno verificato proiezione, hotspot, P27, uscita da Saturno e fotogramma finale di Cassandra in `%TEMP%/blackdahlia-tests-49a7463f3ac5405cb5d9ccd2ce1f9a1b`. Il modo 9 ha riprodotto l'apertura fino a C02A in `%TEMP%/blackdahlia-tests-6dd10a4287c3494383555e3d29b1a7e1`.
+
+## Luce animata nel passaggio di Cassandra
+
+- D02LITE ora copre tutta la vista. Ogni campione della maschera illumina un blocco 2×2 e la composizione si ferma ai bordi del panorama. La riproduzione parte dal primo fotogramma quando lo script installa l'effetto.
+- Il confronto con il PE italiano ha verificato tutti i 180.000 pixel visibili nei fotogrammi 0, 19 e 59. Il modo 201 controlla gli stessi fotogrammi nel motore e verifica le fasce nere. Build Windows Release x64, rilevamento, avvio da salvataggio e modi 7, 8, 20, 200 e 201 riusciti in `%TEMP%/blackdahlia-tests-31e575b64e05463d98c6ed2374d6e4f5`.
+- Il modo 48 ha verificato anche l'ingresso al museo con la torcia in `%TEMP%/blackdahlia-tests-74549fa4b5b14ebe9ca108a32dee7da6`.

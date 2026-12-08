@@ -654,6 +654,8 @@ private:
 	Common::Array<byte> _lightingTable;
 	Common::Array<Graphics::ManagedSurface> _flashlightFrames;
 	uint _lightFrameMillis = 65;
+	uint32 _lightFrameStart = 0;
+	int _lightMaskScale = 1;
 	Graphics::ManagedSurface _compass;
 	Graphics::Palette _compassPalette;
 	Graphics::Palette _compassScenePalette;
@@ -755,15 +757,23 @@ void BlackDahliaEngine::presentPanorama(const Graphics::Surface &frame, int offs
 			row[x] = *static_cast<const byte *>(frame.getBasePtr(columns[x], _projection.sourceY(x, y)));
 	}
 	if (!_lightingTable.empty() && !_flashlightFrames.empty()) {
-		const auto &mask = _flashlightFrames[(_system->getMillis() / _lightFrameMillis) % _flashlightFrames.size()];
+		const uint32 elapsed = _system->getMillis() - _lightFrameStart;
+		const auto &mask = _flashlightFrames[(elapsed / _lightFrameMillis) % _flashlightFrames.size()];
 		const auto pointer = _eventMan->getMousePos();
-		const Common::Point origin(pointer.x - mask.w / 2, pointer.y - mask.h / 2);
-		const Common::Rect beam(origin.x, origin.y, origin.x + mask.w, origin.y + mask.h);
+		const int beamWidth = mask.w * _lightMaskScale;
+		const int beamHeight = mask.h * _lightMaskScale;
+		Common::Point origin(pointer.x - beamWidth / 2, pointer.y - beamHeight / 2);
+		if (_lightMaskScale == 2) {
+			// The native compositor keeps the doubled mask inside the view.
+			origin.x = CLIP<int>(origin.x, viewport.left, MAX<int>(viewport.left, viewport.right - beamWidth));
+			origin.y = CLIP<int>(origin.y, viewport.top, MAX<int>(viewport.top, viewport.bottom - beamHeight));
+		}
+		const Common::Rect beam(origin.x, origin.y, origin.x + beamWidth, origin.y + beamHeight);
 		for (int y = viewport.top; y < viewport.bottom; ++y) {
 			byte *row = _panoramaPixels.data() + y * kWidth;
 			for (int x = viewport.left; x < viewport.right; ++x) {
 				const byte light = beam.contains(x, y) ?
-					*static_cast<const byte *>(mask.getBasePtr(x - origin.x, y - origin.y)) : 31;
+					*static_cast<const byte *>(mask.getBasePtr((x - origin.x) / _lightMaskScale, (y - origin.y) / _lightMaskScale)) : 31;
 				row[x] = _lightingTable[light * 256 + row[x]];
 			}
 		}
@@ -2384,6 +2394,8 @@ bool BlackDahliaEngine::applyLightingAction(Common::FSDirectory &data, const Com
 		}
 		_flashlightFrames = Common::move(frames);
 		_lightFrameMillis = dream ? 100 : 71;
+		_lightFrameStart = dream ? _system->getMillis() : 0;
+		_lightMaskScale = dream ? 2 : 1;
 		break;
 	}
 	case AgesEntryAction::kEnableFlashlight: {
@@ -2411,6 +2423,8 @@ bool BlackDahliaEngine::applyLightingAction(Common::FSDirectory &data, const Com
 		}
 		_flashlightFrames = Common::move(frames);
 		_lightFrameMillis = 65;
+		_lightFrameStart = 0;
+		_lightMaskScale = 1;
 		break;
 	}
 	default:
@@ -23486,6 +23500,40 @@ Common::Error BlackDahliaEngine::run() {
 			result = Common::Error(Common::kUnknownError, "Impossibile aprire il bastone e raccogliere la sua mappa.");
 		else
 			debug(1, "Black Dahlia: verified selecting and reopening P67, candycane and collecting the map from the inventory");
+	} else if (bootMode == 201) {
+		using Action = AgesEntryAction;
+		const auto section = readDiscSection(data, 5);
+		Image::PCXDecoder image;
+		bool ok = !section.empty() && loadSceneImage(data, section.appendComponent("D02S2.PCX"), image, true) &&
+		          applyLightingAction(data, section, {Action::kLoadLightingTable, "D02.LTB"}) &&
+		          applyLightingAction(data, section, {Action::kEnableTorch, "D02LITE.SMK"});
+		if (ok) {
+			const auto &picture = *image.getSurface();
+			_system->getPaletteManager()->setPalette(image.getPalette());
+			for (uint frame : {0u, 19u, 59u}) {
+				_lightFrameStart = _system->getMillis() - frame * 100;
+				presentPanorama(picture, 1893, nullptr, 12);
+				const auto &mask = _flashlightFrames[frame];
+				const auto &viewport = _projection.viewport();
+				for (int y = 0; y < kHeight && ok; ++y) {
+					for (int x = 0; x < kWidth && ok; ++x) {
+						byte expected = 0;
+						if (viewport.contains(x, y)) {
+							const auto source = static_cast<const byte *>(picture.getBasePtr(
+							    _projection.sourceX(x, 1893), _projection.sourceY(x, y)));
+							const auto light = static_cast<const byte *>(mask.getBasePtr(
+							    (x - viewport.left) / 2, (y - viewport.top) / 2));
+							expected = _lightingTable[*light * 256 + *source];
+						}
+						ok = _panoramaPixels[y * kWidth + x] == expected;
+					}
+				}
+			}
+		}
+		if (!ok)
+			result = Common::Error(Common::kUnknownError, "La luce di D02A non copre il panorama secondo la maschera originale.");
+		else
+			debug(1, "Black Dahlia: verified doubled D02LITE pixels across the viewport and black margins at three phases");
 	} else if (bootMode == 199 || bootMode == 200) {
 		AgesPanorama current, next;
 		Common::Array<AgesPanorama> history;
