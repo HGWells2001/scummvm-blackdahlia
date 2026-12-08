@@ -1242,3 +1242,9 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - P21 accetta la scorciatoia configurata per l'inventario e la voce Inventario della barra originale. Tornando dall'inventario si ritrovano la stessa faccia, il dettaglio corrente e lo stato dei cassetti. I riferimenti del PE italiano sono in `docs/ages-expressions.md`.
 - Build Windows Release x64, rilevamento, avvio da salvataggio e modi 7, 20, 194 e 197 superati. Il modo 197 verifica l'apertura con I sulla tavola, il clic nella barra dal dettaglio centrale e la ripresa del puzzle. Log in `%TEMP%/blackdahlia-tests-0b12bc9925ab4625b2b6da18fb74a197`.
 - Il modo 49 ha completato il reset, la soluzione manuale dei cassetti, la cartolina di CD3A e l'arrivo a C30A con i filmati originali. Log in `%TEMP%/blackdahlia-tests-5d589c080d7344cb9337680a1ad0c87a`.
+
+## Ultimo fotogramma del dialogo di Cassandra
+
+- MC330IB precede il menu Sì/No in C30A. I suoi sette pacchetti SSK in coda sono vuoti. Il decoder di scena mantiene il fotogramma precedente e la palette durante quei sette intervalli. I dati originali restano in sola lettura.
+- La build Windows Release x64 ha superato rilevamento, avvio da salvataggio e modi 7, 20 e 198. Il modo 198 confronta i pixel e la palette fino alla fine del filmato. Log in `%TEMP%/blackdahlia-tests-efa72fee7c0d43edb26d6a2cd681d9bb`. I modi 6, 127 e 179 hanno verificato IAVF, il colloquio di Helen e il filmato nascosto. Log in `%TEMP%/blackdahlia-tests-5d0c7dc18aed4b9e96c68b47334858b7`.
+- Il modo 9 ha completato la sequenza iniziale fino al panorama C02A. Il modo 138 ha riprodotto MC330IB fino al menu di Cassandra, scelto Sì e attraversato P27 e la sequenza dei pianeti fino a D04A, scrivendo `blackdahlia.066`. Log in `%TEMP%/blackdahlia-tests-5066e07bc886486a903613525aae8484` e `%TEMP%/blackdahlia-tests-8cd31735511c4cd382491542a14f9e24`.

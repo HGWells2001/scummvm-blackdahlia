@@ -3936,10 +3936,52 @@ bool BlackDahliaEngine::playSceneMovie(Common::FSDirectory &data, const Common::
 	return played;
 }
 
+class SceneSmackerDecoder : public Video::SmackerDecoder {
+protected:
+	void readNextPacket() override {
+		auto *track = static_cast<SmackerVideoTrack *>(getTrack(0));
+		if (!track->endOfTrack() && _frameSizes[track->getCurFrame() + 1] == 0 &&
+		    _fileStream->pos() == _fileStream->size()) {
+			// Converted scene movies can end with empty timing frames.
+			// Keep the decoded picture and palette for their original duration.
+			track->increaseCurFrame();
+			return;
+		}
+		SmackerDecoder::readNextPacket();
+	}
+};
+
+static bool verifyCassandraMovieTail(Common::FSDirectory &data, const Common::Path &section) {
+	SceneSmackerDecoder decoder;
+	constexpr uint kFrameCount = 1977, kLastPicture = 1969;
+	if (!openSmacker(data, section.appendComponent("MC330IB.SSK"), decoder) || decoder.getFrameCount() != kFrameCount)
+		return false;
+	Graphics::ManagedSurface lastPicture;
+	byte palette[256 * 3];
+	for (uint i = 0; i < kFrameCount; ++i) {
+		const auto *picture = decoder.decodeNextFrame();
+		if (!picture || decoder.getCurFrame() != int(i))
+			return false;
+		if (i == kLastPicture) {
+			lastPicture.copyFrom(*picture);
+			memcpy(palette, decoder.getPalette(), sizeof(palette));
+		} else if (i > kLastPicture) {
+			if (memcmp(palette, decoder.getPalette(), sizeof(palette)))
+				return false;
+			for (int y = 0; y < picture->h; ++y) {
+				if (memcmp(picture->getBasePtr(0, y), lastPicture.getBasePtr(0, y), picture->w))
+					return false;
+			}
+		}
+	}
+	debug(1, "Black Dahlia: verified the last picture and palette across all seven empty frames of MC330IB");
+	return true;
+}
+
 bool BlackDahliaEngine::playSmackerMovie(Common::FSDirectory &data, const Common::Path &path, Common::Point *lastOrigin,
                                          const Common::String &subtitle, uint subtitleFrame,
                                          const InventoryMovieFrame *inventoryFrame) {
-	Video::SmackerDecoder decoder;
+	SceneSmackerDecoder decoder;
 	decoder.setSoundType(Audio::Mixer::kSpeechSoundType);
 	if (!openSmacker(data, path, decoder))
 		return false;
@@ -23353,6 +23395,9 @@ Common::Error BlackDahliaEngine::run() {
 			result = Common::Error(Common::kUnknownError, "Impossibile aprire il bastone e raccogliere la sua mappa.");
 		else
 			debug(1, "Black Dahlia: verified selecting and reopening P67, candycane and collecting the map from the inventory");
+	} else if (bootMode == 198) {
+		if (!verifyCassandraMovieTail(data, readDiscSection(data, 5)))
+			result = Common::Error(Common::kUnknownError, "Il filmato di Cassandra non conserva l'ultimo fotogramma.");
 	} else if (bootMode == 197) {
 		const Common::Path section = readDiscSection(data, 4);
 		_flags[100] = true;

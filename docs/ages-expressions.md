@@ -440,6 +440,8 @@ La voce 299 di GAMETEXT.TF contiene `~!rc5l2ic2~l02_receiving`. Il prefisso escl
 
 Alcune conversioni SSK riportano la lunghezza integrale del primo fotogramma nei bit bassi del campo dimensione. Il motore aggiunge da uno a tre byte di allineamento in memoria quando la misura del file coincide con quella dei fotogrammi e comprende quei bit iniziali. Per SC5L2IB1 e SC5L2IB2, il resto di tre byte richiede un byte di riempimento.
 
+In C30A la scelta a `0x25c6` riproduce MC330IB e apre il sottomenu Sì/No a `0x25dd`. L'SSK italiano dichiara 1977 fotogrammi, di cui gli ultimi sette hanno dimensione e tipo zero. Un riscontro indipendente con FFmpeg, dopo l'allineamento del primo pacchetto in una copia temporanea, mostra Cassandra nel fotogramma 1970 e non trova dati video nei sette pacchetti successivi. Il decoder dei filmati di scena avanza il tempo per i pacchetti vuoti in coda mantenendo il fotogramma e la palette già decodificati. Il modo 198 confronta entrambi fino al fotogramma 1977.
+
 ### Ufficio trasporti, museo e seconda mappa di Los Angeles
 
 L03/N1 a `0x10c0` apre la scrivania a `0x1208`, il promemoria a `0x13c3` e l'archivio a `0x1524`. La settima cartella nel terzo cassetto, a `0x2082`, apre `right_file`, che mostra due pagine. Il gestore abilita L04 con il flag 63 se il colloquio SG5L4IA deve ancora avvenire. Il dispatch del comando 61 a `0x4079f1` installa la routine `0x430d64`. A `0x430db4` la routine conta le selezioni nell'intervallo eventi del cassetto, imposta il flag indicato dal chiamante al quindicesimo evento e azzera il contatore. In L03 è il flag 366, consumato da `wrong_file` a `0x25d4` dopo JP5L3EE.
