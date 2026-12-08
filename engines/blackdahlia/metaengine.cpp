@@ -12401,28 +12401,28 @@ bool BlackDahliaEngine::showTowerButtons(Common::FSDirectory &data, const Common
 	if (!backgroundFile || !background.loadStream(*backgroundFile) ||
 	    background.getSurface()->w != 600 || background.getSurface()->h != 452)
 		return false;
-	Graphics::ManagedSurface highlights[ARRAYSIZE(buttons)];
+	Graphics::ManagedSurface pressedPanels[ARRAYSIZE(buttons)];
 	for (uint i = 0; i < ARRAYSIZE(buttons); ++i) {
 		Common::ScopedPtr<Common::SeekableReadStream> file(
 		    openPuzzleMember(data, package, Common::String::format("P35_B%u.BBM", i)));
-		if (!file || !loadPaddedPbm(*file, highlights[i]))
+		if (!file || !loadPaddedPbm(*file, pressedPanels[i]))
 			return false;
 	}
 	const Common::Point origin(20, 15);
 	const auto hit = [&](const Common::Point &position) {
 		for (uint i = 0; i < ARRAYSIZE(buttons); ++i) {
 			const auto relative = position - origin - buttons[i];
-			if (Common::Rect(highlights[i].w, highlights[i].h).contains(relative) &&
-			    *static_cast<const byte *>(highlights[i].getBasePtr(relative.x, relative.y)) != 255)
+			if (Common::Rect(pressedPanels[i].w, pressedPanels[i].h).contains(relative) &&
+			    *static_cast<const byte *>(pressedPanels[i].getBasePtr(relative.x, relative.y)) != 255)
 				return int(i);
 		}
 		return -1;
 	};
-	const auto draw = [&](int hover) {
+	const auto draw = [&](int button) {
 		Graphics::ManagedSurface frame;
 		frame.copyFrom(*background.getSurface());
-		if (hover >= 0)
-			frame.transBlitFrom(highlights[hover], buttons[hover], 255);
+		if (button >= 0)
+			frame.transBlitFrom(pressedPanels[button], buttons[button], 255);
 		_system->getPaletteManager()->setPalette(background.getPalette());
 		_system->fillScreen(0);
 		_system->copyRectToScreen(frame.getPixels(), frame.pitch, origin.x, origin.y, frame.w, frame.h);
@@ -12438,8 +12438,8 @@ bool BlackDahliaEngine::showTowerButtons(Common::FSDirectory &data, const Common
 			return false;
 		for (const auto button : sequence) {
 			bool reachable = false;
-			for (int y = 0; y < highlights[button].h && !reachable; ++y) {
-				for (int x = 0; x < highlights[button].w && !reachable; ++x)
+			for (int y = 0; y < pressedPanels[button].h && !reachable; ++y) {
+				for (int x = 0; x < pressedPanels[button].w && !reachable; ++x)
 					reachable = hit(origin + buttons[button] + Common::Point(x, y)) == int(button);
 			}
 			if (!reachable)
@@ -12452,6 +12452,10 @@ bool BlackDahliaEngine::showTowerButtons(Common::FSDirectory &data, const Common
 		if (!mouse.showDefault())
 			return false;
 		int previous = -2;
+		int captured = -1;
+		int displayed = -1;
+		draw(displayed);
+		debug(1, "Black Dahlia: opened the original P35 tower panels");
 		PuzzleCode code("triangle");
 		while (!shouldQuit() && completed < ARRAYSIZE(sequence)) {
 			updateSceneMusic();
@@ -12461,8 +12465,12 @@ bool BlackDahliaEngine::showTowerButtons(Common::FSDirectory &data, const Common
 					mouse.select(9);
 				else
 					mouse.showDefault();
-				draw(hover);
 				previous = hover;
+			}
+			const int pressed = hover == captured ? captured : -1;
+			if (pressed != displayed) {
+				draw(pressed);
+				displayed = pressed;
 			}
 			mouse.advance(_system->getMillis());
 			_system->updateScreen();
@@ -12474,13 +12482,28 @@ bool BlackDahliaEngine::showTowerButtons(Common::FSDirectory &data, const Common
 				}
 				if (event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE)
 					return true;
+				if (event.type == Common::EVENT_LBUTTONDOWN) {
+					captured = hit(event.mouse);
+					if (captured >= 0) {
+						draw(captured);
+						displayed = captured;
+					}
+					continue;
+				}
 				if (event.type != Common::EVENT_LBUTTONUP)
 					continue;
 				const int button = hit(event.mouse);
-				if (button >= 0) {
+				const int pressedButton = captured;
+				captured = -1;
+				if (displayed >= 0) {
+					draw(-1);
+					displayed = -1;
+				}
+				if (button >= 0 && button == pressedButton) {
 					if (press(button))
 						break;
-				} else if (event.mouse.x < origin.x + 166 || event.mouse.x >= origin.x + 440) {
+				} else if (pressedButton < 0 && button < 0 &&
+				           (event.mouse.x < origin.x + 166 || event.mouse.x >= origin.x + 440)) {
 					return true;
 				}
 			}
@@ -23802,6 +23825,12 @@ Common::Error BlackDahliaEngine::run() {
 			result = Common::Error(Common::kUnknownError, "Impossibile aprire il bastone e raccogliere la sua mappa.");
 		else
 			debug(1, "Black Dahlia: verified selecting and reopening P67, candycane and collecting the map from the inventory");
+	} else if (bootMode == 202) {
+		const auto section = readDiscSection(data, 5);
+		if (section.empty() || !showTowerButtons(data, section, _flags, 232, false) || !_flags.getValOrDefault(232))
+			result = Common::Error(Common::kUnknownError, "La sequenza dei pannelli P35 non è stata completata.");
+		else
+			debug(1, "Black Dahlia: solved the original P35 tower panels");
 	} else if (bootMode == 201) {
 		using Action = AgesEntryAction;
 		const auto section = readDiscSection(data, 5);

@@ -317,7 +317,9 @@ Il comando 29 di C33A riceve l'indice dell'imposta (1–9) e il flag 229. Nel PE
 
 ### Torre C40 e pulsanti P35
 
-Il comando 35 a `0x4078cd` chiama `0x426078`. La tabella a `0x498318` dà le sei posizioni, le maschere P35_B0–5 evidenziano i pulsanti e `0x4982f8` contiene la sequenza confrontata a `0x4263ad`. La chiamata a `0x4263d5` imposta il flag. In C40 l'evento secondario a `0x0681` delega interamente all'evento principale tramite `0x2b`. Il flag 232 trasferisce a C41A o C41B secondo il capitolo. Il modo 56 prova il ramo C41A, il ritorno alla mappa dalla torre e l'azzeramento dopo un errore.
+Il comando 35 a `0x4078cd` chiama `0x426078`. Nel PE italiano (SHA-256 `df9a2634e3f6403d37a019a28b2a16ea53e66fbbdbd1fb647fb29cde810c9c43`), la tabella a `0x498318` dà le sei posizioni. Il codice a `0x4261ca` registra i controlli 1000–1005 con il cursore 9. A `0x426387` legge il risultato del controllo e a `0x4263ad` lo confronta con la sequenza a `0x4982f8`. La chiamata a `0x4263d5` imposta il flag. In C40 l'evento secondario a `0x0681` delega interamente all'evento principale tramite `0x2b`. Il flag 232 trasferisce a C41A o C41B secondo il capitolo.
+
+Il motore mostra P35_BG in riposo e usa le maschere P35_B0–5 per rilevare il pannello sotto il cursore e disegnarlo premuto quando si tiene premuto il tasto sinistro sopra quel pannello. Il rilascio sullo stesso pannello registra un solo passo. Il modo 56 prova il ramo C41A, il ritorno alla mappa dalla torre e l'azzeramento dopo un errore. Il modo 202 con `--tower-panels` verifica il passaggio del puntatore, i sei pannelli premuti singolarmente, l'annullamento trascinando fuori e la soluzione col mouse.
 
 ### Museo C41A
 

@@ -63,6 +63,7 @@ fixtures.add_argument("--scene-labels", choices=("lockers", "cassandra", "temple
 fixtures.add_argument("--pipe-valves", action="store_true", help="test the original P32 valve drag and solution")
 fixtures.add_argument("--antechamber-bars", action="store_true", help="test the original P34 lever clicks and bars")
 fixtures.add_argument("--winslow-crate", action="store_true", help="test all 19 clicks and both inspection views of P59")
+fixtures.add_argument("--tower-panels", action="store_true", help="test hover, clicks and the solution of the P35 tower panels")
 fixtures.add_argument("--slider-code", action="store_true", help="type the original P46 code from the E09 close-up")
 fixtures.add_argument("--text-prompt", choices=("phone", "conductor"), help="test the original typed response")
 args = parser.parse_args()
@@ -178,6 +179,9 @@ elif args.antechamber_bars:
 elif args.winslow_crate:
     startup = "--boot-param=173"
     ready = "opened the original P59 crate"
+elif args.tower_panels:
+    startup = "--boot-param=202"
+    ready = "opened the original P35 tower panels"
 elif args.slider_code:
     startup = "--boot-param=195"
     ready = "movie e09mid.smk displayed"
@@ -615,6 +619,45 @@ try:
             key(0x1B)
         assert p.wait(timeout=12) == 0
         print("P46 accepted the original code and opened the next scripted detail.")
+    elif args.tower_panels:
+        # Hit points and visible sprite samples from the six P35_B*.BBM masks.
+        points = ((252, 66), (334, 67), (417, 70), (260, 196), (335, 309), (403, 191))
+        samples = ((207, 35), (386, 34), (415, 44), (272, 152), (294, 261), (391, 155))
+        regions = [(*position(x - 5, y - 5), *position(x + 6, y + 6)) for x, y in samples]
+
+        def panel_images():
+            frame = capture()
+            return [frame.crop(region) for region in regions]
+
+        move(320, 450)
+        idle = panel_images()
+        sequence = (4, 1, 3, 2, 0, 5, 3, 5)
+        # Cancel the first panel of the solution last, so a later input cannot hide accidental progress.
+        for index in (0, 1, 2, 3, 5, 4):
+            point = points[index]
+            move(*point)
+            assert panel_images() == idle, f"Hover moved panel {index}"
+            u.mouse_event(0x0002, 0, 0, 0, 0)
+            try:
+                time.sleep(0.15)
+                pressed = panel_images()
+                changed = [i for i in range(len(points)) if pressed[i] != idle[i]]
+                assert changed == [index], f"Pressing panel {index} moved panels {changed}"
+                move(320, 450)
+                assert panel_images() == idle, f"Panel {index} stayed down after dragging away"
+            finally:
+                u.mouse_event(0x0004, 0, 0, 0, 0)
+
+        for index in sequence[1:]:
+            click(*points[index])
+        move(320, 450)
+        assert p.poll() is None, "A cancelled press advanced the solution"
+        assert panel_images() == idle, "A released panel stayed down"
+        for index in sequence:
+            click(*points[index])
+        assert p.wait(timeout=12) == 0
+        assert "solved the original P35 tower panels" in content()
+        print("P35 hover, individual presses, drag cancellation and the complete mouse solution verified.")
     elif args.winslow_crate:
         # Mode 92 finds a covered pixel in each original hotspot mask in this sequence.
         sequence = ((475, 81), (481, 128), (536, 359), (569, 103), (516, 114),
