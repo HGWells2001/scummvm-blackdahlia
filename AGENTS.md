@@ -79,6 +79,7 @@
 - Il modo 8 verifica anche il trascinamento verticale, l'accesso alla prima e all'ultima riga della sorgente, le aree interattive ai due limiti e l'animazione del puntatore AGES.
 
 - Il modo 54 collauda l'arrivo a C31A, le 19 schede del fascicolo, i due colloqui, il medaglione e la destinazione C40 sulla mappa. Usa almeno 340 secondi. Dopo modifiche alla gestione dei dettagli esegui anche i modi 34 e 39.
+- Il modo 203 apre l'indice di C31A per `python tools/test-document-cursor.py SCUMMVM_EXE GAME_DATA surfacesdl --santini-report`. La prova verifica il puntatore, il colloquio, tutte e tre le pagine, la priorità dell'indizio sul bordo per sfogliare, il ritorno all'indice e i due flag della mappa.
 
 - Il modo 55 verifica P27, la combinazione della porta, i 30 fotogrammi del simbolo sollevato e i suoni di rotazione e rilascio. Abbinalo al modo 20 per la persistenza e al modo 29 dopo modifiche ai cursori personalizzati.
 

@@ -64,6 +64,7 @@ fixtures.add_argument("--pipe-valves", action="store_true", help="test the origi
 fixtures.add_argument("--antechamber-bars", action="store_true", help="test the original P34 lever clicks and bars")
 fixtures.add_argument("--winslow-crate", action="store_true", help="test all 19 clicks and both inspection views of P59")
 fixtures.add_argument("--tower-panels", action="store_true", help="test hover, clicks and the solution of the P35 tower panels")
+fixtures.add_argument("--santini-report", action="store_true", help="test the overlapping hotspots and three pages of Santini's report")
 fixtures.add_argument("--slider-code", action="store_true", help="type the original P46 code from the E09 close-up")
 fixtures.add_argument("--text-prompt", choices=("phone", "conductor"), help="test the original typed response")
 args = parser.parse_args()
@@ -182,6 +183,9 @@ elif args.winslow_crate:
 elif args.tower_panels:
     startup = "--boot-param=202"
     ready = "opened the original P35 tower panels"
+elif args.santini_report:
+    startup = "--boot-param=203"
+    ready = "loaded detail c31z0"
 elif args.slider_code:
     startup = "--boot-param=195"
     ready = "movie e09mid.smk displayed"
@@ -244,7 +248,7 @@ try:
         wait_for(lambda: u.GetForegroundWindow() == hwnd)
 
     focus_game()
-    if args.dream_passage:
+    if args.dream_passage or args.santini_report:
         time.sleep(0.35)
     rect, origin = w.RECT(), w.POINT()
     u.GetClientRect(hwnd, c.byref(rect))
@@ -619,6 +623,38 @@ try:
             key(0x1B)
         assert p.wait(timeout=12) == 0
         print("P46 accepted the original code and opened the next scripted detail.")
+    elif args.santini_report:
+        def loaded(page):
+            return content().lower().count(f"loaded detail {page}.pcx")
+
+        click(130, 182)
+        wait_for(lambda: loaded("c31z1a"))
+        verify((430, 240), (290, 240))
+        click(290, 240)
+        wait_for(lambda: re.search(r"movie pm331ic\.ssk displayed .* completed", content().lower()), timeout=55)
+        focus_game()
+        assert not loaded("c31z1b")
+        for page in ("c31z1b", "c31z1c"):
+            click(430, 240)
+            wait_for(lambda: loaded(page))
+        verify((430, 140), (430, 240))
+        click(430, 140)
+        assert loaded("c31z1a") == 1, "The page turned instead of recording the clue"
+        click(430, 140)
+        wait_for(lambda: loaded("c31z1a") == 2)
+        click(32, 50)
+        wait_for(lambda: loaded("c31z0b") + loaded("c31z0a") >= 2)
+        click(130, 196)
+        wait_for(lambda: loaded("c31z2"))
+        click(245, 180)
+        wait_for(lambda: re.search(r"movie pm331ie\.ssk displayed .* completed", content().lower()), timeout=55)
+        focus_game()
+        click(32, 50)
+        wait_for(lambda: loaded("c31z0b") + loaded("c31z0a") >= 3)
+        click(32, 50)
+        assert p.wait(timeout=12) == 0
+        assert "verified the Santini casefile conversation, recorded clue and both destinations" in content()
+        print("Santini's original file tabs, overlapping hotspots, three pages, clue and both destinations verified.")
     elif args.tower_panels:
         # Hit points and visible sprite samples from the six P35_B*.BBM masks.
         points = ((252, 66), (334, 67), (417, 70), (260, 196), (335, 309), (403, 191))

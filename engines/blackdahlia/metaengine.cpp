@@ -23825,6 +23825,17 @@ Common::Error BlackDahliaEngine::run() {
 			result = Common::Error(Common::kUnknownError, "Impossibile aprire il bastone e raccogliere la sua mappa.");
 		else
 			debug(1, "Black Dahlia: verified selecting and reopening P67, candycane and collecting the map from the inventory");
+	} else if (bootMode == 203) {
+		const auto section = readDiscSection(data, 5);
+		AgesScript script;
+		const auto *index = !section.empty() && loadAgesScript(data, Common::Path("BDAHLIA/SCRIPT/C31A.AEX"), script) ?
+		                    script.findDetail(0x23d4) : nullptr;
+		if (!index || !showPagedDocument(data, section, script, *index, false) ||
+		    !_sceneFlags.getValOrDefault("pm331ic") || !_sceneFlags.getValOrDefault("vo331a") ||
+		    !_flags.getValOrDefault(53) || !_flags.getValOrDefault(54))
+			result = Common::Error(Common::kUnknownError, "Il fascicolo di Santini non ha sbloccato le due destinazioni.");
+		else
+			debug(1, "Black Dahlia: verified the Santini casefile conversation, recorded clue and both destinations");
 	} else if (bootMode == 202) {
 		const auto section = readDiscSection(data, 5);
 		if (section.empty() || !showTowerButtons(data, section, _flags, 232, false) || !_flags.getValOrDefault(232))

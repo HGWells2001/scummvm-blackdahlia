@@ -1321,3 +1321,9 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - I filmati `.TSH` ora usano il canale Voci come i filmati Smacker. Il cursore Musica controlla le tracce di sottofondo. Il motore conserva il livello inciso nelle tracce PCM originali.
 - Con `-MovieAudio`, SDL disk ha registrato silenzio sulla vecchia build con musica a zero e voci attive in `%TEMP%/blackdahlia-tests-f6fedc1fe2cd4eefa6f022bd94d69fa3`. La build corretta ha emesso audio con la stessa impostazione e silenzio con i volumi invertiti, completando il filmato in entrambi i casi.
 - La build Windows Release x64 ha superato rilevamento, prova dell'uscita audio e modi 6, 9, 127 e 179 in `%TEMP%/blackdahlia-tests-e120361dd66f46fe8ed8dee849f31133`. Le regressioni includono l'apertura completa, il colloquio Smacker con Helen e il filmato della rotazione riprodotto fino alla fine dopo il rilascio del mouse.
+
+## Parte interattiva del rapporto di Santini
+
+- Lo screenshot corrisponde a C31Z1C.PCX, la terza pagina del rapporto in C31A. Il confronto con gli hotspot AGES e l'eseguibile italiano ha confermato il clic sul testo in alto, il cambio del cursore e l'assenza di un'etichetta. Dopo il clic l'indizio VO331A si disattiva e libera la parte sovrapposta del bordo usato per sfogliare.
+- Il modo 203 in SDL Surface ha verificato il puntatore, i due colloqui, le tre pagine, il clic sull'indizio, il ritorno all'indice e i flag 53 e 54. Log in `%TEMP%/blackdahlia-live-cursor-n1wyxnio`. La prova esercita il comportamento già presente nel motore.
+- La build Windows Release x64 ha superato rilevamento e modi 7 e 54. Il modo 54 ha verificato tutte le 19 schede, il colloquio su Hess e lo sblocco della torre C40. Log in `%TEMP%/blackdahlia-tests-f7255104116a4771ae33cafe98879936`.
