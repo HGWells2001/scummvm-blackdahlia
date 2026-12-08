@@ -80,6 +80,16 @@ foreach ($mode in $Modes) {
     if ($mode -eq 179 -and !(Select-String -LiteralPath $log -Pattern 'IAVF .*JPSPINEE\.TSH completed' -Quiet)) {
         throw "The panorama spin movie did not finish after button release. Logs: $testDirectory"
     }
+    if ($mode -eq 197) {
+        foreach ($detail in -1, 11) {
+            if (!(Select-String -LiteralPath $log -SimpleMatch "opened inventory from P21 face 3 detail $detail" -Quiet)) {
+                throw "P21 did not open the inventory from detail $detail. Logs: $testDirectory"
+            }
+        }
+        if (@(Select-String -LiteralPath $log -SimpleMatch 'opened the original INVENTOR.PCX inventory').Count -ne 2) {
+            throw "P21 did not show the inventory twice. Logs: $testDirectory"
+        }
+    }
     if ($mode -eq 185 -and @(Select-String -LiteralPath $log -SimpleMatch 'verified both documents inside the office cabinet').Count -ne 4) {
         throw "The cabinet and its documents did not open twice in both office variants. Logs: $testDirectory"
     }

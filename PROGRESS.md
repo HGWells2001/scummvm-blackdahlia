@@ -1236,3 +1236,9 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 
 - Selezionare il bastone apre ora P67 nel pannello dell'inventario. Il codice `candycane` sblocca il meccanismo e riproduce INV35WIN. La mappa si raccoglie dal dettaglio originale dopo lo sblocco. Gli indirizzi del selettore italiano sono in `docs/ages-expressions.md`.
 - Il modo 196 ha inviato i clic sulla voce di inventario, annullato con Esc, riaperto il bastone e digitato il codice. Ha poi verificato il filmato completo e la raccolta della mappa. Build Windows Release x64, rilevamento, modo 20 e avvio da salvataggio in `%TEMP%/blackdahlia-tests-337c90326b1644259053ebe099ee40cb`. Le regressioni P67 e codici, modi 107 e 194, sono in `%TEMP%/blackdahlia-tests-ec51250091e7460b9422fb8a00612c13`.
+
+## Inventario alla tavola rotonda
+
+- P21 accetta la scorciatoia configurata per l'inventario e la voce Inventario della barra originale. Tornando dall'inventario si ritrovano la stessa faccia, il dettaglio corrente e lo stato dei cassetti. I riferimenti del PE italiano sono in `docs/ages-expressions.md`.
+- Build Windows Release x64, rilevamento, avvio da salvataggio e modi 7, 20, 194 e 197 superati. Il modo 197 verifica l'apertura con I sulla tavola, il clic nella barra dal dettaglio centrale e la ripresa del puzzle. Log in `%TEMP%/blackdahlia-tests-0b12bc9925ab4625b2b6da18fb74a197`.
+- Il modo 49 ha completato il reset, la soluzione manuale dei cassetti, la cartolina di CD3A e l'arrivo a C30A con i filmati originali. Log in `%TEMP%/blackdahlia-tests-5d589c080d7344cb9337680a1ad0c87a`.

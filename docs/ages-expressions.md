@@ -285,6 +285,8 @@ Il comando 100 a `0x41ae41` dà precedenza a 256, poi a 257. Imposta rispettivam
 
 C23C/N2 chiama il comando 21 a `0x0f90` per il flag 115. Nel PE Windows il dispatcher `0x40781c` chiama `0x420ab0`. L'ordine nell'array `0x497ae8` viene confrontato a `0x4216ef`. La chiusura azzera l'ordine a `0x421719`. L'array `0x497b40` contiene le coordinate delle quattro viste. Il primo accesso al cassetto 10 riproduce JP223B e imposta 360.
 
+Nel PE italiano con SHA256 `df9a2634e3f6403d37a019a28b2a16ea53e66fbbdbd1fb647fb29cde810c9c43`, P21 inoltra la scorciatoia configurata al selettore a `0x421157` e la richiesta della barra al dispatcher a `0x421176`, con maschera `0x1a`. La voce Inventario passa da `0x415e95` al selettore originale. Dopo la chiamata P21 riprende a `0x42117b` mantenendo la faccia e l'ordine locali. Il porting richiama lo stesso inventario usato nei dettagli e conserva anche la vista ravvicinata.
+
 CD3A riproduce CIN328A, sostituisce la pagina con C28Z1 a `0x0900` e attende un secondo prima di VO328B. Il blocco nominato start contiene direttamente l'area cliccabile a `0x0956`. La scelta imposta il flag 136, riproduce CIN328A2 e passa a C30A. Nell'edizione locale il filmato CIN328A2 è in formato SSK.
 
 ### Colloqui e libro all'inizio di CD3A

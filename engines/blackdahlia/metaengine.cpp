@@ -12517,6 +12517,12 @@ bool BlackDahliaEngine::showMuseumDrawers(Common::FSDirectory &data, const Commo
 		updateSceneMusic();
 		Common::Event event;
 		while (_eventMan->pollEvent(event)) {
+			if (requestDetailInventory(data, event)) {
+				code.reset();
+				debug(1, "Black Dahlia: opened inventory from P21 face %u detail %d", side, closeup);
+				chooseInventoryItem(data, flags);
+				continue;
+			}
 			if (code.feed(event)) {
 				flags[flag] = true;
 				return true;
@@ -23347,6 +23353,33 @@ Common::Error BlackDahliaEngine::run() {
 			result = Common::Error(Common::kUnknownError, "Impossibile aprire il bastone e raccogliere la sua mappa.");
 		else
 			debug(1, "Black Dahlia: verified selecting and reopening P67, candycane and collecting the map from the inventory");
+	} else if (bootMode == 197) {
+		const Common::Path section = readDiscSection(data, 4);
+		_flags[100] = true;
+		const auto key = [&](Common::KeyCode code, uint16 ascii = 0) {
+			Common::Event event;
+			event.type = Common::EVENT_KEYDOWN;
+			event.kbd = Common::KeyState(code, ascii);
+			_eventMan->pushEvent(event);
+		};
+		const auto mouse = [&](Common::EventType type, int x, int y) {
+			Common::Event event;
+			event.type = type;
+			event.mouse = Common::Point(x, y);
+			_eventMan->pushEvent(event);
+		};
+		key(Common::KEYCODE_i, 'i');
+		key(Common::KEYCODE_ESCAPE);
+		mouse(Common::EVENT_LBUTTONUP, 312, 201);
+		mouse(Common::EVENT_RBUTTONUP, 320, 240);
+		mouse(Common::EVENT_LBUTTONDOWN, 320, 197);
+		mouse(Common::EVENT_LBUTTONUP, 320, 197);
+		key(Common::KEYCODE_ESCAPE);
+		for (const char *letter = "arthur"; *letter; ++letter)
+			key(static_cast<Common::KeyCode>(*letter), *letter);
+		key(Common::KEYCODE_ESCAPE);
+		if (!showMuseumDrawers(data, section, _flags, 115, false) || !_flags.getValOrDefault(115))
+			result = Common::Error(Common::kUnknownError, "Impossibile riprendere P21 dopo l'inventario.");
 	} else if (bootMode == 190) {
 		for (uint16 flag = 20; flag <= 24; ++flag)
 			_flags[flag] = true;
