@@ -1315,3 +1315,9 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - Il passaggio sui sei pannelli cambia soltanto il puntatore. Il tasto sinistro abbassa il pannello sotto il puntatore. Il rilascio sullo stesso pannello registra un passo e un rilascio fuori annulla la pressione. P3A e P3B contengono lo stesso pacchetto P35, verificato con SHA-256.
 - Il modo 202 con `--tower-panels` ha verificato l'aspetto a riposo e in pressione, l'annullamento tramite trascinamento e la soluzione col mouse in `%TEMP%/blackdahlia-live-cursor-_vvgsi2w` (SDL Surface) e `%TEMP%/blackdahlia-live-cursor-_tatzji2` (OpenGL). Il confronto con il PE italiano è statico e documentato nelle note AGES.
 - La build Windows Release x64 ha superato il rilevamento, il modo 20 con l'avvio da salvataggio e il modo 56 con il trasferimento da C40 a C41A in `%TEMP%/blackdahlia-tests-8cb364f3eddd419085c8dd231eed0f37`. I modi 7 e 13 hanno verificato gli eventi AGES e la prima mappa in `%TEMP%/blackdahlia-tests-0a01cd241b3b4d999e2b85491e88fd29`.
+
+## Volume dei filmati IAVF
+
+- I filmati `.TSH` ora usano il canale Voci come i filmati Smacker. Il cursore Musica controlla le tracce di sottofondo. Il motore conserva il livello inciso nelle tracce PCM originali.
+- Con `-MovieAudio`, SDL disk ha registrato silenzio sulla vecchia build con musica a zero e voci attive in `%TEMP%/blackdahlia-tests-f6fedc1fe2cd4eefa6f022bd94d69fa3`. La build corretta ha emesso audio con la stessa impostazione e silenzio con i volumi invertiti, completando il filmato in entrambi i casi.
+- La build Windows Release x64 ha superato rilevamento, prova dell'uscita audio e modi 6, 9, 127 e 179 in `%TEMP%/blackdahlia-tests-e120361dd66f46fe8ed8dee849f31133`. Le regressioni includono l'apertura completa, il colloquio Smacker con Helen e il filmato della rotazione riprodotto fino alla fine dopo il rilascio del mouse.

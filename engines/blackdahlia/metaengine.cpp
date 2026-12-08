@@ -22372,7 +22372,7 @@ bool BlackDahliaEngine::playIavf(Common::FSDirectory &data, const Common::Path &
 		flags |= Audio::FLAG_STEREO;
 
 	Audio::SoundHandle handle;
-	_mixer->playStream(Audio::Mixer::kMusicSoundType, &handle,
+	_mixer->playStream(Audio::Mixer::kSpeechSoundType, &handle,
 	                   Audio::makeRawStream(movie.audio.data(), movie.audio.size(), movie.sampleRate,
 	                                        flags, DisposeAfterUse::NO));
 	const uint32 start = getTotalPlayTime();

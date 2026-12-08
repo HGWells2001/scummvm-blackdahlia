@@ -7,7 +7,8 @@ param(
     [string]$SaveFixture,
     [switch]$OriginalVideo,
     [int[]]$Modes = @(7, 12),
-    [int]$TimeoutSeconds = 600
+    [int]$TimeoutSeconds = 600,
+    [switch]$MovieAudio
 )
 $ErrorActionPreference = 'Stop'
 $Engine = (Resolve-Path -LiteralPath $Engine).Path
@@ -46,6 +47,44 @@ if (!(Select-String -LiteralPath $detection -Pattern '^blackdahlia:blackdahlia')
     throw "Game detection failed. Logs: $testDirectory"
 }
 Write-Output 'Game detection passed.'
+if ($MovieAudio) {
+    # SDL's disk backend captures mixer output without requiring an audio device.
+    $env:SDL_AUDIODRIVER = 'disk'
+    try {
+        foreach ($speech in 192, 0) {
+            $music = 192 - $speech
+            $captureConfig = Join-Path $testDirectory "movie-speech-$speech.ini"
+            $captureLog = Join-Path $testDirectory "movie-speech-$speech.log"
+            $env:SDL_DISKAUDIOFILE = Join-Path $testDirectory "movie-speech-$speech.raw"
+            Get-Content -LiteralPath $config | Set-Content -LiteralPath $captureConfig -Encoding ascii
+            @("music_volume=$music", "speech_volume=$speech") | Add-Content -LiteralPath $captureConfig -Encoding ascii
+            $null = Invoke-Engine @("--path=`"$GameData`"", '--gfx-mode=opengl', '--debuglevel=1', '--no-console',
+                "--config=`"$captureConfig`"", "--savepath=`"$testDirectory`"", "--logfile=`"$captureLog`"",
+                '--boot-param=179', 'blackdahlia') "movie-speech-$speech.txt"
+            if (!(Select-String -LiteralPath $captureLog -Pattern 'IAVF .*JPSPINEE\.TSH completed' -Quiet)) {
+                throw "The film did not finish in the audio test. Logs: $testDirectory"
+            }
+            $samples = [IO.File]::ReadAllBytes($env:SDL_DISKAUDIOFILE)
+            if ($samples.Length -lt 4096) {
+                throw "SDL did not capture the mixer output. Logs: $testDirectory"
+            }
+            $audible = $false
+            foreach ($sample in $samples) {
+                if ($sample -ne 0) {
+                    $audible = $true
+                    break
+                }
+            }
+            if ($audible -ne ($speech -gt 0)) {
+                throw "IAVF playback did not follow speech volume $speech with music volume $music. Logs: $testDirectory"
+            }
+        }
+        Write-Output 'IAVF audio follows speech volume independently of music.'
+    } finally {
+        $env:SDL_AUDIODRIVER = 'dummy'
+        $env:SDL_DISKAUDIOFILE = $null
+    }
+}
 foreach ($mode in $Modes) {
     $log = Join-Path $testDirectory "mode-$mode.log"
     $null = Invoke-Engine @("--path=`"$GameData`"", '--gfx-mode=opengl', '--debuglevel=1', '--no-console',

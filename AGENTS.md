@@ -190,6 +190,7 @@
 
 - Dopo modifiche alla rotazione continua, esegui il modo 8 e tools/test-document-cursor.py con --panorama-spin. Il modo interattivo 176 rilascia il tasto appena parte JPSPINEE, verifica che il filmato finisca in entrambe le direzioni e controlla il puntatore al ritorno. Dopo modifiche a L11 esegui anche --fire-escape-window e il modo 102 o la sequenza continua 168. Usa tools/inspect-panorama-projection.py con il PE italiano per ripetere il confronto della tabella di campionamento.
 - Il modo 179 mette in coda il rilascio del mouse prima di avviare lo stesso riproduttore usato dal panorama. La prova automatica richiede che JPSPINEE arrivi alla fine.
+- Dopo cambiamenti al volume dei filmati, aggiungi `-MovieAudio` a `tools/test-engine.ps1`. Il backend SDL disk cattura l'uscita del mixer di JPSPINEE con musica a zero e voci attive, poi con i volumi invertiti. Conserva le catture PCM fuori dal repository.
 
 - I modi 168–172 riprendono da blackdahlia.051 con -SaveFixture e continuano fino a CIN623. Usano gli indizi ottenuti dal modo precedente. Il 169 richiede due viaggi dopo CIN608B per il lasciapassare. I modi 168, 169, 170 e 171 scrivono rispettivamente .050, .049, .048 e .047. Usa almeno 1250 secondi per includere i filmati lunghi di ciascun passaggio.
 

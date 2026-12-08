@@ -553,6 +553,10 @@ Il PE italiano registra la destinazione in `SmackToBuffer` a `0x412b74` e `0x44c
 
 La resa predefinita usa le righe duplicate prodotte dal decodificatore condiviso. L'opzione ScummVM «Resa video originale» applica le righe alternate ai filmati di scena Smacker e ai segmenti IAVF con interlacciamento verticale. Il modo 6 confronta i pixel con entrambe le impostazioni e verifica anche un filmato progressivo. Restano da confrontare le transizioni che nell'originale conservano un contenuto sotto il filmato e gli artefatti già presenti nella sorgente.
 
+### Volume dei filmati
+
+I filmati Smacker e la traccia PCM dei filmati IAVF (`.TSH`) passano per il volume delle voci in ScummVM. BDMUS e il cursore Musica restano sul canale della musica. Nelle risorse italiane il livello RMS dell'intera traccia è di circa −15,8 dBFS per BDINTRO, −23,3 per JPSPINEE e −28,6 per JP102A, con picchi vicini a 0 dBFS in tutti e tre i casi. Il motore conserva le differenze di livello incise nei dati. La prova `-MovieAudio` cattura l'uscita del mixer con i due volumi impostati separatamente e verifica che la riproduzione arrivi alla fine in entrambi i casi.
+
 ### Barra di gioco
 
 Il PE italiano centra TB0.BBM a `0x415954–0x415977` e limita il pannello al rettangolo dello schermo. La registrazione degli hotspot aggiunge 21 a Y a `0x415a56` e 14 a X a `0x415a79`, passando poi alla riga successiva con un incremento verticale di 18 a `0x415aac`. Le immagini TB1–TB8 misurano 88×18 pixel. Sovrapporle al pannello a (14, 21) copre per intero le scritte corrispondenti. L'origine invertita lasciava affiorare le scritte sottostanti e spostava le zone di clic.
