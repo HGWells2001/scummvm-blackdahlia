@@ -219,7 +219,9 @@ L'ultimo nottolino assegna 202 a `0x42017c`. Il porting registra anche 223 per r
 
 ### Ceneri di C16A e riapertura del dialogo di C13A
 
-Le assegnazioni CD passano da `0x419150` a `0x403fe9` e consultano DISKGEOG.DEF. Una chiave senza corrispondenza mantiene la sezione corrente. In C16A il filmato di camminata C16W12 usa le opzioni di presentazione del record `0x1b` a `0x0a23`. Il dettaglio delle ceneri usa `0x1c` a `0x1243` per CIN2D1B e annota la voce 322 dopo il dettaglio delle rune. La scelta a `0x1cc1` in C13A richiede CIN2D1B e BS213IB prima di impostare 33. Il modo 32 verifica questa catena. MUSIC=FADE imposta i valori letti a `0x412231` e `0x41224b`. La dissolvenza resta da implementare.
+Le assegnazioni CD passano da `0x419150` a `0x403fe9` e consultano DISKGEOG.DEF. Una chiave senza corrispondenza mantiene la sezione corrente. In C16A il filmato di camminata C16W12 usa le opzioni di presentazione del record `0x1b` a `0x0a23`. Il dettaglio delle ceneri usa `0x1c` a `0x1243` per CIN2D1B e annota la voce 322 dopo il dettaglio delle rune. La scelta a `0x1cc1` in C13A richiede CIN2D1B e BS213IB prima di impostare 33. Il modo 32 verifica questa catena e la ripresa della musica dopo CIN2D1B.
+
+Nel PE italiano, `MUSIC=FADE` registra i parametri a `0x4192c6` e `0x4192d4`. Le routine dei filmati li leggono a `0x412231` e `0x41323a` e azzerano la richiesta all'uscita a `0x41274b` e `0x4137f2`. Il chiamante salva i livelli del sottofondo a `0x417627` e li ripristina a `0x417709` quando l'opzione di ripristino è attiva. I record a `C16A:0x1227` e `C19A:0x1702` impostano 25 secondi di attesa e 5 di dissolvenza prima dei filmati. Il porting limita la dissolvenza a quel filmato e conserva la traccia durante la riproduzione.
 
 ### C15A e CD2B
 

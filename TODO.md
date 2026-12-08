@@ -28,7 +28,7 @@
 
 - [ ] Verificare visivamente il posizionamento originale dei controlli di P15 e il percorso continuo fino all'uso del dente. Sono collaudati la chiave della cassettiera, il nuovo tentativo dopo un annullamento e il recupero del dente.
 
-- [ ] Collaudare da C12A a C15A tramite la mappa. Il modo 32 verifica le ceneri, il taccuino e lo sblocco di C15A. Completare il confronto della dissolvenza MUSIC=FADE. Il modo 41 verifica i dialoghi DW215IB, DW215IC e DW215ID.
+- [ ] Collaudare da C12A a C15A tramite la mappa. Il modo 32 verifica le ceneri, il taccuino, lo sblocco di C15A e il ripristino della musica dopo CIN2D1B. Resta il confronto della curva di dissolvenza. Il modo 41 verifica i dialoghi DW215IB, DW215IC e DW215ID.
 
 - [ ] Verificare gli altri dettagli dello studio e confrontarne la resa con l'originale. I modi 132 e 133 verificano i prerequisiti di CD2B durante la partita, la cassaforte, il fascicolo e il passaggio a C12B.
 

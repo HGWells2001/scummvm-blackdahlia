@@ -25,7 +25,7 @@
 - I modi 33 e 34 verificano P15 e la raccolta del dente. Il modo 34 recupera prima la cassetta e la chiave attraverso l'inventario. Usa almeno 160 secondi.
 - Il modo 191 riproduce una chiave bloccata dopo un tentativo interrotto. Su Windows usa `tools/test-document-cursor.py SCUMMVM_EXE GAME_DATA surfacesdl --dresser-key` per annullare, riusare la chiave dalla barra di gioco e prendere il dente.
 
-- Il modo 32 verifica C13A, la visita a C16A, le ceneri, il taccuino e lo sblocco di C15A. Usa un timeout di 600 secondi.
+- Il modo 32 verifica C13A, la visita a C16A, le ceneri, il taccuino, il ripristino di BDMUS02 dopo CIN2D1B e lo sblocco di C15A. Usa un timeout di 600 secondi.
 
 - Il modo 35 verifica l'arrivo a C15A, DW215IA, DW215PC e il trasferimento CD2B fino a C15B/N2. Usa un timeout di almeno 340 secondi.
 

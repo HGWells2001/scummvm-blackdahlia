@@ -317,6 +317,8 @@ private:
 	void showSceneDetails(Common::FSDirectory &data, const Common::Array<Common::Path> &details);
 	bool playSceneMovie(Common::FSDirectory &data, const Common::Path &path, Common::Point *lastOrigin = nullptr,
 	                    const Common::String &subtitle = {}, const InventoryMovieFrame *inventoryFrame = nullptr);
+	bool playSmackerMovie(Common::FSDirectory &data, const Common::Path &path, Common::Point *lastOrigin,
+	                      const Common::String &subtitle, uint subtitleFrame, const InventoryMovieFrame *inventoryFrame);
 	bool playPanoramaSpinMovie(Common::FSDirectory &data);
 	bool playTransitionMovies(Common::FSDirectory &data, const Common::Array<Common::Path> &movies);
 	bool browsePanoramas(Common::FSDirectory &data, bool verifyOnly);
@@ -621,6 +623,7 @@ private:
 	Video::SmackerDecoder _sceneMusic;
 	Common::Path _sceneMusicPath;
 	uint32 _sceneMusicFadeStart = 0;
+	bool _sceneMusicFadeInMovie = false;
 	uint32 _sceneMusicFadeDelay = 0;
 	uint32 _sceneMusicFadeDuration = 0;
 	byte _sceneMusicFadeVolume = 0;
@@ -1784,6 +1787,17 @@ bool BlackDahliaEngine::consumeLoadedGame(Common::FSDirectory &data, AgesPanoram
 		if (!ambient)
 			return false;
 	}
+	const auto scene = saved->panorama.script.baseName();
+	if (saved->music.empty() && saved->panorama.media.getParent().equalsIgnoreCase("P2A/") &&
+	    (saved->scenes.getValOrDefault("cin2d1b") || saved->scenes.getValOrDefault("cin2d1c")) &&
+	    (scene.equalsIgnoreCase("c13a.aex") || scene.equalsIgnoreCase("c15a.aex") ||
+	     scene.equalsIgnoreCase("c16a.aex") || scene.equalsIgnoreCase("c17a.aex") ||
+	     scene.equalsIgnoreCase("c18a.aex") || scene.equalsIgnoreCase("c19a.aex"))) {
+		saved->music = findSceneFile(data, Common::Path("P2A/MUSIC"), "bdmus02.smk", false);
+		if (!saved->music.empty())
+			debug(1, "Black Dahlia: recovered BDMUS02 from a save affected by the movie fade");
+	}
+	_sceneMusicFading = false;
 	if (saved->music != _sceneMusicPath) {
 		_sceneMusic.close();
 		_sceneMusicPath = Common::Path();
@@ -1795,6 +1809,7 @@ bool BlackDahliaEngine::consumeLoadedGame(Common::FSDirectory &data, AgesPanoram
 			_sceneMusic.start();
 		}
 	}
+	_sceneMusic.setVolume(Audio::Mixer::kMaxChannelVolume);
 	_mixer->stopHandle(_sceneAmbient);
 	_sceneAmbientPath = Common::move(saved->ambient);
 	_sceneAmbientVolume = saved->ambientVolume;
@@ -2386,7 +2401,6 @@ bool BlackDahliaEngine::applyLightingAction(Common::FSDirectory &data, const Com
 void BlackDahliaEngine::startMusicFade(uint16 delay, uint16 duration) {
 	if (!_sceneMusic.isPlaying())
 		return;
-	_sceneMusicFadeStart = getTotalPlayTime();
 	_sceneMusicFadeDelay = uint32(delay) * 1000;
 	_sceneMusicFadeDuration = uint32(duration) * 1000;
 	_sceneMusicFadeVolume = _sceneMusic.getVolume();
@@ -2396,15 +2410,11 @@ void BlackDahliaEngine::startMusicFade(uint16 delay, uint16 duration) {
 void BlackDahliaEngine::updateSceneMusic() {
 	if (!_sceneMusic.isPlaying())
 		return;
-	if (_sceneMusicFading) {
+	if (_sceneMusicFading && _sceneMusicFadeInMovie) {
 		const uint32 elapsed = getTotalPlayTime() - _sceneMusicFadeStart;
 		if (elapsed >= _sceneMusicFadeDelay + _sceneMusicFadeDuration) {
-			_sceneMusic.close();
-			_sceneMusicPath.clear();
-			_sceneMusicFading = false;
-			return;
-		}
-		if (elapsed >= _sceneMusicFadeDelay) {
+			_sceneMusic.setVolume(0);
+		} else if (elapsed >= _sceneMusicFadeDelay) {
 			const auto timeLeft = _sceneMusicFadeDelay + _sceneMusicFadeDuration - elapsed;
 			_sceneMusic.setVolume(_sceneMusicFadeVolume * timeLeft / _sceneMusicFadeDuration);
 		}
@@ -3883,9 +3893,23 @@ bool BlackDahliaEngine::playSceneMovie(Common::FSDirectory &data, const Common::
                                        const Common::String &subtitle, const InventoryMovieFrame *inventoryFrame) {
 	const uint subtitleFrame = _subtitleFrame;
 	_subtitleFrame = 1;
-	if (path.baseName().hasSuffixIgnoreCase(".tsh"))
-		return playIavf(data, path, lastOrigin, subtitle, subtitleFrame, inventoryFrame);
+	_sceneMusicFadeInMovie = _sceneMusicFading;
+	if (_sceneMusicFadeInMovie)
+		_sceneMusicFadeStart = getTotalPlayTime();
+	const bool played = path.baseName().hasSuffixIgnoreCase(".tsh") ?
+	                    playIavf(data, path, lastOrigin, subtitle, subtitleFrame, inventoryFrame) :
+	                    playSmackerMovie(data, path, lastOrigin, subtitle, subtitleFrame, inventoryFrame);
+	if (_sceneMusicFadeInMovie) {
+		_sceneMusicFadeInMovie = _sceneMusicFading = false;
+		_sceneMusic.setVolume(_sceneMusicFadeVolume);
+		debug(1, "Black Dahlia: restored background music after %s", path.baseName().c_str());
+	}
+	return played;
+}
 
+bool BlackDahliaEngine::playSmackerMovie(Common::FSDirectory &data, const Common::Path &path, Common::Point *lastOrigin,
+                                         const Common::String &subtitle, uint subtitleFrame,
+                                         const InventoryMovieFrame *inventoryFrame) {
 	Video::SmackerDecoder decoder;
 	decoder.setSoundType(Audio::Mixer::kSpeechSoundType);
 	if (!openSmacker(data, path, decoder))
@@ -13515,6 +13539,14 @@ bool BlackDahliaEngine::verifyC13Dialogue(Common::FSDirectory &data, bool contin
 	const auto section = readDiscSection(data, 3);
 	if (section.empty())
 		return false;
+	if (!continuous) {
+		const auto music = findSceneFile(data, section.appendComponent("MUSIC"), "bdmus02.smk", false);
+		_sceneMusic.setSoundType(Audio::Mixer::kMusicSoundType);
+		if (music.empty() || !openSmacker(data, music, _sceneMusic) || !_sceneMusic.getAudioTrackCount())
+			return false;
+		_sceneMusicPath = music;
+		_sceneMusic.start();
+	}
 	const auto arrive = [&](const char *name, const char *from, const Common::Point &photo, AgesPanorama &current) {
 		Common::String selected;
 		if (continuous && (!showWorldMap(data, from, selected, &photo) || !selected.equalsIgnoreCase(name)))
@@ -13580,8 +13612,13 @@ bool BlackDahliaEngine::verifyC13Dialogue(Common::FSDirectory &data, bool contin
 	    !supportsViewHotspot(house, *inside, ashes))
 		return false;
 	registerViewHotspot(house, *inside, ashes, interior);
+	const auto backgroundMusic = _sceneMusicPath;
+	const auto backgroundVolume = _sceneMusic.getVolume();
 	if (!runViewCalls(data, section, house, *inside, ashes, interior, {}, true) ||
 	    !_sceneFlags.getValOrDefault("cin2d1b") || _notebook.size() != notesBefore + 1)
+		return false;
+	if (!backgroundMusic.empty() && (!_sceneMusic.isPlaying() || _sceneMusicPath != backgroundMusic ||
+	                                 _sceneMusic.getVolume() != backgroundVolume || _sceneMusicFading))
 		return false;
 	if (continuous) {
 		const uint floorboard = 2;
