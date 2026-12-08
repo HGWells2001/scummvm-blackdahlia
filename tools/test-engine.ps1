@@ -65,6 +65,7 @@ foreach ($mode in $Modes) {
             'opened original inventory page inv11a.pcx',
             'movie inv21b1.smk displayed',
             'movie inv21b2.smk displayed',
+            'opened original inventory page INV27.PCX',
             'movie inv28a.smk displayed 31 frames',
             'opened original inventory page inv30g.pcx',
             'movie inv33a.smk displayed',

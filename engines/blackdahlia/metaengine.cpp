@@ -8037,6 +8037,21 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 			loadArt(objects.appendComponent("INV48A.PCX"));
 			return;
 		}
+		if (item == 127) {
+			// INV27 has no AGES media. Show its original print until P26's folding runtime is available.
+			Image::PCXDecoder invitation;
+			if (loadSceneImage(data, objects.appendComponent("INV27.PCX"), invitation, true, 512)) {
+				const auto &source = *invitation.getSurface();
+				const int height = MIN<int>(source.h, previewArea.height());
+				const int width = MIN<int>(source.w * height / source.h, previewArea.width());
+				const int scaledHeight = source.h * width / source.w;
+				Graphics::ManagedSurface page(width, scaledHeight, source.format);
+				page.blitFrom(source, Common::Rect(source.w, source.h), Common::Rect(width, scaledHeight));
+				copyPreview(*page.surfacePtr(), invitation.getPalette().data());
+				debug(1, "Black Dahlia: opened original inventory page INV27.PCX");
+			}
+			return;
+		}
 		if (item == 137) {
 			loadArt(Common::Path("BDAHLIA/INTERFAC/WMAP/WMAP5A.PCX"));
 			return;
@@ -23162,11 +23177,15 @@ bool BlackDahliaEngine::runExtendedDiagnostics(Common::FSDirectory &data, int bo
 		    {105, 240, Common::EVENT_MOUSEMOVE}, {105, 240}, {84, 280}, {567, 451}};
 		const Common::Array<InventoryTestInput> fullGrip = {{105, 220, Common::EVENT_LBUTTONDOWN},
 		    {105, 285, Common::EVENT_MOUSEMOVE}, {105, 285}, {84, 280}, {250, 230}, {567, 451}};
+		const Common::Array<InventoryTestInput> invitation = {{529, 42}, {529, 28}, {567, 415}};
+		AgesFlags invitationFlags;
+		invitationFlags[127] = invitationFlags[128] = true;
 		AgesFlags revolverFlags;
 		revolverFlags[100] = true;
 		if (chooseInventoryItem(data, revolverFlags, {}, &partialGrip) || revolverFlags.getValOrDefault(126) ||
 		    chooseInventoryItem(data, revolverFlags, {}, &fullGrip) || !revolverFlags.getValOrDefault(126) ||
 		    chooseInventoryItem(data, _flags, {}, &clicks) ||
+		    chooseInventoryItem(data, invitationFlags, {}, &invitation) != 127 || !invitationFlags.getValOrDefault(127) ||
 		    chooseInventoryItem(data, casketFlags, {}, &lockedCasket) ||
 		    casketFlags.getValOrDefault(119) || casketFlags.getValOrDefault(114) || casketFlags.getValOrDefault(223) ||
 		    !appendLockboxTestInputs(data, casket) ||

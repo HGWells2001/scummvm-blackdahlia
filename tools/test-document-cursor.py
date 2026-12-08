@@ -43,6 +43,7 @@ fixtures.add_argument("--dialogue", action="store_true", help="test the original
 fixtures.add_argument("--subtitles", action="store_true", help="test the subtitles of the original library interview")
 fixtures.add_argument("--inventory-scroll", action="store_true", help="test the original inventory list and scroll buttons")
 fixtures.add_argument("--inventory-pages", action="store_true", help="test the tall inventory pages and their original hot spots")
+fixtures.add_argument("--invitation-save", type=pathlib.Path, help="check the inventory invitation from Black Dahlia slot 064")
 fixtures.add_argument("--inventory-revolver", action="store_true", help="test all grip frames and retrieve the original inventory key")
 fixtures.add_argument("--office-cabinet", action="store_true", help="use the revolver safety on the original office cabinet")
 fixtures.add_argument("--revolver-drawer", action="store_true", help="move the original P0 sheet to reveal the revolver")
@@ -120,6 +121,10 @@ elif args.bellhop_door_save:
 elif args.finale_save:
     shutil.copyfile(args.finale_save, work / "blackdahlia.047")
     startup = "-x47"
+    ready = "loaded 3 original mouse cursors"
+elif args.invitation_save:
+    shutil.copyfile(args.invitation_save, work / "blackdahlia.064")
+    startup = "-x64"
     ready = "loaded 3 original mouse cursors"
 elif args.dialogue:
     startup = "--boot-param=122"
@@ -1000,6 +1005,25 @@ try:
         click(567, 451)
         assert p.wait(timeout=8) == 0
         print("Original revolver grip, hit mask and key pickup verified.")
+    elif args.invitation_save:
+        move(320, 240)
+        key(ord("I"))
+        wait_for(lambda: "opened the original INVENTOR.PCX inventory" in content())
+        marker = "opened original inventory page INV27.PCX"
+        for row in range(24):
+            if marker in content():
+                break
+            click(540, 27 + row * 14)
+            time.sleep(0.15)
+        wait_for(lambda: marker in content())
+        move(510, 398)
+        invitation = capture()
+        invitation.save(work / "invitation.png")
+        bounds = (*position(24, 0), *position(476, 452))
+        artwork = invitation.crop(bounds)
+        assert sum(max(pixel) > 32 for pixel in artwork.getdata()) > artwork.width * artwork.height // 5, "Invitation preview is blank"
+        click(565, 451)
+        print("Original invitation artwork verified from the saved game.")
     elif args.inventory_pages:
         image_area = (*position(10, 10), *position(450, 445))
 

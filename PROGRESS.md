@@ -1287,3 +1287,10 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - Il modo 122 mostra le scelte di Merylo sotto il filmato originale. La prova desktop ha controllato i colori nelle due condizioni, il passaggio del mouse, entrambe le frecce e il clic sulla quarta voce. Catture e log in `%TEMP%/blackdahlia-live-cursor-r9hj_enm` (SDL Surface) e `%TEMP%/blackdahlia-live-cursor-06j6jsuo` (OpenGL).
 - La build Windows Release x64 ha superato rilevamento, modi 7 e 20 e avvio da salvataggio in `%TEMP%/blackdahlia-tests-03230c06a4844dbd82e55291f80b6822`.
 - I modi 12, 26 e 46 hanno superato le regressioni di Sullivan e Merylo in `%TEMP%/blackdahlia-tests-94e83fbb77d14e6296c8f9e59482b9ee`, con lo stesso renderer e la precedente scena diagnostica del modo 122.
+
+## Anteprima di «Invitato» nell'inventario
+
+- Il menu conteneva già l'oggetto 127. INV27 non ha una risorsa dichiarata in INVENTOR.AEX, quindi la selezione lasciava il riquadro nero. Ora mostra `INV27.PCX`, ridimensionato in proporzione e centrato nel riquadro dell'inventario. I salvataggi esistenti conservano l'oggetto e la selezione restituisce l'identificativo 127.
+- Nell'eseguibile italiano il ramo a `0x408b0b` chiama il gestore 3D attraverso `0x43dd59`, evidenza REA `ev_89a4f8a16331944916f09e8bf81ff1cf345e0a40a39919ddb7f163926c7223f7`. Il passo successivo per P26 è ricostruire piegatura e rotazione in `0x43d7a9` usando FOLDING.PL.
+- La build Windows Release x64 ha superato rilevamento, avvio da salvataggio e modi 7, 20 e 178 in `%TEMP%/blackdahlia-tests-f202bb1579f043e3bec199269a8972f9`. Il modo 178 passa al distintivo e torna a «Invitato», poi verifica Usa. Il collaudo desktop ha mostrato il foglio in SDL Surface dal salvataggio continuo .064 in `%TEMP%/blackdahlia-live-cursor-ly7hniss`. La prova di scorrimento dell'inventario è riuscita in `%TEMP%/blackdahlia-live-cursor-ax5rmkh5`.
+- I modi 34 e 39 hanno completato anche le regressioni della cassetta, del dente e dell'altro invito di C19A in `%TEMP%/blackdahlia-tests-0026363b784d41d5a2918296e68ba36d`.
