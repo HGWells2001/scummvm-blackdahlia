@@ -5,6 +5,7 @@
 #include "blackdahlia/rune_mesh.h"
 #include "blackdahlia/ages.h"
 #include "blackdahlia/iavf.h"
+#include "blackdahlia/invitation.h"
 #include "blackdahlia/lockbox.h"
 #include "blackdahlia/panmouse.h"
 #include "blackdahlia/vaultlock.h"
@@ -160,6 +161,8 @@ struct SavedGame {
 	Common::Point runeAngles{kRuneUnsetPitch, 0};
 	Common::Array<Common::Point> runePositions;
 	Common::Array<Common::Point> rockPositions;
+	Common::Array<InvitationFold> invitationFolds;
+	Common::Point invitationAngles;
 	Common::Array<int8> runeSlots;
 	uint32 suitcaseRemaining = 0;
 	uint32 fireRemaining = 0;
@@ -629,6 +632,8 @@ private:
 	Common::Point _runeAngles{kRuneUnsetPitch, 0};
 	Common::Array<Common::Point> _runePositions;
 	Common::Array<Common::Point> _rockPositions;
+	Common::Array<InvitationFold> _invitationFolds;
+	Common::Point _invitationAngles;
 	Common::Array<int8> _runeSlots;
 	uint32 _suitcaseStarted = 0;
 	uint32 _suitcaseDelay = 0;
@@ -1507,7 +1512,7 @@ static const AgesBlock *findView(const AgesScript &script, const AgesPanorama *p
 }
 
 static constexpr uint32 kSaveMagic = MKTAG('B', 'D', 'S', 'V');
-static constexpr uint16 kSaveVersion = 15;
+static constexpr uint16 kSaveVersion = 16;
 
 static bool writeSaveString(Common::WriteStream &stream, const Common::String &value) {
 	if (value.size() > 0xffff)
@@ -1602,6 +1607,15 @@ Common::Error BlackDahliaEngine::saveGameStream(Common::WriteStream *stream, boo
 	for (const auto &piece : _rockPositions) {
 		stream->writeSint16LE(piece.x);
 		stream->writeSint16LE(piece.y);
+	}
+	stream->writeSint16LE(_invitationAngles.x);
+	stream->writeSint16LE(_invitationAngles.y);
+	stream->writeByte(_invitationFolds.size());
+	for (const auto &fold : _invitationFolds) {
+		stream->writeSByte(fold.x);
+		stream->writeSByte(fold.y);
+		stream->writeSByte(fold.level);
+		stream->writeByte(fold.back);
 	}
 	return stream->err() ? Common::kWritingFailed : Common::kNoError;
 }
@@ -1792,6 +1806,25 @@ Common::Error BlackDahliaEngine::loadGameStream(Common::SeekableReadStream *stre
 			saved->rockPositions.push_back(Common::Point(x, y));
 		}
 	}
+	if (version >= 16) {
+		saved->invitationAngles.x = stream->readSint16LE();
+		saved->invitationAngles.y = stream->readSint16LE();
+		const uint count = stream->readByte();
+		if (ABS(saved->invitationAngles.x) > kInvitationTurn / 2 ||
+		    ABS(saved->invitationAngles.y) > kInvitationTurn / 2 || count > kInvitationFoldLimit)
+			return Common::kReadingFailed;
+		for (uint i = 0; i < count; ++i) {
+			InvitationFold fold;
+			fold.x = stream->readSByte();
+			fold.y = stream->readSByte();
+			fold.level = stream->readSByte();
+			const byte back = stream->readByte();
+			if (!fold.valid() || back > 1)
+				return Common::kReadingFailed;
+			fold.back = back;
+			saved->invitationFolds.push_back(fold);
+		}
+	}
 	if (stream->err() || stream->eos())
 		return Common::kReadingFailed;
 
@@ -1861,6 +1894,8 @@ bool BlackDahliaEngine::consumeLoadedGame(Common::FSDirectory &data, AgesPanoram
 	_runeAngles = saved->runeAngles;
 	_runeSlots = Common::move(saved->runeSlots);
 	_rockPositions = Common::move(saved->rockPositions);
+	_invitationFolds = Common::move(saved->invitationFolds);
+	_invitationAngles = saved->invitationAngles;
 	_suitcaseStarted = getTotalPlayTime();
 	_suitcaseDelay = saved->suitcaseRemaining;
 	_fireStarted = getTotalPlayTime();
@@ -1901,6 +1936,9 @@ bool BlackDahliaEngine::verifySaves(Common::FSDirectory &data) {
 	SWAP(_doorSymbols[0], _doorSymbols[1]);
 	_rockPositions.resize(kRockPieceCount);
 	_rockPositions[4] = Common::Point(150, 234);
+	_invitationFolds.push_back({1, 0, 1, true});
+	_invitationFolds.push_back({-1, -1, 3, true});
+	_invitationAngles = {720, -32};
 	_sceneMusicPath = Common::Path("P1A/MUSIC/BDMUS01.SMK");
 	_sceneAmbientPath = Common::Path("P1A/C04AMB.WAV");
 	_sceneAmbientVolume = 50;
@@ -1920,6 +1958,8 @@ bool BlackDahliaEngine::verifySaves(Common::FSDirectory &data) {
 	_lightTablePieces.clear();
 	_doorSymbols.clear();
 	_rockPositions.clear();
+	_invitationFolds.clear();
+	_invitationAngles = {};
 	_sceneMusicPath = Common::Path();
 	_sceneAmbientPath = Common::Path();
 	_sceneAmbientVolume = 100;
@@ -1936,6 +1976,9 @@ bool BlackDahliaEngine::verifySaves(Common::FSDirectory &data) {
 	    _lightTablePieces.size() != kLightTablePieces || _lightTablePieces[12] != Common::Point(397, 209) ||
 	    _doorSymbols.size() != ARRAYSIZE(kDoorInitial) || _doorSymbols[0] != 1 || _doorSymbols[1] != 0 ||
 	    _rockPositions.size() != kRockPieceCount || _rockPositions[4] != Common::Point(150, 234) ||
+	    _invitationAngles != Common::Point(720, -32) || _invitationFolds.size() != 2 ||
+	    _invitationFolds[0].x != 1 || _invitationFolds[0].y != 0 || _invitationFolds[0].level != 1 || !_invitationFolds[0].back ||
+	    _invitationFolds[1].x != -1 || _invitationFolds[1].y != -1 || _invitationFolds[1].level != 3 || !_invitationFolds[1].back ||
 	    !_mixer->isSoundHandleActive(_sceneAmbient) || _mixer->getChannelVolume(_sceneAmbient) != Audio::Mixer::kMaxChannelVolume / 2 ||
 	    !previewScene(data, 9, &saved))
 		return false;
@@ -5786,17 +5829,22 @@ static bool drawPanoramaPatch(const Graphics::Surface &patch, uint column, uint 
 	return true;
 }
 
-static bool loadRuneTexture(Common::SeekableReadStream &stream, Graphics::ManagedSurface &texture) {
+static bool loadPuzzleTexture(Common::SeekableReadStream &stream, Graphics::ManagedSurface &texture) {
 	byte header[28];
-	if (stream.read(header, sizeof(header)) != sizeof(header) || header[0] != 2 || header[4] != 2 ||
+	if (stream.read(header, sizeof(header)) != sizeof(header) || header[0] != 2 || (header[4] != 2 && header[4] != 6) ||
 	    READ_LE_UINT16(header + 20) != 0)
 		return false;
 	const uint colors = uint(header[1]) + 1;
 	const uint width = READ_LE_UINT16(header + 22);
 	const uint height = READ_LE_UINT16(header + 24);
-	const uint packedSize = READ_LE_UINT16(header + 26);
-	if (!width || width > 128 || !height || height > 128 || !packedSize ||
-	    stream.size() != int64(sizeof(header) + packedSize + colors))
+	uint32 packedSize = READ_LE_UINT16(header + 26);
+	if (header[4] == 6) {
+		if (stream.readUint32BE() != MKTAG('G', 'C', 'M', 'S') || stream.readUint32LE())
+			return false;
+		packedSize = stream.readUint32LE();
+	}
+	if (!width || width > 512 || !height || height > 512 || !packedSize ||
+	    stream.size() - stream.pos() != int64(packedSize) + colors)
 		return false;
 	Common::Array<byte> packed;
 	packed.resize(packedSize);
@@ -5893,7 +5941,7 @@ bool BlackDahliaEngine::showRunePuzzle(Common::FSDirectory &data, AgesFlags &fla
 	};
 	const auto loadTexture = [&](Graphics::ManagedSurface &texture, const Common::String &name) {
 		Common::ScopedPtr<Common::SeekableReadStream> file(openPuzzleMember(*assets, package, name));
-		return file && loadRuneTexture(*file, texture);
+		return file && loadPuzzleTexture(*file, texture);
 	};
 	Common::Array<Common::String> textureNames;
 	for (uint i = 0; i < ARRAYSIZE(pieces); ++i) {
@@ -7654,6 +7702,12 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 		return 0;
 	Graphics::ManagedSurface caller, frame, preview;
 	Graphics::ManagedSurface gripBackground, gripMask, gripFrames[6];
+	Graphics::ManagedSurface invitationPage, invitationArt[2];
+	Graphics::Palette invitationPalette(256);
+	FoldingInvitation invitation;
+	Common::ScopedPtr<RuneRasterizer> invitationRaster;
+	Common::Point invitationPress(-1, -1), invitationStartAngles;
+	bool turningInvitation = false;
 	Common::ScopedPtr<RockPieces> rockPreview;
 	Common::ScopedPtr<LockboxPreview> lockbox;
 	Graphics::Palette gripPalette;
@@ -7806,6 +7860,72 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 		Graphics::ManagedSurface casket;
 		lockbox->draw(casket, point);
 		copyPreview(*casket.surfacePtr(), lockbox->palette.data());
+	};
+	const auto drawInvitation = [&](const InvitationFold &fold = {}, float progress = 0) {
+		invitationPage.clear(0);
+		invitation.draw(*invitationRaster, invitationArt, _invitationAngles, fold, progress);
+		copyPreview(*invitationPage.surfacePtr(), invitationPalette.data());
+	};
+	const auto loadInvitation = [&]() {
+		Common::ScopedPtr<Common::FSDirectory> assets(data.getSubDirectory(objects.join("PUZZLE/P26")));
+		if (!assets)
+			return false;
+		const Common::Path package("FOLDING.PL");
+		Common::ScopedPtr<Common::SeekableReadStream> geometry(openPuzzleMember(*assets, package, "FOLDING.GS"));
+		Common::ScopedPtr<Common::SeekableReadStream> colors(openPuzzleMember(*assets, package, "GAMEPAL.RTP"));
+		RuneMesh mesh;
+		byte rgb[768];
+		if (!geometry || !mesh.load(*geometry) || !invitation.reset(mesh) ||
+		    !colors || colors->size() != 768 + 4096 || colors->read(rgb, sizeof(rgb)) != sizeof(rgb)) {
+			warning("Black Dahlia: could not read P26 geometry or palette");
+			return false;
+		}
+		for (uint i = 0; i < ARRAYSIZE(invitationArt); ++i) {
+			// The initial side is the white sheet headed "Tule si risveglia".
+			Common::ScopedPtr<Common::SeekableReadStream> file(
+			    openPuzzleMember(*assets, package, i ? "ORG_PUZ1.MCG" : "ORG_PUZ2.MCG"));
+			if (!file || !loadPuzzleTexture(*file, invitationArt[i])) {
+				warning("Black Dahlia: could not read P26 texture %u", i);
+				return false;
+			}
+		}
+		for (auto &component : rgb)
+			component = (component << 2) | (component >> 4);
+		invitationPalette = Graphics::Palette(rgb, 256);
+		invitationPage.create(500, 450, Graphics::PixelFormat::createFormatCLUT8());
+		invitationRaster.reset(new RuneRasterizer(*invitationPage.surfacePtr(), Common::Rect(500, 450)));
+		invitation.restore(_invitationFolds);
+		drawInvitation();
+		debug(1, "Black Dahlia: opened the original P26 folding invitation (%u folds)", _invitationFolds.size());
+		return true;
+	};
+	const auto turnInvitation = [&](const Common::Point &angles) {
+		const int halfTurn = kInvitationTurn / 2;
+		_invitationAngles.x = (angles.x % kInvitationTurn + 3 * halfTurn) % kInvitationTurn - halfTurn;
+		_invitationAngles.y = (angles.y % kInvitationTurn + 3 * halfTurn) % kInvitationTurn - halfTurn;
+		drawInvitation();
+		draw();
+	};
+	const auto animateInvitation = [&](const InvitationFold &fold, bool undo) {
+		if (undo) {
+			_invitationFolds.pop_back();
+			invitation.restore(_invitationFolds);
+		}
+		const uint32 duration = 240;
+		const uint32 started = _system->getMillis();
+		for (uint32 elapsed = 0; elapsed < duration && !shouldQuit(); elapsed = _system->getMillis() - started) {
+			updateSceneMusic();
+			const float fraction = float(elapsed) / duration;
+			drawInvitation(fold, undo ? 1 - fraction : fraction);
+			draw();
+			_system->delayMillis(10);
+		}
+		if (!undo && invitation.apply(fold))
+			_invitationFolds.push_back(fold);
+		drawInvitation();
+		draw();
+		debug(1, "Black Dahlia: P26 %s (%u folds)", undo ? "unfolded the invitation" : "folded the invitation",
+		      _invitationFolds.size());
 	};
 	const auto playLockboxSound = [&](const char *name) {
 		if (!name)
@@ -7995,6 +8115,8 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 		gripAvailable = false;
 		rockPreview.reset();
 		lockbox.reset();
+		invitationRaster.reset();
+		invitationPress.x = -1;
 		gripPress = -1;
 		gripFrame = 0;
 		canDrag = false;
@@ -8038,18 +8160,8 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 			return;
 		}
 		if (item == 127) {
-			// INV27 has no AGES media. Show its original print until P26's folding runtime is available.
-			Image::PCXDecoder invitation;
-			if (loadSceneImage(data, objects.appendComponent("INV27.PCX"), invitation, true, 512)) {
-				const auto &source = *invitation.getSurface();
-				const int height = MIN<int>(source.h, previewArea.height());
-				const int width = MIN<int>(source.w * height / source.h, previewArea.width());
-				const int scaledHeight = source.h * width / source.w;
-				Graphics::ManagedSurface page(width, scaledHeight, source.format);
-				page.blitFrom(source, Common::Rect(source.w, source.h), Common::Rect(width, scaledHeight));
-				copyPreview(*page.surfacePtr(), invitation.getPalette().data());
-				debug(1, "Black Dahlia: opened original inventory page INV27.PCX");
-			}
+			if (!loadInvitation())
+				warning("Black Dahlia: could not load the original P26 invitation assets");
 			return;
 		}
 		if (item == 137) {
@@ -8175,6 +8287,13 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 		while (!closed && _eventMan->pollEvent(event)) {
 			const auto pos = event.mouse;
 			if (event.type == Common::EVENT_MOUSEMOVE) {
+				if (invitationRaster && invitationPress.x >= 0) {
+					const auto delta = pos - invitationPress;
+					if (turningInvitation || ABS(delta.x) > 3 || ABS(delta.y) > 3) {
+						turningInvitation = true;
+						turnInvitation(invitationStartAngles + Common::Point(delta.x * 4, delta.y * 4));
+					}
+				}
 				if (lockbox && lockbox->holding()) {
 					const auto local = pos - previewOrigin();
 					playLockboxSound(lockbox->move(local));
@@ -8197,6 +8316,7 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 					draw();
 				}
 			} else if (event.type == Common::EVENT_FOCUS_LOST) {
+				invitationPress.x = -1;
 				lockboxCode.reset();
 				if (lockbox && lockbox->holding()) {
 					lockbox->cancel();
@@ -8215,6 +8335,10 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 				dragged = false;
 			} else if (event.type == Common::EVENT_RBUTTONUP) {
 				closed = true;
+			} else if (event.type == Common::EVENT_LBUTTONDOWN && invitationRaster && previewArea.contains(pos)) {
+				invitationPress = pos;
+				invitationStartAngles = _invitationAngles;
+				turningInvitation = false;
 			} else if (event.type == Common::EVENT_LBUTTONDOWN && lockbox && lockbox->press(pos - previewOrigin())) {
 				continue;
 			} else if (event.type == Common::EVENT_LBUTTONDOWN && gripHit(pos)) {
@@ -8227,6 +8351,19 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 				dragCrop = cropY;
 				dragged = false;
 			} else if (event.type == Common::EVENT_LBUTTONUP) {
+				if (invitationRaster && invitationPress.x >= 0) {
+					invitationPress.x = -1;
+					if (!turningInvitation) {
+						const auto local = pos - previewOrigin();
+						const auto fold = invitation.pick(*invitationRaster, local);
+						if (fold.valid() && _invitationFolds.size() < kInvitationFoldLimit)
+							animateInvitation(fold, false);
+						else if (!_invitationFolds.empty() &&
+						         invitation.atOuterFold(*invitationRaster, local, _invitationFolds.back()))
+							animateInvitation(InvitationFold(_invitationFolds.back()), true);
+					}
+					continue;
+				}
 				if (lockbox && lockbox->holding()) {
 					const auto local = pos - previewOrigin();
 					const auto *sound = lockbox->release(local);
@@ -8300,7 +8437,23 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 				const auto key = event.kbd.keycode;
 				if (key == Common::KEYCODE_ESCAPE)
 					closed = true;
-				else if ((key == Common::KEYCODE_RETURN || key == Common::KEYCODE_KP_ENTER) && selected >= 0)
+				else if (invitationRaster && key == Common::KEYCODE_u && !_invitationFolds.empty())
+					animateInvitation(InvitationFold(_invitationFolds.back()), true);
+				else if (invitationRaster && key == Common::KEYCODE_HOME) {
+					_invitationFolds.clear();
+					invitation.restore(_invitationFolds);
+					turnInvitation({});
+				} else if (invitationRaster && key == Common::KEYCODE_F1) {
+					Common::String title, text;
+					if (readGameText(data, 428, title) && readGameText(data, 429, text))
+						showOriginalTextWindow(data, title, text, 400, 428);
+					draw();
+				} else if (invitationRaster && key >= Common::KEYCODE_UP && key <= Common::KEYCODE_LEFT) {
+					const auto delta = key == Common::KEYCODE_LEFT ? Common::Point(-16, 0) :
+					                   key == Common::KEYCODE_RIGHT ? Common::Point(16, 0) :
+					                   key == Common::KEYCODE_UP ? Common::Point(0, -16) : Common::Point(0, 16);
+					turnInvitation(_invitationAngles + delta);
+				} else if ((key == Common::KEYCODE_RETURN || key == Common::KEYCODE_KP_ENTER) && selected >= 0)
 					useItem();
 				else if (key == Common::KEYCODE_UP || key == Common::KEYCODE_DOWN) {
 					select(selected + (key == Common::KEYCODE_UP ? -1 : 1));
@@ -8313,6 +8466,8 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 			mouse.select(cursors[page]);
 		else if (useButton.contains(pointer) || exitButton.contains(pointer) || hitItem(pointer) >= 0 ||
 		         previous.contains(pointer) || next.contains(pointer) || scrollDirection(pointer) || runeDetail.contains(pointer) ||
+		         (invitationRaster && (invitation.pick(*invitationRaster, pointer - previewOrigin()).valid() ||
+		                               (!_invitationFolds.empty() && invitation.atOuterFold(*invitationRaster, pointer - previewOrigin(), _invitationFolds.back())))) ||
 		         gripPress >= 0 || gripHit(pointer) ||
 		         (lockbox && (lockbox->holding() || lockbox->hit(pointer - previewOrigin()) >= 0)) ||
 		         (rockPreview && (rockPreview->held() >= 0 || rockPreview->hit(pointer - previewOrigin()) >= 0)))
@@ -21219,6 +21374,8 @@ void BlackDahliaEngine::resetStory() {
 	_runeSlots.clear();
 	_runePositions.clear();
 	_rockPositions.clear();
+	_invitationFolds.clear();
+	_invitationAngles = {};
 	_suitcaseDelay = 0;
 	_suitcaseTiedPhase = false;
 	_freightFileSelections = 0;

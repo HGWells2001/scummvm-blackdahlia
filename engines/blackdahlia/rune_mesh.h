@@ -60,7 +60,7 @@ public:
 		if (stream.readUint32BE() != MKTAG('P', 'H', 'S', 'G'))
 			return false;
 		const uint count = stream.readUint32LE();
-		if (!count || count > 25 || stream.readUint32LE() || stream.readSint32LE() != -4)
+		if (!count || count > 32 || stream.readUint32LE() || stream.readSint32LE() != -4)
 			return false;
 		parts.resize(count);
 		for (auto &part : parts) {
@@ -217,7 +217,7 @@ public:
 	}
 
 	void draw(const RuneVertexOnScreen (&vertices)[3], const Graphics::Surface *texture, byte color, int8 object,
-	          bool wireframe) {
+	          bool wireframe, bool useColorKey = true) {
 		const auto &a = vertices[0];
 		const auto &b = vertices[1];
 		const auto &c = vertices[2];
@@ -260,7 +260,7 @@ public:
 					const int u = wrap((a.u * aw + b.u * bw + c.u * cw) / depth, texture->w);
 					const int v = wrap((a.v * aw + b.v * bw + c.v * cw) / depth, texture->h);
 					const byte texel = *static_cast<const byte *>(texture->getBasePtr(u, v));
-					if (texel != 4 && texel != 252)
+					if (!useColorKey || (texel != 4 && texel != 252))
 						pixel = texel;
 				}
 				_target.setPixel(x, y, pixel);

@@ -312,7 +312,7 @@ try:
         if u.GetForegroundWindow() != hwnd:
             raise RuntimeError("ScummVM lost focus during the keyboard test")
         scan = u.MapVirtualKeyW(code, 0)
-        extended = int(0x25 <= code <= 0x28)
+        extended = int(0x23 <= code <= 0x28)
         u.keybd_event(code, scan, extended, 0)
         time.sleep(0.1)
         u.keybd_event(code, scan, extended | 2, 0)
@@ -1009,21 +1009,84 @@ try:
         move(320, 240)
         key(ord("I"))
         wait_for(lambda: "opened the original INVENTOR.PCX inventory" in content())
-        marker = "opened original inventory page INV27.PCX"
+        marker = "opened the original P26 folding invitation"
+        invitation_row = None
         for row in range(24):
-            if marker in content():
-                break
             click(540, 27 + row * 14)
             time.sleep(0.15)
-        wait_for(lambda: marker in content())
+            if marker in content():
+                invitation_row = row
+                break
+        assert invitation_row is not None, "The saved game has no folding invitation"
         move(510, 398)
-        invitation = capture()
-        invitation.save(work / "invitation.png")
-        bounds = (*position(24, 0), *position(476, 452))
-        artwork = invitation.crop(bounds)
-        assert sum(max(pixel) > 32 for pixel in artwork.getdata()) > artwork.width * artwork.height // 5, "Invitation preview is blank"
+        bounds = (*position(30, 0), *position(470, 450))
+        initial = capture().crop(bounds)
+        assert sum(max(pixel) > 32 for pixel in initial.getdata()) > initial.width * initial.height // 5, "Invitation preview is blank"
+        key(0x70)  # F1 opens the original puzzle help.
+        wait_for(lambda: "opened original contextual help 428" in content())
+        key(0x1B)
+        assert not ImageChops.difference(initial, capture().crop(bounds)).getbbox(), "Help changed the invitation"
+
+        def flip_invitation():
+            move(160, 224)
+            u.mouse_event(0x0002, 0, 0, 0, 0)
+            try:
+                time.sleep(0.10)
+                move(340, 224)
+            finally:
+                u.mouse_event(0x0004, 0, 0, 0, 0)
+            time.sleep(0.15)
+
+        flip_invitation()
+        assert ImageChops.difference(initial, capture().crop(bounds)).getbbox(), "The other side was not displayed"
+        # Creases in the eight-fold solution, at the flat front or back view.
+        creases = ((163, 278), (375, 106), (206, 183), (162, 278),
+                   (191, 252), (293, 306), (293, 265), (206, 183))
+        for count, (x, y) in enumerate(creases, 1):
+            if count in (3, 5):
+                flip_invitation()
+            click(x, y + 1)
+            fold_marker = f"P26 folded the invitation ({count} folds)"
+            wait_for(lambda: fold_marker in content(), timeout=4)
+            if count == 1:
+                click(172, 279)
+                wait_for(lambda: "P26 unfolded the invitation (0 folds)" in content(), timeout=4)
+                click(x, y + 1)
+                wait_for(lambda: content().count(fold_marker) == 2, timeout=4)
+        move(510, 398)
+        solution = capture().crop(bounds)
+        solution.save(work / "invitation-folded.png")
+        outline = solution.getbbox()
+        assert outline and outline[2] - outline[0] < position(220, 0)[0] - position(0, 0)[0], "The eight folds did not form a diamond"
+        # The solution brings eight yellow outlines together from both sides of the sheet.
+        yellow = {(i % solution.width, i // solution.width) for i, (red, green, blue) in enumerate(solution.getdata())
+                  if red > 188 and green > 144 and blue < 144}
+        shapes = 0
+        while yellow:
+            stack = [yellow.pop()]
+            size = 0
+            while stack:
+                x, y = stack.pop()
+                size += 1
+                neighbours = {(x + dx, y + dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1)} & yellow
+                yellow.difference_update(neighbours)
+                stack.extend(neighbours)
+            shapes += size >= 20 * scale * scale
+        assert shapes == 8, f"The folded clue has {shapes} outlined shapes"
         click(565, 451)
-        print("Original invitation artwork verified from the saved game.")
+        key(ord("I"))
+        wait_for(lambda: content().count("opened the original INVENTOR.PCX inventory") == 2)
+        click(540, 27 + invitation_row * 14)
+        wait_for(lambda: f"{marker} (8 folds)" in content())
+        move(510, 398)
+        assert not ImageChops.difference(solution, capture().crop(bounds)).getbbox(), "Reopening changed the folded invitation"
+        key(ord("U"))
+        wait_for(lambda: "P26 unfolded the invitation (7 folds)" in content())
+        key(0x24)  # Home resets the folds and rotation.
+        move(510, 398)
+        assert not ImageChops.difference(initial, capture().crop(bounds)).getbbox(), "Reset did not unfold the sheet"
+        click(565, 451)
+        print("P26 help, rotation, all eight folds, mouse unfolding, reopening, undo and reset verified.")
     elif args.inventory_pages:
         image_area = (*position(10, 10), *position(450, 445))
 

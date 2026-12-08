@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Verify the original Black Dahlia P2 mesh records without extracting assets."""
+"""Verify Black Dahlia puzzle mesh records without extracting assets."""
 
 import argparse
 import collections
@@ -12,12 +12,12 @@ def members(path):
     data = path.read_bytes()
     count, directory = struct.unpack_from("<HI", data)
     if directory + count * 20 != len(data):
-        raise ValueError("Invalid RUNES.PL directory")
+        raise ValueError("Invalid puzzle archive directory")
     entries = list(struct.iter_unpack("<I8s4sI", data[directory:]))
     for index, (start, name, suffix, _) in enumerate(entries):
         end = entries[index + 1][0] if index + 1 < count else directory
         if not 10 <= start < end <= directory:
-            raise ValueError("Invalid RUNES.PL member")
+            raise ValueError("Invalid puzzle archive member")
         filename = name.rstrip(b"\0") + b"." + suffix.rstrip(b"\0")
         yield filename.decode("ascii").upper(), data[start:end]
 
@@ -81,17 +81,17 @@ class Mesh:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("archive", type=pathlib.Path, help="path to the original RUNES.PL")
+    parser.add_argument("archive", type=pathlib.Path, help="path to RUNES.PL or FOLDING.PL")
     parser.add_argument("--parts", action="store_true", help="list geometry counts for each part")
     args = parser.parse_args()
     archive = dict(members(args.archive))
     meshes = {name: data for name, data in archive.items() if name.endswith(".GS")}
     if not meshes:
-        raise ValueError("RUNES.PL contains no GS meshes")
+        raise ValueError("Archive contains no GS meshes")
     for name, data in sorted(meshes.items()):
         parts = list(Mesh(data).parts())
         textures = collections.Counter(texture for part in parts for texture in part[4])
-        missing = {texture for texture in textures if texture + ".MCG" not in archive}
+        missing = {texture for texture in textures if texture.upper() + ".MCG" not in archive}
         if missing:
             raise ValueError(f"{name} references missing textures {sorted(missing)}")
         vertices = sum(part[2] for part in parts)
