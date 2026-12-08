@@ -1231,3 +1231,8 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - Il dettaglio di E09 apre P46 con le risorse originali. `blockhead` consegna il flag 244 allo script, che riproduce JP409A e apre il dettaglio successivo. Il confronto visivo delle animazioni e la soluzione manuale integrale restano in TODO.md.
 - Build Windows Release x64, rilevamento, avvio da salvataggio e modi 7, 20, 194 riusciti in `%TEMP%/blackdahlia-tests-03aed03b84104b3b85c65e154c9d00f8`. I modi 22, 34, 39, 75 e 92 hanno verificato il preset della vetrata e i percorsi manuali di cassetta, serrature, rune e cassa del treno. Log in `%TEMP%/blackdahlia-tests-fbf4102204ef48468437f08fe06ddc6a`.
 - Con SDL Surface, la prova del modo 195 ha aperto P46 con il mouse, digitato il codice dalla tastiera e verificato i filmati JP409A ed E09MID1 e l'uscita dal dettaglio. Log in `%TEMP%/blackdahlia-live-cursor-o442locd`.
+
+## Accesso al bastone di Wellington
+
+- Selezionare il bastone apre ora P67 nel pannello dell'inventario. Il codice `candycane` sblocca il meccanismo e riproduce INV35WIN. La mappa si raccoglie dal dettaglio originale dopo lo sblocco. Gli indirizzi del selettore italiano sono in `docs/ages-expressions.md`.
+- Il modo 196 ha inviato i clic sulla voce di inventario, annullato con Esc, riaperto il bastone e digitato il codice. Ha poi verificato il filmato completo e la raccolta della mappa. Build Windows Release x64, rilevamento, modo 20 e avvio da salvataggio in `%TEMP%/blackdahlia-tests-337c90326b1644259053ebe099ee40cb`. Le regressioni P67 e codici, modi 107 e 194, sono in `%TEMP%/blackdahlia-tests-ec51250091e7460b9422fb8a00612c13`.

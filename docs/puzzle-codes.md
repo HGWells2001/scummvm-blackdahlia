@@ -24,7 +24,7 @@ Apri l'enigma e digita il codice sulla tastiera. Il gioco lo riconosce dopo l'ul
 | Blocchi scorrevoli di E09 | `blockhead` |
 | Pezzi di pietra nella vasca | `rock33` |
 | Cassa di Winslow sul treno | `boxtop` |
-| Anelli del bastone | `candycane` |
+| Anelli del bastone di Wellington, selezionando il bastone nell'inventario | `candycane` |
 | Frammenti dei telegrammi | `teleport` |
 | Oculare del telescopio | `peeper` |
 | Orologio a cucù | `bongo` |

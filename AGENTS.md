@@ -210,3 +210,5 @@
 - Il modo 190 confronta le foto evidenziate della prima mappa con le BBM originali. Usa `python tools/test-document-cursor.py SCUMMVM_EXE GAME_DATA surfacesdl --map-photos`. Dopo cambiamenti al caricamento delle foto esegui anche i modi 13, 19, 30, 50, 90 e 98.
 
 - Il modo 194 verifica i codici degli enigmi con eventi di tastiera e il risultato AGES. Abbinalo al modo 22 per `leadhead` e al modo 20 per i salvataggi. Per il percorso di E09 dal dettaglio originale, usa `python tools/test-document-cursor.py SCUMMVM_EXE GAME_DATA surfacesdl --slider-code` con il modo 195.
+
+- Il modo 196 verifica la selezione del bastone nell'inventario, il ritorno dopo Esc, `candycane` e la raccolta della mappa. Abbinalo ai modi 107, 194 e 20 dopo modifiche a P67.

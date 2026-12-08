@@ -459,7 +459,8 @@ private:
 	                          const AgesPanorama *arrival = nullptr);
 	bool finishHouseFire(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
 	                     const Common::Path &scriptPath);
-	bool showLosAngelesCane(Common::FSDirectory &data, bool verifyOnly);
+	bool showLosAngelesCane(Common::FSDirectory &data, AgesFlags &flags, bool verifyOnly,
+	                        const InventoryMovieFrame *inventoryFrame = nullptr);
 	bool showTelegram(Common::FSDirectory &data, int test = 0);
 	bool overlayObservatoryMap(Common::FSDirectory &data, const Common::Path &section, const Graphics::Surface &map,
 	                           const Common::Point &origin, bool verifyOnly);
@@ -7894,8 +7895,13 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 			gripAvailable = loadGrip();
 			return;
 		}
-		if ((item == 135 && !flags.getValOrDefault(248)) || (item == 148 && !flags.getValOrDefault(249))) {
-			loadArt(objects.appendComponent(item == 135 ? "INV35.PCX" : "INV48A.PCX"));
+		if (item == 135 && !flags.getValOrDefault(248)) {
+			if (!showLosAngelesCane(data, flags, false, &previewMovie) || !flags.getValOrDefault(248))
+				return;
+			previewFlags = flags;
+		}
+		if (item == 148 && !flags.getValOrDefault(249)) {
+			loadArt(objects.appendComponent("INV48A.PCX"));
 			return;
 		}
 		if (item == 137) {
@@ -8189,7 +8195,7 @@ bool BlackDahliaEngine::showInventory(Common::FSDirectory &data, const Common::P
 	if (!item || shouldQuit())
 		return false;
 	if (item == 135) {
-		if (!_flags.getValOrDefault(248) && !showLosAngelesCane(data, false))
+		if (!_flags.getValOrDefault(248) && !showLosAngelesCane(data, _flags, false))
 			return false;
 		return !_flags.getValOrDefault(248) || inspectInventoryDocument(data, item);
 	}
@@ -18850,7 +18856,8 @@ bool BlackDahliaEngine::showCuckooClock(Common::FSDirectory &data, const Common:
 	return !shouldQuit();
 }
 
-bool BlackDahliaEngine::showLosAngelesCane(Common::FSDirectory &data, bool verifyOnly) {
+bool BlackDahliaEngine::showLosAngelesCane(Common::FSDirectory &data, AgesFlags &flags, bool verifyOnly,
+                                           const InventoryMovieFrame *inventoryFrame) {
 	const Common::Path folder("BDAHLIA/INVENTOR/PUZZLE/P67");
 	Common::ScopedPtr<Common::FSDirectory> assets(data.getSubDirectory(folder));
 	if (!assets)
@@ -18866,7 +18873,8 @@ bool BlackDahliaEngine::showLosAngelesCane(Common::FSDirectory &data, bool verif
 	}
 	// Windows VA 0x4996e0 gives the positions within P67_BG; the first four layers are the rings.
 	const Common::Point positions[] = {{234, 296}, {214, 274}, {190, 250}, {170, 230}, {0, 25}, {250, 318}};
-	const Common::Point origin((kWidth - 500) / 2, (kHeight - 450) / 2);
+	const Common::Point origin = inventoryFrame ? Common::Point(0, 1) : Common::Point((kWidth - 500) / 2, (kHeight - 450) / 2);
+	const Common::Rect area(origin.x, origin.y, origin.x + 500, origin.y + 450);
 	constexpr int frameCount = 24;
 	Common::Array<Graphics::ManagedSurface> frames[ARRAYSIZE(positions)];
 	for (uint i = 0; i < ARRAYSIZE(frames); ++i) {
@@ -18896,6 +18904,10 @@ bool BlackDahliaEngine::showLosAngelesCane(Common::FSDirectory &data, bool verif
 		image.copyFrom(*background.getSurface());
 		for (int i = ARRAYSIZE(frames) - 1; i >= 0; --i)
 			image.transBlitFrom(frames[i][_caneFrames[i]], positions[i], 0);
+		if (inventoryFrame) {
+			inventoryFrame->draw(image, palette.getPalette().data());
+			return;
+		}
 		_system->getPaletteManager()->setPalette(palette.getPalette());
 		_system->fillScreen(0);
 		_system->copyRectToScreen(image.getPixels(), image.pitch, origin.x, origin.y, image.w, image.h);
@@ -18936,6 +18948,7 @@ bool BlackDahliaEngine::showLosAngelesCane(Common::FSDirectory &data, bool verif
 		draw();
 	};
 	draw();
+	debug(1, "Black Dahlia: opened P67 cane rings%s", inventoryFrame ? " in the inventory" : "");
 	if (verifyOnly) {
 		if (solved())
 			return false;
@@ -18953,7 +18966,7 @@ bool BlackDahliaEngine::showLosAngelesCane(Common::FSDirectory &data, bool verif
 		while (!closed && !solved() && !shouldQuit()) {
 			updateSceneMusic();
 			Common::Event event;
-			while (!solved() && _eventMan->pollEvent(event)) {
+			while (!closed && !solved() && _eventMan->pollEvent(event)) {
 				if (code.feed(event)) {
 					for (uint i = 0; i < ARRAYSIZE(differences); ++i)
 						_caneFrames[i] = (_caneFrames[3] + differences[i]) % frameCount;
@@ -18967,6 +18980,12 @@ bool BlackDahliaEngine::showLosAngelesCane(Common::FSDirectory &data, bool verif
 					part = hit(event.mouse);
 					lastY = event.mouse.y;
 				} else if (event.type == Common::EVENT_LBUTTONUP) {
+					if (inventoryFrame && part < 0 && !area.contains(event.mouse)) {
+						_eventMan->pushEvent(event);
+						closed = true;
+					}
+					part = -1;
+				} else if (event.type == Common::EVENT_FOCUS_LOST) {
 					part = -1;
 				} else if (event.type == Common::EVENT_MOUSEMOVE && part >= 0 && ABS(event.mouse.y - lastY) > 10) {
 					turn(part, event.mouse.y < lastY ? 1 : -1);
@@ -18983,16 +19002,16 @@ bool BlackDahliaEngine::showLosAngelesCane(Common::FSDirectory &data, bool verif
 		}
 	}
 	_mixer->stopHandle(clickSound);
-	_flags[248] = solved();
-	if (_flags.getValOrDefault(248))
+	flags[248] = solved();
+	if (flags.getValOrDefault(248))
 		debug(1, "Black Dahlia: aligned the four P67 rings");
-	return !shouldQuit() && (!verifyOnly || _flags.getValOrDefault(248));
+	return !shouldQuit() && (!verifyOnly || flags.getValOrDefault(248));
 }
 
 bool BlackDahliaEngine::verifyLosAngelesCane(Common::FSDirectory &data, bool continuous) {
 	if (!continuous)
 		_flags[135] = true; // Mode 104 obtains the cane from Wellington.
-	if (!showLosAngelesCane(data, true) || !_flags.getValOrDefault(248) ||
+	if (!showLosAngelesCane(data, _flags, true) || !_flags.getValOrDefault(248) ||
 	    !inspectInventoryDocument(data, 135, true) || !_flags.getValOrDefault(149))
 		return false;
 	const auto frames = _caneFrames;
@@ -20476,8 +20495,10 @@ bool BlackDahliaEngine::verifyPuzzleCodes(Common::FSDirectory &data) {
 	if (!showTempleCylinders(data, Common::Path("P4B"), 2, flags, 243, false) || !flags.getValOrDefault(243))
 		return false;
 	flush();
-	queue("candycane");
-	if (!showLosAngelesCane(data, false) || !_flags.getValOrDefault(248))
+	AgesFlags cane;
+	cane[135] = true;
+	queue("candycane", false);
+	if (chooseInventoryItem(data, cane, {}, &inventoryTick) || !cane.getValOrDefault(248) || cane.getValOrDefault(149))
 		return false;
 	flush();
 	queue("teleport");
@@ -23301,6 +23322,31 @@ Common::Error BlackDahliaEngine::run() {
 		                   script.findDetail(0x093c) : nullptr;
 		if (!lock || !showScriptDetail(data, Common::Path("P4B"), script, *lock, nullptr) || !_flags.getValOrDefault(244))
 			result = Common::Error(Common::kUnknownError, "Impossibile completare il dettaglio originale di P46.");
+	} else if (bootMode == 196) {
+		_flags[100] = _flags[135] = true;
+		InterfaceFont font;
+		if (!font.load(data, Common::Path("BDAHLIA/INTERFAC/SMALL.FNT")))
+			return Common::kUnknownError;
+		const int rowHeight = font.getFontHeight() + 1;
+		Common::Event select;
+		select.type = Common::EVENT_LBUTTONUP;
+		select.mouse = Common::Point(530, 20 + rowHeight + rowHeight / 2);
+		_eventMan->pushEvent(select);
+		Common::Event key;
+		key.type = Common::EVENT_KEYDOWN;
+		key.kbd = Common::KeyState(Common::KEYCODE_ESCAPE);
+		_eventMan->pushEvent(key);
+		_eventMan->pushEvent(select);
+		for (const char *letter = "candycane"; *letter; ++letter) {
+			key.kbd = Common::KeyState(static_cast<Common::KeyCode>(*letter), *letter);
+			_eventMan->pushEvent(key);
+		}
+		// Send the map click after the opening film has finished.
+		const Common::Array<InventoryTestInput> inputs{{0, 0, Common::EVENT_MOUSEMOVE}, {246, 185}, {565, 451}};
+		if (chooseInventoryItem(data, _flags, {}, &inputs) || !_flags.getValOrDefault(248) || !_flags.getValOrDefault(149))
+			result = Common::Error(Common::kUnknownError, "Impossibile aprire il bastone e raccogliere la sua mappa.");
+		else
+			debug(1, "Black Dahlia: verified selecting and reopening P67, candycane and collecting the map from the inventory");
 	} else if (bootMode == 190) {
 		for (uint16 flag = 20; flag <= 24; ++flag)
 			_flags[flag] = true;
