@@ -1019,6 +1019,13 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 				pending.actions.push_back({AgesEntryAction::kLoadLightingTable, Common::move(media)});
 				break;
 			}
+			if (command == 107 && record[5] == 2 && record[8] == 1 && !READ_LE_UINT16(record + 9)) {
+				Common::String media;
+				if (!readLiteral(argument, media) || !media.equalsIgnoreCase("d02lite.smk"))
+					return false;
+				pending.actions.push_back({AgesEntryAction::kEnableTorch, Common::move(media)});
+				break;
+			}
 			if (record[5] != 1)
 				return false;
 			if (command == 109 && record[8] == 2) {

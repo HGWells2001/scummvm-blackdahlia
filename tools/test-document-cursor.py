@@ -55,6 +55,7 @@ fixtures.add_argument("--rune-mesh", action="store_true", help="test the 3D rune
 fixtures.add_argument("--rune-solution", type=pathlib.Path, help="replay the P2 drags recorded in a mode 75 log")
 fixtures.add_argument("--window-shutter", action="store_true", help="test the original P29 shutter drag")
 fixtures.add_argument("--fire-escape-window", action="store_true", help="test all four scrollable L11 window views")
+fixtures.add_argument("--dream-passage", action="store_true", help="enter and leave the D02A portal with the mouse")
 fixtures.add_argument("--panorama-spin", action="store_true", help="trigger the original spin film in both directions")
 fixtures.add_argument("--scene-labels", choices=("lockers", "cassandra", "temple"), help="test original AGES panorama labels")
 fixtures.add_argument("--pipe-valves", action="store_true", help="test the original P32 valve drag and solution")
@@ -152,6 +153,9 @@ elif args.window_shutter:
 elif args.fire_escape_window:
     startup = "--boot-param=175"
     ready = "opened fixed view l11_window1 at (20,90), 600x300 from row 262"
+elif args.dream_passage:
+    startup = "--boot-param=199"
+    ready = "loaded 3 original mouse cursors"
 elif args.panorama_spin:
     startup = "--boot-param=176"
     ready = "loaded 3 original mouse cursors"
@@ -219,7 +223,8 @@ def content():
 camera = None
 try:
     hwnd = wait_for(window)
-    wait_for(lambda: ready in content(), timeout=260 if args.text_prompt else 24)
+    ready_timeout = 260 if args.text_prompt else 65 if args.dream_passage else 24
+    wait_for(lambda: ready in content(), timeout=ready_timeout)
 
     def focus_game():
         if u.GetForegroundWindow() != hwnd:
@@ -229,6 +234,8 @@ try:
         wait_for(lambda: u.GetForegroundWindow() == hwnd)
 
     focus_game()
+    if args.dream_passage:
+        time.sleep(0.35)
     rect, origin = w.RECT(), w.POINT()
     u.GetClientRect(hwnd, c.byref(rect))
     u.ClientToScreen(hwnd, c.byref(origin))
@@ -299,9 +306,10 @@ try:
         if u.GetForegroundWindow() != hwnd:
             raise RuntimeError("ScummVM lost focus during the keyboard test")
         scan = u.MapVirtualKeyW(code, 0)
-        u.keybd_event(code, scan, 0, 0)
+        extended = int(0x25 <= code <= 0x28)
+        u.keybd_event(code, scan, extended, 0)
         time.sleep(0.1)
-        u.keybd_event(code, scan, 2, 0)
+        u.keybd_event(code, scan, extended | 2, 0)
         time.sleep(0.35)
 
     def save_caption_present(path, caption):
@@ -655,6 +663,33 @@ try:
         key(0x1B)
         assert p.wait(timeout=8) == 0
         print("Original JPSPINEE completed after button release in both directions and the cursor returned.")
+    elif args.dream_passage:
+        def cross(turn, rise, point, target):
+            marker = f"d02a.aex -> p3a/d02s{target}.pcx"
+            previous = content().lower().count(marker)
+            focus_game()
+            for _ in range(abs(turn)):
+                key(0x27 if turn > 0 else 0x25)
+            for _ in range(rise):
+                key(0x26)
+            click(*point)
+            wait_for(lambda: content().lower().count(marker) > previous)
+            time.sleep(0.25)
+
+        cross(0, 0, (320, 240), 2)
+        cross(6, 0, (320, 385), 3)
+        cross(13, 0, (320, 300), 5)
+        cross(25, 0, (320, 285), 4)
+        cross(3, 7, (320, 175), 5)
+        cross(7, 0, (320, 270), 3)
+        cross(6, 0, (320, 140), 2)
+        focus_game()
+        for _ in range(16):
+            key(0x25)
+        click(320, 200)
+        assert p.wait(timeout=8) == 0
+        assert "verified the d02a portal, side passage and return" in content().lower()
+        print("Original D02A portal and side passage verified.")
     elif args.fire_escape_window:
         image_area = (*position(110, 125), *position(450, 365))
 
