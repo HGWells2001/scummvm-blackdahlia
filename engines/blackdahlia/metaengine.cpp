@@ -12301,6 +12301,7 @@ bool BlackDahliaEngine::showDoorSymbols(Common::FSDirectory &data, const Common:
 	const Common::Path package = section.join("PUZZLE/P27/PUZZLE.PL");
 	static constexpr uint kRotationFrames = 30;
 	static constexpr uint kRotationFrameMillis = 1000 / 15;
+	static constexpr uint32 kSpinDelayMillis = 500;
 	Common::ScopedPtr<Common::SeekableReadStream> backgroundFile(openPuzzleMember(data, package, "P27_BG.PCX"));
 	Image::PCXDecoder background;
 	if (!backgroundFile || !background.loadStream(*backgroundFile) ||
@@ -12332,21 +12333,37 @@ bool BlackDahliaEngine::showDoorSymbols(Common::FSDirectory &data, const Common:
 	if (board.empty())
 		board.assign(kDoorInitial, kDoorInitial + ARRAYSIZE(kDoorInitial));
 	byte held = kEmpty;
-	Audio::SoundHandle effects;
+	Audio::SoundHandle placementSound, spinSound;
+	uint32 selectionTime = 0;
+	bool spinPending = false;
 	ScriptMouse mouse(data);
 	if (!mouse.showDefault())
 		return false;
-	const auto choose = [&](uint index) {
-		const byte next = board[index];
-		board[index] = held;
-		const bool removing = held == kEmpty;
-		held = next;
-		auto *stream = openPuzzleMember(data, package, removing ? "P27PULL.WAV" : "P27SPIN.WAV");
+	const auto playSound = [&](Audio::SoundHandle &handle, const char *name) {
+		auto *stream = openPuzzleMember(data, package, name);
 		auto *sound = stream ? Audio::makeWAVStream(stream, DisposeAfterUse::YES) : nullptr;
 		if (!sound)
 			return false;
-		_mixer->stopHandle(effects);
-		_mixer->playStream(Audio::Mixer::kSFXSoundType, &effects, sound);
+		_mixer->playStream(Audio::Mixer::kSFXSoundType, &handle, sound);
+		return true;
+	};
+	const auto updateSpinSound = [&](uint32 now) {
+		if (!spinPending || now - selectionTime < kSpinDelayMillis)
+			return true;
+		spinPending = false;
+		return playSound(spinSound, "P27SPIN.WAV");
+	};
+	const auto choose = [&](uint index) {
+		const byte next = board[index];
+		board[index] = held;
+		held = next;
+		// The click starts P27PULL and stops the sound of the previous held piece.
+		_mixer->stopHandle(spinSound);
+		_mixer->stopHandle(placementSound);
+		selectionTime = _system->getMillis();
+		spinPending = held != kEmpty;
+		if (!playSound(placementSound, "P27PULL.WAV"))
+			return false;
 		if (held == kEmpty)
 			return mouse.showDefault();
 		Common::Array<Graphics::ManagedSurface> frames(kRotationFrames);
@@ -12397,11 +12414,16 @@ bool BlackDahliaEngine::showDoorSymbols(Common::FSDirectory &data, const Common:
 	if (verifyOnly) {
 		paint();
 		ok = !solved() && hit(sockets[0] + origin + Common::Point(18, 18)) == 0 && choose(0);
+		ok = ok && _mixer->isSoundHandleActive(placementSound) &&
+		     updateSpinSound(selectionTime + kSpinDelayMillis - 1) && !_mixer->isSoundHandleActive(spinSound) &&
+		     updateSpinSound(selectionTime + kSpinDelayMillis) && _mixer->isSoundHandleActive(spinSound);
 		for (uint i = 0; ok && i <= kRotationFrames; ++i) {
 			mouse.advance(1000 + i * kRotationFrameMillis);
 			ok = mouse.resource() == 24 && mouse.frame() == i % kRotationFrames;
 		}
-		ok = ok && choose(0) && held == kEmpty && mouse.resource() == 23;
+		ok = ok && choose(0) && held == kEmpty && mouse.resource() == 23 &&
+		     _mixer->isSoundHandleActive(placementSound) && updateSpinSound(selectionTime + kSpinDelayMillis) &&
+		     !_mixer->isSoundHandleActive(spinSound);
 		for (uint i = 0; ok && i < board.size(); ++i) {
 			if (board[i] == solution[i])
 				continue;
@@ -12413,7 +12435,7 @@ bool BlackDahliaEngine::showDoorSymbols(Common::FSDirectory &data, const Common:
 		}
 		ok = ok && solved();
 		if (ok)
-			debug(1, "Black Dahlia: verified the P27 board, tile swaps and the original target with 30 rotating cursor frames");
+			debug(1, "Black Dahlia: verified the P27 board, rotating cursor and separate placement and spin sounds");
 	} else {
 		left.setRate(Common::Rational(10) / left.getFrameRate());
 		right.setRate(Common::Rational(10) / right.getFrameRate());
@@ -12449,7 +12471,8 @@ bool BlackDahliaEngine::showDoorSymbols(Common::FSDirectory &data, const Common:
 				if (!ok || done || solved())
 					break;
 			}
-			if (!ok || !animateSide(left, leftFrame) || !animateSide(right, rightFrame)) {
+			if (!ok || (!done && !solved() && !updateSpinSound(_system->getMillis())) ||
+			    !animateSide(left, leftFrame) || !animateSide(right, rightFrame)) {
 				ok = false;
 				break;
 			}
@@ -12465,7 +12488,9 @@ bool BlackDahliaEngine::showDoorSymbols(Common::FSDirectory &data, const Common:
 			_system->delayMillis(10);
 		}
 	}
-	_mixer->stopHandle(effects);
+	_mixer->stopHandle(spinSound);
+	if (!ok || !solved() || shouldQuit() || verifyOnly)
+		_mixer->stopHandle(placementSound);
 	if (!ok || shouldQuit())
 		return false;
 	if (held != kEmpty) {

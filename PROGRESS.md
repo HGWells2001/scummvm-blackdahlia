@@ -1266,3 +1266,9 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - I simboli sollevati dalla porta del primo sogno riproducono i 30 fotogrammi originali a 15 Hz, con il centro allineato al puntatore e l'indice 4 trasparente. Il pacchetto contiene un ciclo distinto per ciascuno dei dieci simboli.
 - Build Windows Release x64, rilevamento, avvio da salvataggio e modi 7, 20 e 55 riusciti in `%TEMP%/blackdahlia-tests-39a1950f06f4485d929ae9eb311b8aa9`. Il modo 55 verifica il ciclo, il ritorno al puntatore, gli scambi e la soluzione. Il modo 57 ha verificato l'ingresso reale in P27 e l'uscita da Saturno in `%TEMP%/blackdahlia-tests-5285429230ef47b18ff993fac1460144`.
 - Il modo 29 ha verificato il mirino di C10B, la scadenza del tempo, il colpo valido e l'arrivo a C12A in `%TEMP%/blackdahlia-tests-149fe24d1b9541aabb1c40395ec24e24`.
+
+## Suono di posa dei simboli di P27
+
+- I quattro passaggi udibili sono nella traccia originale P27SPIN. La posa arresta quella traccia e riproduce una volta P27PULL. La rotazione sonora riparte dopo il breve ritardo originale quando il giocatore tiene ancora un simbolo in mano.
+- La build Windows Release x64 ha superato rilevamento, avvio da salvataggio e modi 7, 20 e 55 in `%TEMP%/blackdahlia-tests-238bd203b3cf453e8142413931734596`. Il modo 55 verifica che la rotazione parta solo dopo il ritardo, che si arresti alla posa e che rimanga attivo soltanto il suono di posa.
+- Il modo 57 ha verificato il passaggio dalla porta al sogno planetario e il ritorno da Cassandra in `%TEMP%/blackdahlia-tests-d548209fa88b4c46a4cd74cf3b78792b`.
