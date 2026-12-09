@@ -150,6 +150,13 @@ foreach ($mode in $Modes) {
     if ($mode -eq 207 -and !(Select-String -LiteralPath $log -SimpleMatch 'verified mouse input in C09B, C16, C16B, E09 and E12' -Quiet)) {
         throw "The room mouse regression did not reach all five scripts. Logs: $testDirectory"
     }
+    if ($mode -eq 208) {
+        foreach ($film in 'ms333ee', 'jp405ee', 'cin5t2ee', 'jp5l1ee1', 'jp5l1ee2', 'te3617a', 'te3617ee') {
+            if (!(Select-String -LiteralPath $log -Pattern "movie $film\.ssk displayed .* completed" -Quiet)) {
+                throw "The original hidden film '$film' did not complete. Logs: $testDirectory"
+            }
+        }
+    }
     Write-Output "Mode $mode passed."
     if ($mode -eq 20) {
         $startupLog = Join-Path $testDirectory 'saved-startup.log'

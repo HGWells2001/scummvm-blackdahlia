@@ -115,7 +115,8 @@ struct AgesScript {
 	bool executeViewInit(const AgesBlock &view, const Common::String &previousScript, AgesFlags &flags,
 	                    AgesSceneFlags &sceneFlags, AgesEntryResult &result, AgesCall *call = nullptr) const;
 	bool executeViewEvent(const AgesBlock &view, uint index, AgesFlags &flags, AgesSceneFlags &sceneFlags,
-	                      AgesEntryResult &result, AgesCall *call = nullptr) const;
+	                      AgesEntryResult &result, AgesCall *call = nullptr, bool shiftPressed = false) const;
+	bool isShiftHotspot(const AgesEvent &event) const;
 	bool executeViewKey(const AgesBlock &view, uint16 key, AgesFlags &flags,
 	                    AgesSceneFlags &sceneFlags, AgesEntryResult &result) const;
 	bool executeSignal(const AgesBlock &block, const Common::String &name, uint32 randomValue,
@@ -143,7 +144,7 @@ private:
 	                  bool allowReturn, AgesFlags &flags, AgesSceneFlags &sceneFlags, AgesEntryResult &result,
 	                  uint16 start = 0, uint16 choiceEnd = 0, AgesCall *call = nullptr, uint32 randomValue = 0,
 	                  const Common::String *reply = nullptr, uint16 alternateEnd = 0, uint16 afterAlternates = 0,
-	                  uint signalDepth = 0) const;
+	                  uint signalDepth = 0, bool shiftPressed = false) const;
 	bool scanMenu(const AgesEvent &menu, const AgesFlags &flags, const AgesSceneFlags *sceneFlags,
 	              const Common::String *previousScript, uint depth, uint &remainingNodes, bool &available,
 	              Common::Array<AgesMenuChoice> *choices = nullptr) const;

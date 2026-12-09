@@ -582,15 +582,26 @@ bool AgesScript::executeViewInit(const AgesBlock &view, const Common::String &pr
 	return executeEvent(view, *init, previousScript, true, flags, sceneFlags, result, 0, 0, call);
 }
 
+bool AgesScript::isShiftHotspot(const AgesEvent &event) const {
+	if (event.kind != 9 || event.instructions.empty())
+		return false;
+	const auto &first = event.instructions.front();
+	const auto *record = _bytes.data() + first.offset;
+	// The click handler reads Shift through operand 250. Elsewhere the same
+	// number can name a puzzle flag, such as the result returned by P73.
+	return first.opcode == kIf && first.end - first.offset == 10 &&
+	       record[3] == 1 && READ_LE_UINT16(record + 4) == 250;
+}
+
 bool AgesScript::executeViewEvent(const AgesBlock &view, uint index, AgesFlags &flags, AgesSceneFlags &sceneFlags,
-                                 AgesEntryResult &result, AgesCall *call) const {
+                                 AgesEntryResult &result, AgesCall *call, bool shiftPressed) const {
 	for (uint hops = 0; index < view.events.size() && hops < view.events.size(); ++hops) {
 		const auto &event = view.events[index];
 		if (event.kind != 8 && event.kind != 9)
 			return false;
 		// Some paired hotspots delegate their entire handler to another event.
 		if (event.instructions.size() != 2 || event.instructions.front().opcode != 0x2b)
-			return executeEvent(view, event, {}, true, flags, sceneFlags, result, 0, 0, call);
+			return executeEvent(view, event, {}, true, flags, sceneFlags, result, 0, 0, call, 0, nullptr, 0, 0, 0, shiftPressed);
 		const auto &delegate = event.instructions.front();
 		const auto *record = _bytes.data() + delegate.offset;
 		if (delegate.end - delegate.offset != 6 || record[5] > 1)
@@ -696,7 +707,7 @@ const AgesBlock *AgesScript::findDetail(uint16 offset) const {
 bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, const Common::String &previousScript,
                              bool allowReturn, AgesFlags &flags, AgesSceneFlags &sceneFlags, AgesEntryResult &result,
                              uint16 start, uint16 choiceEnd, AgesCall *call, uint32 randomValue, const Common::String *reply,
-                             uint16 alternateEnd, uint16 afterAlternates, uint signalDepth) const {
+                             uint16 alternateEnd, uint16 afterAlternates, uint signalDepth, bool shiftPressed) const {
 	AgesFlags pendingFlags = flags;
 	AgesSceneFlags pendingScenes = sceneFlags;
 	AgesEntryResult pending;
@@ -728,7 +739,9 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 		case kIf:
 		case kElseIf: {
 			bool condition;
-			if (!evaluateCondition(init, *pc, pendingFlags, condition, &pendingScenes, &previousScript, reply))
+			if (pc == instructions.begin() && isShiftHotspot(init))
+				condition = shiftPressed;
+			else if (!evaluateCondition(init, *pc, pendingFlags, condition, &pendingScenes, &previousScript, reply))
 				return false;
 			jump = pc->branches[condition ? 0 : 1];
 			break;

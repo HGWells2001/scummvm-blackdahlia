@@ -68,6 +68,43 @@ static constexpr int kPanoramaHeight = 300;
 // when the detail artwork is centered in a larger rectangle.
 static const Common::Point kSceneHotspotOrigin((kWidth - kPanoramaWidth) / 2, (kHeight - kPanoramaHeight) / 2);
 
+struct DialogueHotspot {
+	Common::Rect bounds;
+	bool shift = false;
+};
+
+static constexpr uint16 kDialogueHotspot = 0xfffe;
+static constexpr uint16 kShiftDialogueHotspot = 0xffff;
+
+static const char *telescopeAlternateFilm(int target, bool shift, Common::RandomSource &filmChoice) {
+	if (target == 1)
+		return filmChoice.getRandomBit() ? "TE2617A2.SSK" : "TE2617A.SSK";
+	if (target == 2)
+		return shift ? "TE3617EE.SSK" : "TE3617A.SSK";
+	return "TE1617A.SSK";
+}
+
+static void queueTestClick(Common::EventManager &events, const Common::Point &point, bool shift) {
+	Common::Event event;
+	if (shift) {
+		event.type = Common::EVENT_KEYDOWN;
+		event.kbd = Common::KeyState(Common::KEYCODE_LSHIFT, 0, Common::KBD_SHIFT);
+		events.pushEvent(event);
+	}
+	event.mouse = point;
+	event.type = Common::EVENT_MOUSEMOVE;
+	events.pushEvent(event);
+	event.type = Common::EVENT_LBUTTONDOWN;
+	events.pushEvent(event);
+	event.type = Common::EVENT_LBUTTONUP;
+	events.pushEvent(event);
+	if (shift) {
+		event.type = Common::EVENT_KEYUP;
+		event.kbd = Common::KeyState(Common::KEYCODE_LSHIFT);
+		events.pushEvent(event);
+	}
+}
+
 struct InventoryMovieFrame {
 	virtual ~InventoryMovieFrame() = default;
 	virtual void draw(const Graphics::Surface &frame, const byte *palette) const = 0;
@@ -176,6 +213,7 @@ struct PanoramaHotspot {
 	bool previewOnly = false;
 	uint16 cursor = 9;
 	Common::String label;
+	bool shiftOnly = false;
 };
 
 struct PanoramaLink {
@@ -565,11 +603,12 @@ private:
 	bool previewScene(Common::FSDirectory &data, int bootMode, const AgesPanorama *panorama = nullptr);
 	bool previewView(Common::FSDirectory &data, int bootMode, const AgesPanorama *panorama,
 	                 Common::Array<AgesPanorama> &history, AgesPanorama &next, const Common::Point *testClick = nullptr,
-	                 bool testDetail = false);
+	                 bool testDetail = false, bool testShift = false);
 	bool verifyNavigation(Common::FSDirectory &data);
 	bool verifyOfficeLight(Common::FSDirectory &data);
 	bool verifyOfficeWalk(Common::FSDirectory &data);
 	bool verifyRoomMouse(Common::FSDirectory &data);
+	bool verifyEasterEggs(Common::FSDirectory &data);
 	bool verifyOfficeDetails(Common::FSDirectory &data);
 	bool verifyNotebook(Common::FSDirectory &data);
 	void showNotebook(Common::FSDirectory &data);
@@ -607,7 +646,7 @@ private:
 	                const AgesBlock &view, const PanoramaLink &link, ViewInteractionState &state, AgesPanorama &next,
 	                    const Graphics::Surface *frame = nullptr);
 	uint16 chooseDialogue(Common::FSDirectory &data, const Common::Array<AgesMenuChoice> &choices,
-	                      uint16 style, uint16 testChoice = 0);
+	                      uint16 style, uint16 testChoice = 0, DialogueHotspot *sceneHotspot = nullptr);
 	bool runViewCalls(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
 	                  const AgesBlock &view, uint index, ViewInteractionState &state, const Common::Array<uint16> &testChoices = {},
 	                  bool testDetail = false, const Common::Path &scriptPath = {}, AgesPanorama *nextView = nullptr,
@@ -624,7 +663,8 @@ private:
 	                    const AgesBlock &view, ViewInteractionState &state, const Common::Point &source, uint32 now);
 	bool applyViewEvent(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
 	                    const AgesBlock &view, uint index, ViewInteractionState &state,
-	                    const Common::Point *testClick = nullptr, bool delayElapsed = false, const char *signal = nullptr);
+	                    const Common::Point *testClick = nullptr, bool delayElapsed = false, const char *signal = nullptr,
+	                    bool shiftPressed = false);
 	AgesFlags _flags;
 	AgesSceneFlags _sceneFlags;
 	Common::Array<Common::String> _notebook;
@@ -725,7 +765,8 @@ static bool usableHotspot(const Common::Rect &region, int width) {
 
 static const PanoramaHotspot *hotspotAt(const Common::Array<PanoramaHotspot> &regions, const Common::Point &position,
                                        const PanoramaProjection &projection, int offset, bool includePreview,
-                                       const Common::HashMap<uint, bool> *enabled, bool labelsOnly = false) {
+                                       const Common::HashMap<uint, bool> *enabled, bool labelsOnly = false,
+                                       bool shiftPressed = false) {
 	if (!projection.viewport().contains(position))
 		return nullptr;
 	const int width = projection.width();
@@ -733,7 +774,7 @@ static const PanoramaHotspot *hotspotAt(const Common::Array<PanoramaHotspot> &re
 	const int y = projection.sourceY(position.x, position.y);
 	const PanoramaHotspot *hit = nullptr;
 	for (const auto &region : regions) {
-		if ((region.previewOnly && !includePreview) || !usableHotspot(region.bounds, width) ||
+		if ((region.previewOnly && !includePreview) || (region.shiftOnly && !shiftPressed) || !usableHotspot(region.bounds, width) ||
 		    (labelsOnly && region.label.empty()) ||
 		    (enabled && !enabled->getValOrDefault(region.destination, labelsOnly)))
 			continue;
@@ -4415,7 +4456,7 @@ bool BlackDahliaEngine::showTextPrompt(Common::FSDirectory &data, const Common::
 }
 
 uint16 BlackDahliaEngine::chooseDialogue(Common::FSDirectory &data, const Common::Array<AgesMenuChoice> &choices,
-                                        uint16 style, uint16 testChoice) {
+                                        uint16 style, uint16 testChoice, DialogueHotspot *sceneHotspot) {
 	if (choices.empty())
 		return 0;
 	const Common::Path path("BDAHLIA/INTERFAC");
@@ -4535,13 +4576,17 @@ uint16 BlackDahliaEngine::chooseDialogue(Common::FSDirectory &data, const Common
 		else if (selected >= first + visible)
 			first = selected - visible + 1;
 	};
+	const auto overScene = [sceneHotspot](const Common::Point &pos) {
+		return sceneHotspot && sceneHotspot->bounds.contains(pos);
+	};
 	ScriptMouse mouse(data);
 	if (!mouse.showDefault())
 		return 0;
 	selected = hit(pointer);
-	if (selected >= 0 || scrollAt(pointer))
+	if (selected >= 0 || scrollAt(pointer) || overScene(pointer))
 		mouse.select(9);
-	if (testChoice) {
+	const bool testScene = sceneHotspot && testChoice >= kDialogueHotspot;
+	if (testChoice && !testScene) {
 		const auto *choice = Common::find_if(choices.begin(), choices.end(), [testChoice](const AgesMenuChoice &item) {
 			return item.offset == testChoice;
 		});
@@ -4556,18 +4601,14 @@ uint16 BlackDahliaEngine::chooseDialogue(Common::FSDirectory &data, const Common
 	      style, panel.left, panel.top, panel.width(), panel.height());
 
 	if (testChoice) {
-		const Common::Rect row = getRow(selected - first);
-		Common::Event event;
-		event.mouse = Common::Point(row.left + 2, row.top + 2);
-		event.type = Common::EVENT_MOUSEMOVE;
-		_eventMan->pushEvent(event);
-		event.type = Common::EVENT_LBUTTONDOWN;
-		_eventMan->pushEvent(event);
-		event.type = Common::EVENT_LBUTTONUP;
-		_eventMan->pushEvent(event);
+		const Common::Rect row = testScene ? sceneHotspot->bounds : getRow(selected - first);
+		const Common::Point point = testScene ? Common::Point(row.left + row.width() / 2, row.top + row.height() / 2) :
+		                                       Common::Point(row.left + 2, row.top + 2);
+		queueTestClick(*_eventMan, point, testChoice == kShiftDialogueHotspot);
 	}
 	int pressed = -1;
 	int scrollPressed = 0;
+	bool scenePressed = false;
 	uint16 result = 0;
 	bool done = false;
 	while (!done && !shouldQuit()) {
@@ -4580,7 +4621,7 @@ uint16 BlackDahliaEngine::chooseDialogue(Common::FSDirectory &data, const Common
 				pointer = event.mouse;
 				const int next = hit(pointer);
 				const int scroll = scrollAt(pointer);
-				if (next >= 0 || scroll)
+				if (next >= 0 || scroll || overScene(pointer))
 					mouse.select(9);
 				else
 					mouse.showDefault();
@@ -4593,6 +4634,7 @@ uint16 BlackDahliaEngine::chooseDialogue(Common::FSDirectory &data, const Common
 			case Common::EVENT_LBUTTONDOWN:
 				pressed = hit(event.mouse);
 				scrollPressed = scrollAt(event.mouse);
+				scenePressed = pressed < 0 && !scrollPressed && overScene(event.mouse);
 				break;
 			case Common::EVENT_LBUTTONUP:
 				if (pressed >= 0 && hit(event.mouse) == pressed) {
@@ -4602,9 +4644,14 @@ uint16 BlackDahliaEngine::chooseDialogue(Common::FSDirectory &data, const Common
 					first += scrollPressed;
 					selected = -1;
 					draw();
+				} else if (scenePressed && overScene(event.mouse) && hit(event.mouse) < 0 && !scrollAt(event.mouse)) {
+					sceneHotspot->shift = (_eventMan->getModifierState() & Common::KBD_SHIFT) != 0;
+					result = kDialogueHotspot;
+					done = true;
 				}
 				pressed = -1;
 				scrollPressed = 0;
+				scenePressed = false;
 				break;
 			case Common::EVENT_WHEELUP:
 			case Common::EVENT_WHEELDOWN:
@@ -4614,6 +4661,7 @@ uint16 BlackDahliaEngine::chooseDialogue(Common::FSDirectory &data, const Common
 			case Common::EVENT_FOCUS_LOST:
 				pressed = -1;
 				scrollPressed = 0;
+				scenePressed = false;
 				break;
 			case Common::EVENT_KEYDOWN:
 				if (event.kbd.keycode == Common::KEYCODE_ESCAPE) {
@@ -5171,11 +5219,22 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 			Common::Array<AgesMenuChoice> choices;
 			ok = script.getMenuChoices(document, call.target, pending, pendingScenes, choices);
 			if (ok) {
+				DialogueHotspot pearson;
+				const auto *sceneEvent = phoneCode ? Common::find_if(document.events.begin(), document.events.end(),
+					[&](const AgesEvent &event) { return script.isShiftHotspot(event); }) : document.events.end();
+				if (sceneEvent != document.events.end()) {
+					pearson.bounds = script.getHotspotBounds(*sceneEvent, true);
+					pearson.bounds.translate(hotspotOrigin().x, hotspotOrigin().y);
+				}
 				const uint16 target = verifyOnly && !choices.empty() ?
 				                      (testMenuChoice ? testMenuChoice : choices.front().offset) : 0;
-				const uint16 selected = chooseDialogue(data, choices, document.events[call.target].menuStyle, target);
-				ok = !target || selected == target;
-				if (ok && selected)
+				const uint16 selected = chooseDialogue(data, choices, document.events[call.target].menuStyle, target,
+				                                       pearson.bounds.isEmpty() ? nullptr : &pearson);
+				ok = !target || selected == target || (selected == kDialogueHotspot && target == kShiftDialogueHotspot);
+				if (ok && selected == kDialogueHotspot && sceneEvent != document.events.end())
+					ok = script.executeViewEvent(document, sceneEvent - document.events.begin(), pending, pendingScenes,
+					                             result, nullptr, pearson.shift) && applyEvent();
+				else if (ok && selected)
 					ok = script.executeMenuChoice(document, call.target, selected, pending, pendingScenes, result) && apply(result, closed, pending);
 			}
 			ok = ok && script.resumeCall(document, call, pending, pendingScenes, result) && apply(result, closed, pending);
@@ -5484,6 +5543,9 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 		debug(1, "Black Dahlia: verified all three conductor seating chart pages and both navigation limits");
 	} else if (verifyOnly && phoneCode) {
 		if (!closed || !scenes.getValOrDefault("to5l1ie"))
+			return false;
+		if (testMenuChoice >= kDialogueHotspot &&
+		    !scenes.getValOrDefault(testMenuChoice == kShiftDialogueHotspot ? "jp5l1ee2" : "jp5l1ee1"))
 			return false;
 	} else if (verifyOnly && isWinslowCabinDetail(document)) {
 		if (!execute(right) || !closed)
@@ -8803,6 +8865,9 @@ bool BlackDahliaEngine::supportsViewHotspot(const AgesScript &script, const Ages
 	AgesCall call;
 	if (!script.executeViewEvent(view, index, flags, scenes, plan, &call))
 		return false;
+	if (plan.actions.empty() && call.kind == AgesCall::kNone && script.isShiftHotspot(view.events[index]) &&
+	    !script.executeViewEvent(view, index, flags, scenes, plan, &call, true))
+		return false;
 	if (supportsGameEnd(plan))
 		return true;
 	if (plan.view)
@@ -8864,14 +8929,14 @@ void BlackDahliaEngine::registerViewHotspot(const AgesScript &script, const Ages
 
 bool BlackDahliaEngine::applyViewEvent(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
                                       const AgesBlock &view, uint index, ViewInteractionState &state,
-                                      const Common::Point *testClick, bool delayElapsed, const char *signal) {
+                                      const Common::Point *testClick, bool delayElapsed, const char *signal, bool shiftPressed) {
 	if (!signal && !state.enabled.getValOrDefault(index, true))
 		return false;
 	AgesFlags flags = _flags;
 	AgesSceneFlags sceneFlags = _sceneFlags;
 	AgesEntryResult result;
 	const bool evaluated = signal ? script.executeSignal(view, signal, 0, flags, sceneFlags, result) :
-	                               script.executeViewEvent(view, index, flags, sceneFlags, result);
+	                               script.executeViewEvent(view, index, flags, sceneFlags, result, nullptr, shiftPressed);
 	if (!evaluated || result.view || !result.script.empty())
 		return false;
 
@@ -9547,6 +9612,80 @@ bool BlackDahliaEngine::verifyRoomMouse(Common::FSDirectory &data) {
 	if (!library || !residence || !chapel || !landolf || !trap || !stairs)
 		return false;
 	debug(1, "Black Dahlia: verified mouse input in C09B, C16, C16B, E09 and E12");
+	return true;
+}
+
+bool BlackDahliaEngine::verifyEasterEggs(Common::FSDirectory &data) {
+	const struct {
+		const char *script;
+		const char *scene;
+		uint disc;
+		uint16 node, event;
+	} panoramas[] = {
+		{"C33A.AEX", "ms333ee", 5, 0x1584, 0x1907},
+		{"E05.AEX", "jp405ee", 7, 0x0db5, 0x0e7c},
+		{"T02.AEX", "cin5t2ee", 10, 0x1b83, 0x1c43}
+	};
+	// A solved telescope must never act like a held modifier.
+	_flags[250] = true;
+	for (const auto &egg : panoramas) {
+		const auto section = readDiscSection(data, egg.disc);
+		const auto path = Common::Path("BDAHLIA/SCRIPT").appendComponent(egg.script);
+		AgesScript script;
+		if (!loadAgesScript(data, path, script))
+			return false;
+		const auto room = Common::find_if(script.blocks.begin(), script.blocks.end(), [&](const AgesBlock &block) {
+			return block.offset == egg.node;
+		});
+		if (room == script.blocks.end())
+			return false;
+		const auto event = Common::find_if(room->events.begin(), room->events.end(), [&](const AgesEvent &candidate) {
+			return candidate.offset == egg.event;
+		});
+		if (event == room->events.end() || !script.isShiftHotspot(*event))
+			return false;
+		AgesFlags flags = _flags;
+		AgesSceneFlags scenes = _sceneFlags;
+		AgesEntryResult plain;
+		AgesCall call;
+		if (!script.executeViewEvent(*room, event - room->events.begin(), flags, scenes, plain, &call) ||
+		    scenes.getValOrDefault(egg.scene))
+			return false;
+		const auto bounds = script.getHotspotBounds(*event);
+		const Common::Point center(bounds.left + bounds.width() / 2, bounds.top + bounds.height() / 2);
+		AgesPanorama current{path, section.appendComponent(room->media), egg.node, center.x - kWidth / 2};
+		current.verticalOffset = CLIP(center.y - kPanoramaHeight / 2, 0, 512 - kPanoramaHeight);
+		const Common::Point click(kWidth / 2, kSceneHotspotOrigin.y + center.y - current.verticalOffset);
+		AgesPanorama next;
+		Common::Array<AgesPanorama> history;
+		if (!previewView(data, 0, &current, history, next, &click, true, true) ||
+		    !next.script.empty() || !_sceneFlags.getValOrDefault(egg.scene) || !_flags.getValOrDefault(250)) {
+			warning("Black Dahlia: could not activate the Shift hotspot in %s", egg.script);
+			return false;
+		}
+	}
+
+	AgesScript hotel;
+	if (!loadAgesScript(data, Common::Path("BDAHLIA/SCRIPT/L01.AEX"), hotel))
+		return false;
+	const auto *phone = hotel.findDetail(0x136b);
+	const auto section = readDiscSection(data, 11);
+	if (!phone || !showPagedDocument(data, section, hotel, *phone, true, 0, nullptr, nullptr, kDialogueHotspot) ||
+	    _sceneFlags.getValOrDefault("jp5l1ee2") ||
+	    !showPagedDocument(data, section, hotel, *phone, true, 0, nullptr, nullptr, kShiftDialogueHotspot) ||
+	    !_flags.getValOrDefault(250) || _flags.getValOrDefault(62) || _flags.getValOrDefault(64))
+		return false;
+	debug(1, "Black Dahlia: verified the original hidden films on Shift and both hotel telephone clicks");
+
+	const auto telescope = readDiscSection(data, 12).join("PUZZLE/P73");
+	Common::RandomSource filmChoice("blackdahlia-telescope");
+	const char *ordinary = telescopeAlternateFilm(2, false, filmChoice);
+	const char *shifted = telescopeAlternateFilm(2, true, filmChoice);
+	if (!Common::String(ordinary).equalsIgnoreCase("TE3617A.SSK") ||
+	    !Common::String(shifted).equalsIgnoreCase("TE3617EE.SSK") ||
+	    !playSceneMovie(data, telescope.appendComponent(ordinary)) ||
+	    !playSceneMovie(data, telescope.appendComponent(shifted)))
+		return false;
 	return true;
 }
 
@@ -19443,9 +19582,10 @@ bool BlackDahliaEngine::showTelescopeView(Common::FSDirectory &data, const Commo
 						return true;
 					}
 					if (target > 0) {
-						const bool alternate = filmChoice.getRandomBit();
-						const char *film = target == 1 ? (alternate ? "TE2617A2.SSK" : "TE2617A.SSK") :
-						                   target == 2 ? (alternate ? "TE3617EE.SSK" : "TE3617A.SSK") : "TE1617A.SSK";
+						// At the second alternate position the Windows build reads Shift,
+						// while the first alternate position uses a random bit.
+						const bool shift = (_eventMan->getModifierState() & Common::KBD_SHIFT) != 0;
+						const char *film = telescopeAlternateFilm(target, shift, filmChoice);
 						if (!playSceneMovie(data, folder.appendComponent(film)))
 							return false;
 					}
@@ -21829,7 +21969,7 @@ void BlackDahliaEngine::resetStory() {
 
 bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, const AgesPanorama *panorama,
                                    Common::Array<AgesPanorama> &history, AgesPanorama &next, const Common::Point *testClick,
-                                   bool testDetail) {
+                                   bool testDetail, bool testShift) {
 	const bool singlePass = bootMode == 1;
 	Common::Path scriptPath;
 	Common::String viewFile;
@@ -22083,7 +22223,9 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 				if (bounds.isEmpty())
 					continue;
 				clickRegions.push_back({bounds, int(index), false, sceneScript.getHotspotCursor(view->events[index]),
-				                        sceneScript.getHotspotLabel(view->events[index])});
+				                        sceneScript.getHotspotLabel(view->events[index]),
+				                        sceneScript.getHotspotCursor(view->events[index]) == 0xffff &&
+				                        sceneScript.isShiftHotspot(view->events[index])});
 				registerViewHotspot(sceneScript, *view, index, interaction, encounter);
 			}
 		}
@@ -22134,16 +22276,8 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 		if ((bootMode == 9 || bootMode == 19) && frameCount)
 			break;
 		const bool testReady = testClick && frameCount;
-		if (testReady) {
-			Common::Event event;
-			event.mouse = *testClick;
-			event.type = Common::EVENT_MOUSEMOVE;
-			_eventMan->pushEvent(event);
-			event.type = Common::EVENT_LBUTTONDOWN;
-			_eventMan->pushEvent(event);
-			event.type = Common::EVENT_LBUTTONUP;
-			_eventMan->pushEvent(event);
-		}
+		if (testReady)
+			queueTestClick(*_eventMan, *testClick, testShift);
 		if (frameCount && interactiveView && interaction.pendingMenu >= 0) {
 			const uint menu = interaction.pendingMenu;
 			interaction.pendingMenu = -1;
@@ -22247,7 +22381,8 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 			}
 		};
 		const auto updatePointer = [&](const Common::Point &position) {
-			const auto *hit = hotspotAt(clickRegions, position, _projection, offset + pan, false, &interaction.enabled);
+			const bool shift = (_eventMan->getModifierState() & Common::KBD_SHIFT) != 0;
+			const auto *hit = hotspotAt(clickRegions, position, _projection, offset + pan, false, &interaction.enabled, false, shift);
 			if (!hit)
 				hit = hotspotAt(linkRegions, position, _projection, offset + pan, showRegions, nullptr);
 			const auto *label = hit;
@@ -22431,8 +22566,10 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 				if (clicked && clickedLink < 0 && frame) {
 					updateCaption({});
 					if (interactiveView) {
-						const int index = hotspotDestination(clickRegions, event.mouse, _projection, offset + pan, false,
-						                                     &interaction.enabled);
+						const bool shift = (_eventMan->getModifierState() & Common::KBD_SHIFT) != 0;
+						const auto *hit = hotspotAt(clickRegions, event.mouse, _projection, offset + pan, false,
+						                            &interaction.enabled, false, shift);
+						const int index = hit ? hit->destination : -1;
 						if (encounter && panorama && index >= 0) {
 							AgesFlags flags = _flags;
 							AgesSceneFlags scenes = _sceneFlags;
@@ -22448,7 +22585,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 						AgesEntryResult plan;
 						AgesCall call;
 						const bool evaluated = index >= 0 &&
-						                       sceneScript.executeViewEvent(*interactiveView, index, flags, scenes, plan, &call);
+						                       sceneScript.executeViewEvent(*interactiveView, index, flags, scenes, plan, &call, shift);
 						if (evaluated && call.kind == AgesCall::kNone && plan.actions.size() == 3 &&
 						    plan.actions[0].kind == AgesEntryAction::kOpenWorldMap) {
 							if (openMap())
@@ -22498,10 +22635,15 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 						if (index >= 0 && !stillImage)
 							decoder.pauseVideo(true);
 						const bool handled = index >= 0 &&
-						                     applyViewEvent(data, section, sceneScript, *interactiveView, index, interaction);
+						                     applyViewEvent(data, section, sceneScript, *interactiveView, index, interaction,
+						                                    nullptr, false, nullptr, shift);
 						if (index >= 0 && !stillImage)
 							decoder.pauseVideo(false);
 						if (handled) {
+							if (testDetail && testReady && sceneScript.isShiftHotspot(interactiveView->events[index])) {
+								_mixer->stopHandle(interaction.sound);
+								return true;
+							}
 							if (stillImage)
 								frame = interaction.panorama.surfacePtr();
 							restorePalette();
@@ -24502,8 +24644,11 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 59) {
 		if (!verifyC41Candles(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare i candelabri di C41B.");
-	} else if (bootMode >= 205 && bootMode <= 207) {
-		if (bootMode == 207) {
+	} else if (bootMode >= 205 && bootMode <= 208) {
+		if (bootMode == 208) {
+			if (!verifyEasterEggs(data))
+				result = Common::Error(Common::kUnknownError, "Impossibile verificare i filmati nascosti originali.");
+		} else if (bootMode == 207) {
 			if (!verifyRoomMouse(data))
 				result = Common::Error(Common::kUnknownError, "Impossibile verificare il mouse nelle stanze aggiuntive.");
 		} else if (bootMode == 205) {

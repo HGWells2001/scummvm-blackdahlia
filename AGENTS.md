@@ -223,3 +223,5 @@
 - Il modo 196 verifica la selezione del bastone nell'inventario, il ritorno dopo Esc, `candycane` e la raccolta della mappa. Abbinalo ai modi 107, 194 e 20 dopo modifiche a P67.
 
 - Per il censimento delle aree interattive dei panorami usa `python tools/census-ages.py "GAME_DATA/BDAHLIA/SCRIPT" --panorama-input`. Il modo 207 verifica i clic in C09B, C16, C16B, E09 ed E12. Usa almeno 420 secondi per includere i filmati della scala in entrambe le direzioni.
+
+- Per i filmati nascosti esegui il modo 208 con almeno 250 secondi. Il test invia Maiusc e clic attraverso la coda eventi di ScummVM, verifica i cinque filmati completi e riproduce le due varianti del telescopio. Abbina 109 e 110 dopo modifiche a P73. Abbina 7, 81, 89 e 144 per il comportamento ordinario, 94 per l'archivio ABC e 179 per la rotazione. Usa `python tools/census-ages.py "GAME_DATA/BDAHLIA/SCRIPT" --shift-hotspots` per censire gli eventi che leggono Maiusc.

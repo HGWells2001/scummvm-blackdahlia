@@ -13,6 +13,7 @@ modes = parser.add_mutually_exclusive_group()
 modes.add_argument("--hotspot-labels", action="store_true", help="count labelled hotspots by AGES block")
 modes.add_argument("--static-cursors", action="store_true", help="list still backgrounds and authored cursor slots by AGES block")
 modes.add_argument("--panorama-input", action="store_true", help="list panorama mouse regions and their startup handlers")
+modes.add_argument("--shift-hotspots", action="store_true", help="list click handlers whose first condition reads Shift")
 args = parser.parse_args()
 sizes = runpy.run_path(str(Path(__file__).with_name("disassemble-ages.py")))["OPERAND_SIZES"]
 counts = Counter()
@@ -20,6 +21,7 @@ labels = Counter()
 still_views = {}
 cursor_slots = {}
 panorama_events = {}
+shift_hotspots = []
 files = sorted(args.scripts.glob("*.AEX"))
 if not files:
     parser.error("no AEX scripts found")
@@ -41,6 +43,16 @@ for path in files:
         end = pos + 3 + sum(sizes[operand] for operand in schema)
         if end > len(data):
             parser.error(f"truncated record: {path.name}:{pos:#x}")
+        if args.shift_hotspots:
+            if opcode <= 5:
+                symbol = struct.unpack_from("<H", data, pos + 3)[0]
+                block = data[symbol:data.index(0, symbol, code)].decode("cp1252")
+            elif opcode == 9:
+                body = struct.unpack_from("<H", data, pos + 21)[0]
+                if body + 10 <= len(data) and data[body] == 0x0d and data[body + 3:body + 6] == b"\x01\xfa\x00":
+                    symbol = struct.unpack_from("<H", data, pos + 3)[0]
+                    name = data[symbol:data.index(0, symbol, code)].decode("cp1252")
+                    shift_hotspots.append((path.stem, block, pos, name))
         if args.panorama_input:
             if opcode <= 5:
                 block = None
@@ -77,7 +89,11 @@ for path in files:
         counts[opcode] += 1
         pos = end
 print(f"Scripts: {len(files)}; records including headers: {sum(counts.values())}")
-if args.panorama_input:
+if args.shift_hotspots:
+    for script, block, offset, name in shift_hotspots:
+        print(f"{script}/{block} {offset:#06x} {name}")
+    print(f"Hotspots that read Shift: {len(shift_hotspots)}")
+elif args.panorama_input:
     rooms = {block: events for block, events in panorama_events.items() if events[9]}
     print(f"Panorama blocks with hotspots: {len(rooms)}; hotspots: {sum(events[9] for events in rooms.values())}")
     for (script, offset, name), events in rooms.items():
