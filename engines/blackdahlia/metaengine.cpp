@@ -564,7 +564,8 @@ private:
 	void updateSceneMusic();
 	bool previewScene(Common::FSDirectory &data, int bootMode, const AgesPanorama *panorama = nullptr);
 	bool previewView(Common::FSDirectory &data, int bootMode, const AgesPanorama *panorama,
-	                 Common::Array<AgesPanorama> &history, AgesPanorama &next, const Common::Point *testClick = nullptr);
+	                 Common::Array<AgesPanorama> &history, AgesPanorama &next, const Common::Point *testClick = nullptr,
+	                 bool testDetail = false);
 	bool verifyNavigation(Common::FSDirectory &data);
 	bool verifyOfficeLight(Common::FSDirectory &data);
 	bool verifyOfficeWalk(Common::FSDirectory &data);
@@ -733,7 +734,8 @@ static const PanoramaHotspot *hotspotAt(const Common::Array<PanoramaHotspot> &re
 		    (enabled && !enabled->getValOrDefault(region.destination, labelsOnly)))
 			continue;
 		if (!region.bounds.contains(x, y) &&
-		    (!projection.wrapsHorizontally() || !region.bounds.contains(x + width, y)))
+		    (!projection.wrapsHorizontally() ||
+		     (!region.bounds.contains(x + width, y) && !region.bounds.contains(x - width, y))))
 			continue;
 		if (hit && hit->destination != region.destination)
 			return nullptr;
@@ -21637,7 +21639,8 @@ void BlackDahliaEngine::resetStory() {
 }
 
 bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, const AgesPanorama *panorama,
-                                   Common::Array<AgesPanorama> &history, AgesPanorama &next, const Common::Point *testClick) {
+                                   Common::Array<AgesPanorama> &history, AgesPanorama &next, const Common::Point *testClick,
+                                   bool testDetail) {
 	const bool singlePass = bootMode == 1;
 	Common::Path scriptPath;
 	Common::String viewFile;
@@ -21794,7 +21797,8 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	const bool vault = scriptName.equalsIgnoreCase("E02.AEX") || scriptName.equalsIgnoreCase("E03.AEX");
 	const bool chase = scriptName.equalsIgnoreCase("E05.AEX");
 	const bool crypt = scriptName.equalsIgnoreCase("E07.AEX");
-	const bool temple = scriptName.equalsIgnoreCase("E11.AEX");
+	const bool temple = scriptName.equalsIgnoreCase("E11.AEX") ||
+	                    scriptName.equalsIgnoreCase("E08.AEX") || scriptName.equalsIgnoreCase("E10.AEX");
 	const bool runeChamber = scriptName.equalsIgnoreCase("E13.AEX");
 	const bool airBase = scriptName.equalsIgnoreCase("E16.AEX");
 	const bool losAngeles = scriptName.equalsIgnoreCase("L01.AEX") || warehouse ||
@@ -22264,9 +22268,9 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 							interaction.horizontalOffset = _projection.normalizeOffset(offset + pan);
 							interaction.verticalOffset = verticalOffset;
 							const bool handled = runViewCalls(data, section, sceneScript, *interactiveView, index, interaction,
-							                                  {}, false, scriptPath, &next);
+							                                  {}, testDetail, scriptPath, &next);
 							interaction.currentFrame = nullptr;
-							if (handled && (!next.script.empty() || interaction.storyEnded)) {
+							if (handled && (!next.script.empty() || interaction.storyEnded || testDetail)) {
 								_mixer->stopHandle(interaction.sound);
 								return true;
 							}
@@ -23474,10 +23478,18 @@ bool BlackDahliaEngine::runExtendedDiagnostics(Common::FSDirectory &data, int bo
 			    !runScriptChain(data, name, {}, "e07", section, _flags, _sceneFlags, current, samples))
 				return false;
 			const auto *room = findView(script, &current, current.media);
-			ViewInteractionState state;
-			bool display = true;
-			if (!room || !enterOfficeView(data, section, script, *room, state, display))
+			if (!room || room->events.empty())
 				return false;
+			Common::Array<AgesPanorama> history;
+			const Common::Point click(kWidth / 2, kHeight / 2);
+			const auto clickHotspot = [&](uint index, bool inspect) {
+				const auto bounds = script.getHotspotBounds(room->events[index]);
+				if (bounds.isEmpty())
+					return false;
+				current.horizontalOffset = bounds.left + bounds.width() / 2 - kWidth / 2;
+				current.verticalOffset = bounds.top + bounds.height() / 2 - kPanoramaHeight / 2;
+				return previewView(data, 0, &current, history, returned, &click, inspect);
+			};
 			if (artifact) {
 				AgesScript crypt;
 				if (!loadAgesScript(data, Common::Path("BDAHLIA/SCRIPT/E07.AEX"), crypt))
@@ -23486,10 +23498,16 @@ bool BlackDahliaEngine::runExtendedDiagnostics(Common::FSDirectory &data, int bo
 				const Common::Point verify(0, 0);
 				if (!relic || !showScriptDetail(data, section, crypt, *relic, &verify) || !_flags.getValOrDefault(133))
 					return false;
+				_savePanorama = current;
+				_saveAvailable = true;
+				const auto saved = saveGameState(76, "E08 panorama regression");
+				_saveAvailable = false;
+				if (saved.getCode() != Common::kNoError || loadGameState(76).getCode() != Common::kNoError ||
+				    !consumeLoadedGame(data, current) || current.blockOffset != room->offset)
+					return false;
 			}
 			for (uint index = 0; index < (artifact ? 1U : 2U); ++index) {
-				registerViewHotspot(script, *room, index, state);
-				if (!runViewCalls(data, section, script, *room, index, state, {}, true, current.script))
+				if (!clickHotspot(index, true))
 					return false;
 			}
 			Common::String runeNote;
@@ -23501,8 +23519,7 @@ bool BlackDahliaEngine::runExtendedDiagnostics(Common::FSDirectory &data, int bo
 			if (artifact) {
 				const uint noteCount = _notebook.size();
 				for (uint index = 1; index < door; ++index) {
-					registerViewHotspot(script, *room, index, state);
-					if (!runViewCalls(data, section, script, *room, index, state, {}, true, current.script)) {
+					if (!clickHotspot(index, true)) {
 						warning("Black Dahlia: E08 hotspot %u could not open its detail", index);
 						return false;
 					}
@@ -23511,9 +23528,12 @@ bool BlackDahliaEngine::runExtendedDiagnostics(Common::FSDirectory &data, int bo
 					return false;
 				debug(1, "Black Dahlia: verified all E08 panorama details, including the seam aliases");
 			}
-			registerViewHotspot(script, *room, door, state);
-			return runViewCalls(data, section, script, *room, door, state, {}, false, current.script, &returned) &&
-			       returned.script.baseName().equalsIgnoreCase("e07.aex");
+			if (!clickHotspot(door, false) || !returned.script.baseName().equalsIgnoreCase("e07.aex")) {
+				warning("Black Dahlia: clicking the panorama door of %s did not return to E07", name);
+				return false;
+			}
+			debug(1, "Black Dahlia: verified the panorama mouse exit from %s to E07", name);
+			return true;
 		};
 		const bool ok = bootMode == 186 ? checkBranch("e08", false) && checkBranch("e10", false)
 		                               : checkBranch(bootMode == 187 ? "e10" : "e08", true);

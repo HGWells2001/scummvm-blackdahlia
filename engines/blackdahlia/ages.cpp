@@ -662,7 +662,9 @@ Common::Rect AgesScript::getHotspotBounds(const AgesEvent &event, bool detail) c
 	if (event.kind != 9 || uint(event.offset) + 25 > _bytes.size())
 		return {};
 	const byte *record = _bytes.data() + event.offset;
-	const int x = detail ? int(READ_LE_INT16(record + 9)) : READ_LE_UINT16(record + 9);
+	const uint16 column = READ_LE_UINT16(record + 9);
+	// A circular hotspot can begin one pixel before column zero.
+	const int x = detail || column == 0xffff ? int16(column) : column;
 	// A panorama hotspot can start above the source, as the C39B grate does.
 	const int y = READ_LE_INT16(record + 7);
 	const int w = READ_LE_UINT16(record + 13);
