@@ -92,6 +92,13 @@ foreach ($mode in $Modes) {
     if (!(Select-String -LiteralPath $log -SimpleMatch '--- Log closed successfully.')) {
         throw "Incomplete log for mode $mode. Logs: $testDirectory"
     }
+    if ($mode -eq 61) {
+        $dreamReturn = Get-Content -LiteralPath $log -Raw
+        if ($dreamReturn -notmatch '(?s)stopped D04WATER before the c30a dream return.*movie w330c\.ssk displayed.*verified the walk, pool vision and scripted return in d04a' -or
+            $dreamReturn -notmatch '(?s)movie de3d4b\.ssk displayed.*stopped D04WATER before the c30b dream return.*movie cin330b1\.ssk displayed') {
+            throw "D04 water did not stop at both scripted dream returns. Logs: $testDirectory"
+        }
+    }
     if ($mode -eq 178) {
         $inventoryEvidence = @(
             'opened the original revolver grip in the inventory',

@@ -345,6 +345,8 @@ N2 avvia D04WATER tramite `0x25` nell'evento ACTIVE di D04A a `0x0817` e di D04B
 
 In D04A il gestore a `0x08c5` apre la vasca. Le sette regioni mostrano le visioni delle singole figure e i relativi filmati di ritorno. Il flag 328 viene impostato dalla visione. La fascia superiore torna a N1 e l'evento Esc a `0x0902` conduce a Cassandra. D04B usa il flag 131 a `0x0bf7` per scegliere la seconda vista della vasca. L'evento a `0x104c` riproduce DE3D4B e passa a C30B/exit_dreams. Il ramo a `0x0caf` riproduce le scene di Cassandra e apre C41B/N4. La scelta di Cassandra a `0x0b72` entra in D04B con il flag 257. Il modo 61 copre questi due percorsi.
 
+Il passaggio `0x1093` di D04B trasferisce il controllo dopo DE3D4B. I filmati del risveglio iniziano prima che sia pronta la nuova vista. Il motore arresta D04WATER all'ingresso di `exit_dreams` in C30A e C30B, prima di W330C e CIN330B1. I cambi di inquadratura all'interno di D04 conservano il loop della vasca.
+
 ### Candelabri C41B e P36
 
 C41B/N2 a `0x1812` rende disponibile il dettaglio dei candelabri dopo CIN339B2. Il suo comando 36 a `0x2005` sospende INIT finché P36 consegna il flag 233. Il ramo di successo riproduce JP341A, apre la pagina C41Z14 e consente di prendere l'oggetto 131. Il ramo di rinuncia chiude il dettaglio P36 e torna ai candelabri.

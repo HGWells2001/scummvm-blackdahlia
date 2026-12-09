@@ -14937,7 +14937,8 @@ bool BlackDahliaEngine::verifyDreamPool(Common::FSDirectory &data, const AgesPan
 			return false;
 		if (visit.carriesObject) {
 			if (!result.script.baseName().equalsIgnoreCase(visit.returnScript) || result.blockOffset != 0x1c8e ||
-			    !_sceneFlags.getValOrDefault("de3d4b") || !_sceneFlags.getValOrDefault("cin330b1"))
+			    !_sceneFlags.getValOrDefault("de3d4b") || !_sceneFlags.getValOrDefault("cin330b1") ||
+			    _sceneAmbientPath.baseName().equalsIgnoreCase("d04water.wav"))
 				return false;
 		} else {
 			AgesPanorama outside;
@@ -14952,7 +14953,7 @@ bool BlackDahliaEngine::verifyDreamPool(Common::FSDirectory &data, const AgesPan
 					result = Common::move(nextVision);
 				}
 			}
-			if (result.blockOffset != visit.pool || _sceneAmbientVolume != 30 ||
+			if (result.blockOffset != visit.pool || _sceneAmbientVolume != 30 || !_mixer->isSoundHandleActive(_sceneAmbient) ||
 			    !visitDreamMovie(data, result, script, *water, outside, visit.leavePool) || outside.blockOffset != visit.shore ||
 			    !followDreamExit(data, outside.script, section, script, *view, result) ||
 			    !result.script.baseName().equalsIgnoreCase(visit.returnScript))
@@ -21113,6 +21114,14 @@ bool BlackDahliaEngine::runScriptChain(Common::FSDirectory &data, Common::String
 		if (!loadAgesScript(data, scriptPath, script) || !script.executeEntry(entry, previousScript, flags, sceneFlags, result)) {
 			warning("Black Dahlia: could not execute entry of %s", scriptName.c_str());
 			return false;
+		}
+		// The pool loop belongs to the dream, even when the return starts with a movie.
+		if (entry.equalsIgnoreCase("exit_dreams") && _sceneAmbientPath.baseName().equalsIgnoreCase("d04water.wav") &&
+		    (sceneName.equalsIgnoreCase("c30a") || sceneName.equalsIgnoreCase("c30b"))) {
+			_mixer->stopHandle(_sceneAmbient);
+			_sceneAmbientPath.clear();
+			preserveAmbient = false;
+			debug(1, "Black Dahlia: stopped D04WATER before the %s dream return", sceneName.c_str());
 		}
 		if (result.view && result.view->kind == 3 && !scriptName.equalsIgnoreCase("C02A.AEX")) {
 			AgesEntryResult init;

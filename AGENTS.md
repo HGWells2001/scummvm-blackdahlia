@@ -68,7 +68,7 @@
 
 - Il modo 60 verifica la sequenza dei pianeti di D03A fino al panorama iniziale di D04A. Abbinalo al modo 57 per controllare anche la porta e l'uscita verso Cassandra.
 
-- Il modo 61 verifica la vasca in D04A, il ritorno con Esc, il secondo colloquio con Cassandra e la visione di D04B fino a C41B/N4. Predispone l'oggetto 131, ottenibile con la prova 59. Usa almeno 500 secondi.
+- Il modo 61 verifica la vasca in D04A, il ritorno con Esc, il secondo colloquio con Cassandra e la visione di D04B fino a C41B/N4. Il loop D04WATER deve rimanere attivo nella vasca e fermarsi prima dei filmati di ritorno. Predispone l'oggetto 131, ottenibile con la prova 59. Usa almeno 500 secondi.
 
 - Il modo 62 verifica il colloquio in C41B/N4, la camminata verso N5, l'evento differito e il passaggio a E02 tramite CD4. Usa almeno 590 secondi e abbinalo al modo 47 dopo modifiche agli eventi ACTIVE.
 
