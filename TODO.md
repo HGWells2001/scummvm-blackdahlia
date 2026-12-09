@@ -40,7 +40,7 @@
 
 - [ ] Verificare durante una partita il ritorno alla mappa mentre è in corso la battuta in C22N0 e C26N0. Il modo 47 verifica le battute differite e le aree della mappa. Il modo 136 verifica il percorso da C24B a CD2C, con il sigillo, il colloquio che sblocca la piuma e l'ingresso in C22C con il dente raccolto a C16A.
 
-- [ ] Confrontare la luce della torcia a C23C con l'eseguibile originale. I modi 136 e 137 verificano il percorso continuo da WP221ID attraverso CD2C, la raccolta e l'uso del disco, P21 e l'arrivo a C30A tramite CD3A. Il modo 197 verifica l'accesso all'inventario da P21.
+- [ ] Confrontare in gioco la cadenza dei fotogrammi della torcia a C23C con l'eseguibile originale. La scala 2× della maschera condivisa con E05 è confermata dal PE italiano e dal modo 201. I modi 136 e 137 verificano il percorso continuo da WP221ID attraverso CD2C, la raccolta e l'uso del disco, P21 e l'arrivo a C30A tramite CD3A. Il modo 197 verifica l'accesso all'inventario da P21.
 
 - [ ] Verificare le diramazioni dei sogni e del fascicolo. I modi 138, 140 e 141 collegano il primo colloquio con Cassandra, le due visioni della vasca, Sullivan, Merylo e il museo di C41A. Il modo 49 verifica l'arrivo a C30A e il primo panorama. Il modo 51 predispone CIN3D2B e prova il libro di astrologia. Il modo 54 collauda il fascicolo di C31A e sblocca C40. Il modo 203 con `--santini-report` verifica le tre pagine e il clic sull'indizio. Verificare le varianti del fascicolo dopo C32A, gli altri dialoghi e il ramo C41B. Il modo 56 verifica l'arrivo a C41A attraverso P35 e il modo 202 con `--tower-panels` verifica la soluzione col mouse.
 

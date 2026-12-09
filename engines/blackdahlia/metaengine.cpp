@@ -559,6 +559,7 @@ private:
 	void drawCompass(int offset);
 	bool verifyCompass(Common::FSDirectory &data);
 	bool applyLightingAction(Common::FSDirectory &data, const Common::Path &section, const AgesEntryAction &action);
+	bool verifyPanoramaLighting(Common::FSDirectory &data);
 	void startMusicFade(uint16 delay, uint16 duration);
 	void updateSceneMusic();
 	bool previewScene(Common::FSDirectory &data, int bootMode, const AgesPanorama *panorama = nullptr);
@@ -667,7 +668,6 @@ private:
 	Common::Array<Graphics::ManagedSurface> _flashlightFrames;
 	uint _lightFrameMillis = 65;
 	uint32 _lightFrameStart = 0;
-	int _lightMaskScale = 1;
 	Graphics::ManagedSurface _compass;
 	Graphics::Palette _compassPalette;
 	Graphics::Palette _compassScenePalette;
@@ -772,20 +772,18 @@ void BlackDahliaEngine::presentPanorama(const Graphics::Surface &frame, int offs
 		const uint32 elapsed = _system->getMillis() - _lightFrameStart;
 		const auto &mask = _flashlightFrames[(elapsed / _lightFrameMillis) % _flashlightFrames.size()];
 		const auto pointer = _eventMan->getMousePos();
-		const int beamWidth = mask.w * _lightMaskScale;
-		const int beamHeight = mask.h * _lightMaskScale;
+		// Native lighting applies each mask texel to a 2×2 block.
+		const int beamWidth = mask.w * 2;
+		const int beamHeight = mask.h * 2;
 		Common::Point origin(pointer.x - beamWidth / 2, pointer.y - beamHeight / 2);
-		if (_lightMaskScale == 2) {
-			// The native compositor keeps the doubled mask inside the view.
-			origin.x = CLIP<int>(origin.x, viewport.left, MAX<int>(viewport.left, viewport.right - beamWidth));
-			origin.y = CLIP<int>(origin.y, viewport.top, MAX<int>(viewport.top, viewport.bottom - beamHeight));
-		}
+		origin.x = CLIP<int>(origin.x, viewport.left, MAX<int>(viewport.left, viewport.right - beamWidth));
+		origin.y = CLIP<int>(origin.y, viewport.top, MAX<int>(viewport.top, viewport.bottom - beamHeight));
 		const Common::Rect beam(origin.x, origin.y, origin.x + beamWidth, origin.y + beamHeight);
 		for (int y = viewport.top; y < viewport.bottom; ++y) {
 			byte *row = _panoramaPixels.data() + y * kWidth;
 			for (int x = viewport.left; x < viewport.right; ++x) {
 				const byte light = beam.contains(x, y) ?
-					*static_cast<const byte *>(mask.getBasePtr((x - origin.x) / _lightMaskScale, (y - origin.y) / _lightMaskScale)) : 31;
+					*static_cast<const byte *>(mask.getBasePtr((x - origin.x) / 2, (y - origin.y) / 2)) : 31;
 				row[x] = _lightingTable[light * 256 + row[x]];
 			}
 		}
@@ -2489,7 +2487,6 @@ bool BlackDahliaEngine::applyLightingAction(Common::FSDirectory &data, const Com
 		_flashlightFrames = Common::move(frames);
 		_lightFrameMillis = dream ? 100 : 71;
 		_lightFrameStart = dream ? _system->getMillis() : 0;
-		_lightMaskScale = dream ? 2 : 1;
 		break;
 	}
 	case AgesEntryAction::kEnableFlashlight: {
@@ -2518,11 +2515,69 @@ bool BlackDahliaEngine::applyLightingAction(Common::FSDirectory &data, const Com
 		_flashlightFrames = Common::move(frames);
 		_lightFrameMillis = 65;
 		_lightFrameStart = 0;
-		_lightMaskScale = 1;
 		break;
 	}
 	default:
 		return false;
+	}
+	return true;
+}
+
+bool BlackDahliaEngine::verifyPanoramaLighting(Common::FSDirectory &data) {
+	using Action = AgesEntryAction;
+	const struct {
+		int disc;
+		const char *picture, *levels;
+		Action::Kind command;
+		const char *movie;
+	} cases[] = {
+		{5, "D02S2.PCX", "D02.LTB", Action::kEnableTorch, "D02LITE.SMK"},
+		{7, "E05S2.PCX", "E05.LTB", Action::kEnableFlashlight, ""},
+		{8, "E07CS1.PCX", "E07.LTB", Action::kEnableTorch, ""}
+	};
+	const Common::Point pointers[] = {{320, 240}, {22, 92}, {617, 387}};
+	for (const auto &scene : cases) {
+		const auto section = readDiscSection(data, scene.disc);
+		Image::PCXDecoder image;
+		if (!loadSceneImage(data, section.appendComponent(scene.picture), image, true) ||
+		    !applyLightingAction(data, section, {Action::kLoadLightingTable, scene.levels}) ||
+		    !applyLightingAction(data, section, {scene.command, scene.movie}))
+			return false;
+		const auto &picture = *image.getSurface();
+		_system->getPaletteManager()->setPalette(image.getPalette());
+		const int offset = 1893;
+		_projection.prepare(picture.w, picture.h, 12);
+		const int projectedOffset = _projection.normalizeOffset(offset);
+		for (uint i = 0; i < ARRAYSIZE(pointers); ++i) {
+			Common::Event event;
+			event.type = Common::EVENT_MOUSEMOVE;
+			event.mouse = pointers[i];
+			_eventMan->pushEvent(event);
+			while (_eventMan->pollEvent(event)) {}
+			if (_eventMan->getMousePos() != pointers[i])
+				return false;
+			const uint frame = i * (_flashlightFrames.size() - 1) / 2;
+			_lightFrameStart = _system->getMillis() - frame * _lightFrameMillis;
+			presentPanorama(picture, offset, nullptr, 12);
+			const auto &mask = _flashlightFrames[frame];
+			const auto &viewport = _projection.viewport();
+			const int left = MAX<int>(viewport.left, MIN<int>(viewport.right - 2 * mask.w, pointers[i].x - mask.w));
+			const int top = MAX<int>(viewport.top, MIN<int>(viewport.bottom - 2 * mask.h, pointers[i].y - mask.h));
+			const Common::Rect beam(left, top, left + 2 * mask.w, top + 2 * mask.h);
+			for (int y = 0; y < kHeight; ++y) {
+				for (int x = 0; x < kWidth; ++x) {
+					byte expected = 0;
+					if (viewport.contains(x, y)) {
+						const auto source = picture.getPixel(_projection.sourceX(x, projectedOffset), _projection.sourceY(x, y));
+						const uint level = beam.contains(x, y) ? mask.getPixel((x - left) / 2, (y - top) / 2) : 31;
+						expected = _lightingTable[level * 256 + source];
+					}
+					if (_panoramaPixels[y * kWidth + x] != expected)
+						return false;
+				}
+			}
+		}
+		debug(1, "Black Dahlia: verified doubled light and black margins for %s", scene.picture);
 	}
 	return true;
 }
@@ -23928,39 +23983,8 @@ Common::Error BlackDahliaEngine::run() {
 		else
 			debug(1, "Black Dahlia: solved the original P35 tower panels");
 	} else if (bootMode == 201) {
-		using Action = AgesEntryAction;
-		const auto section = readDiscSection(data, 5);
-		Image::PCXDecoder image;
-		bool ok = !section.empty() && loadSceneImage(data, section.appendComponent("D02S2.PCX"), image, true) &&
-		          applyLightingAction(data, section, {Action::kLoadLightingTable, "D02.LTB"}) &&
-		          applyLightingAction(data, section, {Action::kEnableTorch, "D02LITE.SMK"});
-		if (ok) {
-			const auto &picture = *image.getSurface();
-			_system->getPaletteManager()->setPalette(image.getPalette());
-			for (uint frame : {0u, 19u, 59u}) {
-				_lightFrameStart = _system->getMillis() - frame * 100;
-				presentPanorama(picture, 1893, nullptr, 12);
-				const auto &mask = _flashlightFrames[frame];
-				const auto &viewport = _projection.viewport();
-				for (int y = 0; y < kHeight && ok; ++y) {
-					for (int x = 0; x < kWidth && ok; ++x) {
-						byte expected = 0;
-						if (viewport.contains(x, y)) {
-							const auto source = static_cast<const byte *>(picture.getBasePtr(
-							    _projection.sourceX(x, 1893), _projection.sourceY(x, y)));
-							const auto light = static_cast<const byte *>(mask.getBasePtr(
-							    (x - viewport.left) / 2, (y - viewport.top) / 2));
-							expected = _lightingTable[*light * 256 + *source];
-						}
-						ok = _panoramaPixels[y * kWidth + x] == expected;
-					}
-				}
-			}
-		}
-		if (!ok)
-			result = Common::Error(Common::kUnknownError, "La luce di D02A non copre il panorama secondo la maschera originale.");
-		else
-			debug(1, "Black Dahlia: verified doubled D02LITE pixels across the viewport and black margins at three phases");
+		if (!verifyPanoramaLighting(data))
+			result = Common::Error(Common::kUnknownError, "La luce del panorama non corrisponde alla maschera originale.");
 	} else if (bootMode == 199 || bootMode == 200) {
 		AgesPanorama current, next;
 		Common::Array<AgesPanorama> history;
