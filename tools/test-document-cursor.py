@@ -66,6 +66,7 @@ fixtures.add_argument("--winslow-crate", action="store_true", help="test all 19 
 fixtures.add_argument("--tower-panels", action="store_true", help="test hover, clicks and the solution of the P35 tower panels")
 fixtures.add_argument("--santini-report", action="store_true", help="test the overlapping hotspots and three pages of Santini's report")
 fixtures.add_argument("--compass-save", type=pathlib.Path, help="check the compass and camera rotation from checkpoint 063 or 059")
+fixtures.add_argument("--graveyard-grate-save", type=pathlib.Path, help="click the upper C39B grate from checkpoint 061")
 fixtures.add_argument("--slider-code", action="store_true", help="type the original P46 code from the E09 close-up")
 fixtures.add_argument("--text-prompt", choices=("phone", "conductor"), help="test the original typed response")
 args = parser.parse_args()
@@ -128,6 +129,10 @@ elif args.finale_save:
 elif args.compass_save:
     shutil.copyfile(args.compass_save, work / "blackdahlia.076")
     startup = "-x76"
+    ready = "loaded 3 original mouse cursors"
+elif args.graveyard_grate_save:
+    shutil.copyfile(args.graveyard_grate_save, work / "blackdahlia.061")
+    startup = "-x61"
     ready = "loaded 3 original mouse cursors"
 elif args.invitation_save:
     shutil.copyfile(args.invitation_save, work / "blackdahlia.064")
@@ -725,6 +730,16 @@ try:
         assert p.wait(timeout=55) == 0
         assert "verified AGES command 59, JP5T3E and the solved crate hotspot" in content()
         print("Original P59 pointer, both inspections and full mouse solution verified.")
+    elif args.graveyard_grate_save:
+        move(320, 220)
+        for _ in range(12):
+            key(0x25)
+        for _ in range(4):
+            key(0x26)
+        click(320, 110)
+        wait_for(lambda: re.search(r"(?:iavf|movie) [^\r\n]*cin339b2\.[^\r\n]* completed", content(), re.IGNORECASE),
+                 timeout=120)
+        print("C39B upper grate opened by clicking the panorama from a normal save.")
     elif args.compass_save:
         region = (*position(551, 391), *position(640, 480))
 

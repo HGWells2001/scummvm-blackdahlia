@@ -663,7 +663,8 @@ Common::Rect AgesScript::getHotspotBounds(const AgesEvent &event, bool detail) c
 		return {};
 	const byte *record = _bytes.data() + event.offset;
 	const int x = detail ? int(READ_LE_INT16(record + 9)) : READ_LE_UINT16(record + 9);
-	const int y = detail ? int(READ_LE_INT16(record + 7)) : READ_LE_UINT16(record + 7);
+	// A panorama hotspot can start above the source, as the C39B grate does.
+	const int y = READ_LE_INT16(record + 7);
 	const int w = READ_LE_UINT16(record + 13);
 	const int h = READ_LE_UINT16(record + 11);
 	return w && h && x + w <= 0x7fff && y + h <= 0x7fff ? Common::Rect(x, y, x + w, y + h) : Common::Rect();
@@ -999,7 +1000,7 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 		case 0x2f:
 			if (size != 3 || (block.kind != kDetailBlock && block.kind != kNamedBlock && block.kind != kMovieViewBlock))
 				return false;
-			pending.actions.push_back({AgesEntryAction::kCloseDetail, {}});
+			pending.actions.push_back(AgesEntryAction{AgesEntryAction::kCloseDetail, {}});
 			break;
 		case 0x22:
 			if (size != 6 || record[3] > 1)
@@ -1080,17 +1081,17 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 			if (record[8] != 1 || READ_LE_UINT16(record + 9))
 				return false;
 			if (command == 100 && !argument)
-				pending.actions.push_back({AgesEntryAction::kOpenWorldMap, {}});
+				pending.actions.push_back(AgesEntryAction{AgesEntryAction::kOpenWorldMap, {}});
 			else if (command == 101 && !argument)
-				pending.actions.push_back({AgesEntryAction::kRefreshInventory, {}});
+				pending.actions.push_back(AgesEntryAction{AgesEntryAction::kRefreshInventory, {}});
 			else if (command == 103 && !argument)
-				pending.actions.push_back({AgesEntryAction::kClearLightingTable, {}});
+				pending.actions.push_back(AgesEntryAction{AgesEntryAction::kClearLightingTable, {}});
 			else if (command == 104 && !argument)
-				pending.actions.push_back({AgesEntryAction::kEnableFlashlight, {}});
+				pending.actions.push_back(AgesEntryAction{AgesEntryAction::kEnableFlashlight, {}});
 			else if (command == 105 && !argument)
-				pending.actions.push_back({AgesEntryAction::kEnableTorch, {}});
+				pending.actions.push_back(AgesEntryAction{AgesEntryAction::kEnableTorch, {}});
 			else if (command == 106 && !argument)
-				pending.actions.push_back({AgesEntryAction::kDisableFlashlight, {}});
+				pending.actions.push_back(AgesEntryAction{AgesEntryAction::kDisableFlashlight, {}});
 			else if ((command == 4 || command == 16 || command == 90) && !argument)
 				pending.actions.push_back({AgesEntryAction::kDialTelephone, {}, command});
 			else if (command == 9 && (argument == 2 || argument == 3))
@@ -1118,15 +1119,15 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 			else if (command == 110 && argument > 0)
 				pending.actions.push_back({AgesEntryAction::kUnloadCursor, {}, argument});
 			else if (command == 31 && !argument)
-				pending.actions.push_back({AgesEntryAction::kShowCompass, {}});
+				pending.actions.push_back(AgesEntryAction{AgesEntryAction::kShowCompass, {}});
 			else if (command == 43 && !argument)
-				pending.actions.push_back({AgesEntryAction::kWatchWinch, {}});
+				pending.actions.push_back(AgesEntryAction{AgesEntryAction::kWatchWinch, {}});
 			else if (command == 52 && !argument)
-				pending.actions.push_back({AgesEntryAction::kTrunkTray, {}});
+				pending.actions.push_back(AgesEntryAction{AgesEntryAction::kTrunkTray, {}});
 			else if (command == 70 && !argument)
-				pending.actions.push_back({AgesEntryAction::kOverlayWallMap, {}});
+				pending.actions.push_back(AgesEntryAction{AgesEntryAction::kOverlayWallMap, {}});
 			else if (command == 77 && !argument && block.name.equalsIgnoreCase("window_of_opportunity"))
-				pending.actions.push_back({AgesEntryAction::kFinalEncounter, {}});
+				pending.actions.push_back(AgesEntryAction{AgesEntryAction::kFinalEncounter, {}});
 			else if (command == 76 && argument == 251) {
 				pending.actions.push_back({AgesEntryAction::kCuckooClock, {}, argument});
 				if (call)
@@ -1135,7 +1136,7 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 			else if (command == 61 && argument > 0 && argument <= 0x7fff)
 				pending.actions.push_back({AgesEntryAction::kCountFreightFiles, {}, argument});
 			else if (command == 108 && !argument)
-				pending.actions.push_back({AgesEntryAction::kEmergencySave, {}});
+				pending.actions.push_back(AgesEntryAction{AgesEntryAction::kEmergencySave, {}});
 			else if (command == 8 && argument <= 1)
 				pending.actions.push_back({AgesEntryAction::kLightTable, {}, argument});
 			else if (command == 7 && argument >= 100 && argument < 160)
@@ -1146,7 +1147,7 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 				const bool loss = Common::find_if(pending.actions.begin(), pending.actions.end(), [](const AgesEntryAction &action) {
 					return action.kind == AgesEntryAction::kSetExitSave && action.first == 0;
 				}) != pending.actions.end();
-				pending.actions.push_back({loss ? AgesEntryAction::kEndGame : AgesEntryAction::kReturnToCaller, {}});
+				pending.actions.push_back(AgesEntryAction{loss ? AgesEntryAction::kEndGame : AgesEntryAction::kReturnToCaller, {}});
 			}
 			else if (command == 0 && argument > 0 && argument <= 0x7fff)
 				pending.actions.push_back({AgesEntryAction::kShowTaskList, {}, argument});
