@@ -367,6 +367,8 @@ La routine a `0x4283de` riconosce le dieci posizioni di arresto. Mantiene le ult
 
 Il comando 40 a `0x0d66` invoca P40 tramite il dispatch a `0x407925` e la routine `0x42888c`. P40.INI contiene sia le chiavi che si possono girare in ogni serratura sia la combinazione vincente. Il PE controlla le posizioni girate e il valore di ciascuna chiave a `0x42971c`, poi imposta 236 a `0x429751`. Le coordinate a `0x4985e8`, `0x4987e8` e `0x4989e8` distinguono chiavi sul supporto, inserite e girate.
 
+Il PE distingue i controlli 1008–1015 per girare e 1016–1023 per estrarre. Dopo l'inserimento, `0x42943b–0x429498` abilita la zona da 31×23 sulla testa della chiave, con le coordinate da `0x498c08`. Il ramo `0x429050–0x42907a` accetta la presa soltanto a chiave dritta. Girare la chiave disabilita la presa e usa il cursore 1 a `0x429627`. Raddrizzarla riattiva la presa e ripristina il cursore 2 a `0x4296de`. In ScummVM un clic sulla testa prende la chiave e un clic successivo la ripone. Il trascinamento resta disponibile.
+
 Le chiamate di tipo 5 possono anche riprodurre WAV. E03 a `0x0cab` chiama VO403B durante il dettaglio, lasciando a schermo il fotogramma di E03_Z1. Il modo 65 verifica la ripresa del gestore dopo il comando, la battuta e il ritorno dalla pagina del tesoro.
 
 ### Leve della terza porta di E03

@@ -68,6 +68,7 @@ fixtures.add_argument("--santini-report", action="store_true", help="test the ov
 fixtures.add_argument("--compass-save", type=pathlib.Path, help="check the compass and camera rotation from checkpoint 063 or 059")
 fixtures.add_argument("--graveyard-grate-save", type=pathlib.Path, help="click the upper C39B grate from checkpoint 061")
 fixtures.add_argument("--candle-pins", action="store_true", help="solve the original P36 candle pins with the mouse")
+fixtures.add_argument("--treasure-keys", action="store_true", help="remove, reinsert and turn the P40 keys with the mouse")
 fixtures.add_argument("--slider-code", action="store_true", help="type the original P46 code from the E09 close-up")
 fixtures.add_argument("--text-prompt", choices=("phone", "conductor"), help="test the original typed response")
 args = parser.parse_args()
@@ -138,6 +139,9 @@ elif args.graveyard_grate_save:
 elif args.candle_pins:
     startup = "--boot-param=205"
     ready = "opened the original P36 candle pins"
+elif args.treasure_keys:
+    startup = "--boot-param=206"
+    ready = "opened the original P40 key locks"
 elif args.invitation_save:
     shutil.copyfile(args.invitation_save, work / "blackdahlia.064")
     startup = "-x64"
@@ -278,22 +282,22 @@ try:
     def position(x, y):
         return round(left + x * scale), round(top + y * scale)
 
-    def move(x, y):
+    def move(x, y, settle=0.15):
         px, py = position(x, y)
         if u.GetForegroundWindow() != hwnd:
             raise RuntimeError("ScummVM lost focus during the mouse test")
         if not u.SetCursorPos(origin.x + px, origin.y + py):
             raise RuntimeError("Windows could not move the cursor")
-        time.sleep(0.15)
+        time.sleep(settle)
 
-    def click(x, y):
-        move(x, y)
+    def click(x, y, tolerance=2, settle=0.15):
+        move(x, y, settle)
         px, py = position(x, y)
         actual = w.POINT()
         u.GetCursorPos(c.byref(actual))
         if u.GetForegroundWindow() != hwnd:
             raise RuntimeError("The game lost focus before the click")
-        if abs(actual.x - origin.x - px) > 2 or abs(actual.y - origin.y - py) > 2:
+        if abs(actual.x - origin.x - px) > tolerance or abs(actual.y - origin.y - py) > tolerance:
             raise RuntimeError(f"The pointer moved before the click at {(x, y)}")
         u.mouse_event(0x0002, 0, 0, 0, 0)
         time.sleep(0.05)
@@ -744,6 +748,78 @@ try:
         wait_for(lambda: re.search(r"(?:iavf|movie) [^\r\n]*cin339b2\.[^\r\n]* completed", content(), re.IGNORECASE),
                  timeout=120)
         print("C39B upper grate opened by clicking the panorama from a normal save.")
+    elif args.treasure_keys:
+        rack = [(x, 148) for x in (154, 190, 230, 270, 307, 348, 396, 440)]
+        holes = ((208, 226), (273, 229), (338, 233), (209, 285),
+                 (273, 290), (336, 294), (239, 346), (309, 349))
+        turns = [(x + 24, y + 27) for x, y in holes]
+        heads = [(x + 7, y + 17) for x, y in holes]
+
+        def lock_click(point):
+            click(*point, tolerance=round(4 * scale), settle=0.03)
+
+        def lock_image(hole=0):
+            x, y = holes[hole]
+            move(65, 75)
+            return capture().crop((*position(x - 14, y - 12), *position(x + 44, y + 42)))
+
+        def matches(image):
+            return ImageChops.difference(lock_image(), image).getbbox() is None
+
+        empty = lock_image()
+        lock_click(rack[0])
+        lock_click(turns[0])
+        wrong_key = lock_image()
+        assert ImageChops.difference(empty, wrong_key).getbbox(), "P40 rejected an incompatible key at insertion"
+        lock_click(turns[0])
+        assert matches(wrong_key), "An incompatible P40 key turned"
+
+        x, y = heads[0]
+        move(x, y)
+        u.mouse_event(0x0002, 0, 0, 0, 0)
+        move(x + 2, y)
+        u.mouse_event(0x0004, 0, 0, 0, 0)
+        assert matches(empty), "A click on the visible key head did not extract it"
+        lock_click((x, y))
+        assert matches(wrong_key), "The extracted key could not return to the same lock"
+        lock_click(heads[0])
+        lock_click(rack[0])
+        assert matches(empty), "The removed key still appears in the lock"
+
+        lock_click(rack[5])
+        lock_click(turns[0])
+        unturned = lock_image()
+        lock_click(turns[0])
+        rotated = lock_image()
+        assert ImageChops.difference(unturned, rotated).getbbox(), "P40 did not rotate a compatible key"
+        move(*heads[0])
+        u.mouse_event(0x0002, 0, 0, 0, 0)
+        move(*rack[5])
+        u.mouse_event(0x0004, 0, 0, 0, 0)
+        assert matches(rotated), "A turned P40 key could be extracted"
+        lock_click(turns[0])
+        assert matches(unturned), "P40 did not straighten the key"
+        move(*heads[0])
+        u.mouse_event(0x0002, 0, 0, 0, 0)
+        move(*rack[5])
+        u.mouse_event(0x0004, 0, 0, 0, 0)
+        assert matches(empty), "Straightened key did not drag back to the rack"
+
+        rules = (pathlib.Path(args.data) / "P4A" / "PUZZLE" / "P40" / "P40.INI").read_text()
+        answer = re.findall(r"^keyhole (\d)\s*=\s*(\d)", rules, re.MULTILINE)
+        assert len(answer) == 8
+        for hole_number, key_number in answer:
+            hole, key_index = int(hole_number), int(key_number)
+            unoccupied = lock_image(hole)
+            lock_click(rack[key_index])
+            lock_click(turns[hole])
+            lock_click(heads[hole])
+            assert ImageChops.difference(unoccupied, lock_image(hole)).getbbox() is None, f"P40 lock {hole} retained its key"
+            lock_click(turns[hole])
+            lock_click(turns[hole])
+        assert p.wait(timeout=10) == 0
+        assert "verified all eight P40 keyholes and their final combination" in content()
+        print("P40 incompatible key, extraction, reinsertion, rotation, drag and mouse solution verified.")
     elif args.candle_pins:
         package = (pathlib.Path(args.data) / "P3B" / "PUZZLE" / "P36" / "PUZZLE.PL").read_bytes()
         count, directory = struct.unpack_from("<HI", package)

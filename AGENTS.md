@@ -85,7 +85,7 @@
 
 - Il modo 56 collauda la mappa della torre C40, il secondo hotspot che richiama P35, il reset della sequenza e il trasferimento a C41A. Dopo modifiche alla mappa abbinalo ai modi 13, 19, 30 e 50. Per l'input di P35 usa `python tools/test-document-cursor.py SCUMMVM_EXE GAME_DATA surfacesdl --tower-panels`. Il modo interattivo 202 controlla i sei pannelli al passaggio, alla pressione e al rilascio, l'annullamento trascinando fuori e la soluzione col mouse.
 
-- Il modo 65 verifica P39 e P40 in sequenza, incluse le chiavi incompatibili e la combinazione e il ritorno dal tesoro. Dopo modifiche ai dettagli abbinalo ai modi 34 e 39.
+- Il modo 65 verifica P39 e P40 in sequenza, incluse le chiavi incompatibili, la combinazione e il ritorno dal tesoro. Il modo interattivo 206 si collauda con `python tools/test-document-cursor.py SCUMMVM_EXE GAME_DATA surfacesdl --treasure-keys`. Verifica estrazione, reinserimento, rotazione e soluzione col mouse. Dopo modifiche ai dettagli abbina i modi 34 e 39.
 
 - Il modo 66 collauda le tre porte di E03, gli otto avanzamenti di P41 e il trasferimento a E05. Dopo modifiche alla gestione dei dettagli abbinalo ai modi 7, 34 e 39, con timeout di 590 secondi.
 

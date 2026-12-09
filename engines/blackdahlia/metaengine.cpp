@@ -11968,6 +11968,7 @@ bool BlackDahliaEngine::showTreasureKeys(Common::FSDirectory &data, const Common
 		return -1;
 	};
 	draw();
+	debug(1, "Black Dahlia: opened the original P40 key locks");
 	if (verifyOnly) {
 		if (hit(origin + kTreasureHoles[0]) != 8 || turn(0))
 			return false;
@@ -11992,8 +11993,15 @@ bool BlackDahliaEngine::showTreasureKeys(Common::FSDirectory &data, const Common
 			return false;
 		int held = -1, source = -1, pressedLock = -1;
 		Common::Point pressed;
+		bool pickedOnPress = false;
 		const auto canLeave = [&](const Common::Point &pos) {
 			return pos.x < origin.x + 97 || pos.x > origin.x + 471;
+		};
+		const auto canExtract = [&](int slot, const Common::Point &pos) {
+			// The native lock has a separate pickup control on the unturned key head.
+			const int hole = slot - 8;
+			return hole >= 0 && holes[hole] >= 0 && !turned[hole] &&
+			       Common::Rect(31, 23).contains(pos - origin - kTreasureHoles[hole]);
 		};
 		const auto grab = [&](int &slot, int index) {
 			Common::ScopedPtr<Common::SeekableReadStream> cursor(
@@ -12003,6 +12011,7 @@ bool BlackDahliaEngine::showTreasureKeys(Common::FSDirectory &data, const Common
 			held = slot;
 			slot = -1;
 			source = index;
+			pickedOnPress = true;
 			playSound("P40KEY.WAV");
 			draw();
 			return true;
@@ -12021,10 +12030,14 @@ bool BlackDahliaEngine::showTreasureKeys(Common::FSDirectory &data, const Common
 				if (event.type == Common::EVENT_LBUTTONDOWN) {
 					pressed = event.mouse;
 					pressedLock = -1;
+					pickedOnPress = false;
 					if (held >= 0)
 						continue;
 					if (slot >= 0 && slot < 8 && rack[slot] >= 0) {
 						if (!grab(rack[slot], slot))
+							return false;
+					} else if (canExtract(slot, event.mouse)) {
+						if (!grab(holes[slot - 8], slot))
 							return false;
 					} else if (slot >= 8) {
 						pressedLock = slot - 8;
@@ -12041,10 +12054,12 @@ bool BlackDahliaEngine::showTreasureKeys(Common::FSDirectory &data, const Common
 					if (pressedLock >= 0 && slot == pressedLock + 8)
 						turn(pressedLock);
 					pressedLock = -1;
-					if (held < 0 || slot < 0)
+					const bool pickupClick = pickedOnPress && slot == source;
+					pickedOnPress = false;
+					if (held < 0 || slot < 0 || pickupClick)
 						continue;
 					int &destination = slot < 8 ? rack[slot] : holes[slot - 8];
-					if (destination < 0 && (slot != source || event.mouse != pressed)) {
+					if (destination < 0) {
 						destination = held;
 						held = -1;
 						playSound(slot < 8 ? "P40KEY.WAV" : "P40INSRT.WAV");
@@ -12061,7 +12076,12 @@ bool BlackDahliaEngine::showTreasureKeys(Common::FSDirectory &data, const Common
 			}
 			const auto pos = _eventMan->getMousePos();
 			const int slot = hit(pos);
-			mouse.select(held >= 0 ? 24 : slot >= 0 ? 9 : canLeave(pos) ? 11 : 0);
+			uint cursor = canLeave(pos) ? 11 : 0;
+			if (held >= 0)
+				cursor = 24;
+			else if (slot >= 0)
+				cursor = slot < 8 || holes[slot - 8] < 0 || canExtract(slot, pos) ? 9 : turned[slot - 8] ? 1 : 2;
+			mouse.select(cursor);
 			mouse.advance(_system->getMillis());
 			updateSceneMusic();
 			_system->updateScreen();
@@ -24132,9 +24152,13 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 59) {
 		if (!verifyC41Candles(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare i candelabri di C41B.");
-	} else if (bootMode == 205) {
-		if (!showCandlePins(data, readDiscSection(data, 6), _flags, 233, false) || !_flags.getValOrDefault(233))
-			result = Common::Error(Common::kUnknownError, "Impossibile risolvere i candelabri col mouse.");
+	} else if (bootMode == 205 || bootMode == 206) {
+		if (bootMode == 205) {
+			if (!showCandlePins(data, readDiscSection(data, 6), _flags, 233, false) || !_flags.getValOrDefault(233))
+				result = Common::Error(Common::kUnknownError, "Impossibile risolvere i candelabri col mouse.");
+		} else if (!showTreasureKeys(data, readDiscSection(data, 7), _flags, 236, false) || !_flags.getValOrDefault(236)) {
+			result = Common::Error(Common::kUnknownError, "Impossibile risolvere le serrature col mouse.");
+		}
 	} else if (bootMode == 56) {
 		if (!verifyTower(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare la torre C40.");
