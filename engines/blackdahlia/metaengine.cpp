@@ -16697,13 +16697,11 @@ bool BlackDahliaEngine::verifyCryptRoute(Common::FSDirectory &data, bool solveTe
 	    current.blockOffset != 0x3e7e || !loadAgesScript(data, current.script, script))
 		return false;
 	static const uint16 destinations[] = {0x3f5b, 0x55f3, 0x5712, 0x446f, 0x58f1};
+	Common::Array<AgesPanorama> history;
+	const Common::Point click(kWidth / 2, kHeight / 2);
 	for (const uint16 target : destinations) {
 		const auto *view = findView(script, &current, current.media);
-		ViewInteractionState state;
-		Image::PCXDecoder frame;
-		bool display = true;
-		if (!view || !loadSceneImage(data, current.media, frame, true) ||
-		    !enterOfficeView(data, section, script, *view, state, display))
+		if (!view)
 			return false;
 		Common::Array<Common::String> labels;
 		Common::Array<PanoramaHotspot> regions;
@@ -16711,9 +16709,17 @@ bool BlackDahliaEngine::verifyCryptRoute(Common::FSDirectory &data, bool solveTe
 		const auto link = Common::find_if(links.begin(), links.end(), [target](const PanoramaLink &candidate) {
 			return candidate.view.blockOffset == target && !candidate.movies.empty();
 		});
+		if (link == links.end())
+			return false;
+		AgesPanorama from = current;
+		if (current.blockOffset != 0x3e7e) {
+			const auto bounds = script.getHotspotBounds(view->events[link->eventIndex]);
+			from.horizontalOffset = bounds.left + bounds.width() / 2 - kWidth / 2;
+			from.verticalOffset = bounds.top + bounds.height() / 2 - kPanoramaHeight / 2;
+		}
 		AgesPanorama next;
-		if (link == links.end() || !walkScriptView(data, section, script, *view, *link, state, next, frame.getSurface())) {
-			warning("Black Dahlia: could not walk to E07 block 0x%x", target);
+		if (!previewView(data, 0, &from, history, next, &click) || next.blockOffset != target) {
+			warning("Black Dahlia: could not click the passage to E07 block 0x%x from %s", target, view->name.c_str());
 			return false;
 		}
 		current = Common::move(next);

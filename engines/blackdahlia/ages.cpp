@@ -1240,6 +1240,8 @@ bool AgesScript::resolveNavigation(const AgesEvent &event, const AgesFlags &flag
 			if (offset < _literalStart || !readString(bytes, _codeStart, offset, name) ||
 			    (!name.equalsIgnoreCase("CENTERING") && !name.equalsIgnoreCase("NEXTNODE") &&
 			     !name.equalsIgnoreCase("SUBTITLE") &&
+			     !(name.equalsIgnoreCase("SHOW") && bytes[instruction.offset + 5] == 1 &&
+			       READ_LE_UINT16(bytes + instruction.offset + 6) <= 1) &&
 			     !(name.equalsIgnoreCase("PAGE") && bytes[instruction.offset + 5] == 1 &&
 			       READ_LE_UINT16(bytes + instruction.offset + 6) == 0)))
 				return false;

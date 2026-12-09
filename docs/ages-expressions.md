@@ -403,7 +403,9 @@ Il comando 104 usa `0x407afb` e `0x40db10` per FLITE0–5.BBM, con il bit `0x40`
 
 `COMPASS.BBM` è un PBM ByteRun1 di 89×89 pixel. La decodifica rimuove un byte di riempimento per riga dall'immagine espansa di passo 90. Nel PE italiano `0x423dc8` imposta il perno di rotazione (45,45), `0x4248fe` ruota i vertici in senso antiorario a gradi crescenti e `0x423e46–0x423e6d` ricava la posizione del riquadro (551,391). Il motore mantiene la palette della scena e rimappa i colori della bussola. Il modo 204 confronta il riquadro e le quattro direzioni cardinali con i pixel di riferimento estratti dalla risorsa originale. Resta da confrontare il ricampionamento a gradazioni intermedie con il rasterizzatore originale in esecuzione.
 
-Il modo 71 verifica il percorso E07/N1 → N2 → N17 → N18 → N6 → N19 e il ripristino della bussola. L'uscita a `0x59e3` di N19 spegne la torcia e passa a `from_d3` in E11. L'ACTIVE a `0x0b2a` chiama `reset_doors`, poi assegna la porta e trasferisce a `start`. Il campione TORCH prosegue col volume richiesto dallo script.
+In E07/N1, il comando `SHOW=0` a `0x3eb3` precede le due clip di camminata e il passaggio da E06S1.PCX a N2. Il censimento di E07.AEX trova la stessa assegnazione in tutte le 126 camminate lineari fra panorami. Il risolutore dei collegamenti accetta `SHOW` con valori immediati 0 e 1, già interpretati dal runtime, e mantiene le aree di queste camminate cliccabili.
+
+Il modo 71 usa gli eventi del mouse per il percorso E07/N1 → N2 → N17 → N18 → N6 → N19 e verifica il ripristino della bussola. L'uscita a `0x59e3` di N19 spegne la torcia e passa a `from_d3` in E11. L'ACTIVE a `0x0b2a` chiama `reset_doors`, poi assegna la porta e trasferisce a `start`. Il campione TORCH prosegue col volume richiesto dallo script.
 
 ### Cilindri del tempio E11
 

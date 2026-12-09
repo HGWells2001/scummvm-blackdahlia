@@ -1382,3 +1382,10 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - I collegamenti ora rispettano lo stato AGES all'ingresso del panorama e si aggiornano dopo l'interazione. Il flag 241 appena impostato da P42 seleziona così E05W41B verso N1B durante la stessa visita a N4.
 - La build Windows Release x64 ha superato il rilevamento e i modi 7, 68, 69 e 70. Il modo 68 verifica il blocco prima dell'indizio, la camminata dopo l'indizio e il ritorno da P42. I modi 69 e 70 raggiungono rispettivamente la sconfitta e la fuga in E07. Log in `%TEMP%/blackdahlia-tests-c54e6bf0b7ab4327b8ec451dc6d17133` e `%TEMP%/blackdahlia-tests-592804b353bf40929131b7a76bfccb7f`. Rimane da completare la sequenza con il mouse su desktop, usando una copia del salvataggio iniziale di E05/N2.
 - I modi 8, 9, 10 e 20 e l'avvio da salvataggio sono riusciti in `%TEMP%/blackdahlia-tests-4bae301c37de45c48fcaef47dbf6a36b`.
+
+## Camminate nella cripta E07
+
+- I salvataggi del punto segnalato indicano E07/N1 nell'edizione italiana, con E06S1.PCX. Le camminate con `SHOW=0` rimanevano disponibili nelle viste diagnostiche, ma erano escluse dai clic durante la partita. La nuova prova riproduce il rifiuto del primo clic con il vecchio risolutore in `%TEMP%/blackdahlia-tests-e007f3e724b64aa3bddc99871efcb824`.
+- Il modo 71 invia pressione e rilascio del mouse attraverso il ciclo del panorama per i cinque passaggi del percorso da N1 a N19. Il primo clic è al centro nella posizione d'ingresso. Il test continua con salvataggio, ripristino e trasferimento alla terza porta del tempio.
+- La build Windows Release x64 ha superato rilevamento e modi 7, 71, 73 e 148. Il modo 73 prosegue con i cilindri fino a E13, mentre il modo 148 verifica le camminate di C35B. I log sono in `%TEMP%/blackdahlia-tests-dbd2b4d771814c61b9959b9bce1af09a`, `%TEMP%/blackdahlia-tests-919889c6f84f4cc2aef839eec1bd9b0c` e `%TEMP%/blackdahlia-tests-334c141cf9a941929df922d6bcae58a6`.
+- Anche i modi 8, 9, 10 e 20 e l'avvio da salvataggio sono riusciti. Log in `%TEMP%/blackdahlia-tests-1bd7b66beab14833b04e3787dcbc446e`.
