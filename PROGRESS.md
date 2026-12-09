@@ -1343,3 +1343,9 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - Nella build separata MinGW x64 con C++17, il tipo esplicito di alcune azioni AGES risolve l'ambiguità di compilazione GCC senza modificare i dati delle azioni. Restano da verificare in gioco le altre aree panoramiche con riga iniziale negativa.
 - I modi 7, 8, 9, 10 e 20 hanno verificato l'interprete AGES, la proiezione, l'apertura con tutti i filmati, la luce dell'ufficio e l'avvio da salvataggio. Log MinGW in `%TEMP%/blackdahlia-tests-bbea55f8bcac4326b363a3b11da14154` e `%TEMP%/blackdahlia-tests-69d35ba7447f4a99a8b74e8ce286faaf`.
 - La stessa prova col mouse sul pacchetto precedente `e2a7d9e` lascia la grata inattiva e scade senza avviare CIN339B2. Log in `%TEMP%/blackdahlia-live-cursor-88pium63`. Compilata anche la build MSVC Release x64 da `D:/22/SCUMMVM-ALL-SRC` in un albero separato con le librerie vcpkg del profilo Black Dahlia.
+
+## Rotazione del candelabro P36 nel museo
+
+- C41B/N2 apriva P36 con le coordinate Y e X scambiate. Il motore ora registra le dieci maschere sul candelabro, riproduce le cinque animazioni nelle loro posizioni e allinea gli indicatori alla base. Usa il fondo originale all'apertura e disegna gli indicatori dopo ogni rotazione. I cursori originali distinguono i due versi.
+- La build Windows Release x64 ha superato il rilevamento. Il modo 205 con `--candle-pins` ha confrontato il fondo con P36_BG.PCX, verificato che il clic nella vecchia posizione non ruoti il pezzo e risolto l'enigma col mouse in SDL Surface e OpenGL. Log in `%TEMP%/blackdahlia-live-cursor-hucfeqiv` e `%TEMP%/blackdahlia-live-cursor-u9gdpmjx`.
+- I modi 7, 59, 58, 34 e 39 hanno confermato l'interprete, l'oggetto 131 nel museo, i dettagli di C41A, il dente della cassettiera e l'invito di C19A. Log in `%TEMP%/blackdahlia-tests-7d37c0f7b8e44f85ada6f7efff438001`.

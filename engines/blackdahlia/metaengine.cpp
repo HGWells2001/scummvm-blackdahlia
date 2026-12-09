@@ -12262,10 +12262,11 @@ bool BlackDahliaEngine::showVaultLock(Common::FSDirectory &data, const Common::P
 
 bool BlackDahliaEngine::showCandlePins(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
                                         uint16 resultFlag, bool verifyOnly) {
-	static const Common::Point regions[] = {{27, 162}, {61, 184}, {73, 193}, {151, 248}, {236, 309},
-	                                        {34, 152}, {71, 177}, {89, 189}, {167, 244}, {255, 302}};
-	static const Common::Point turns[] = {{24, 143}, {60, 170}, {71, 173}, {150, 230}, {238, 295}};
-	static const Common::Point pins[] = {{320, 320}, {312, 383}, {298, 409}, {350, 380}, {377, 312}};
+	// The original tables store each position in Y, X order.
+	static const Common::Point regions[] = {{162, 27}, {184, 61}, {193, 73}, {248, 151}, {309, 236},
+	                                        {152, 34}, {177, 71}, {189, 89}, {244, 167}, {302, 255}};
+	static const Common::Point turns[] = {{143, 24}, {170, 60}, {173, 71}, {230, 150}, {295, 238}};
+	static const Common::Point pins[] = {{320, 320}, {383, 312}, {409, 298}, {380, 350}, {312, 377}};
 	static const int goal[] = {0, 2, 0, 2, 2};
 	const auto folder = section.join("PUZZLE/P36");
 	const auto package = folder.appendComponent("PUZZLE.PL");
@@ -12339,12 +12340,14 @@ bool BlackDahliaEngine::showCandlePins(Common::FSDirectory &data, const Common::
 	};
 	int levels[5] = {};
 	Graphics::ManagedSurface frame;
-	const auto draw = [&](int part = -1, uint step = 0) {
+	const auto draw = [&](bool showPins, int part = -1, uint step = 0) {
 		frame.copyFrom(*background.getSurface());
 		if (part >= 0)
 			frame.blitFrom(frames[part][step], turns[part]);
-		for (uint pin = 0; pin < ARRAYSIZE(pins); ++pin)
-			frame.transBlitFrom(markers[pin][levels[pin]], pins[pin], 255);
+		if (showPins) {
+			for (uint pin = 0; pin < ARRAYSIZE(pins); ++pin)
+				frame.transBlitFrom(markers[pin][levels[pin]], pins[pin], 255);
+		}
 		_system->getPaletteManager()->setPalette(background.getPalette());
 		_system->fillScreen(0);
 		_system->copyRectToScreen(frame.getPixels(), frame.pitch, origin.x, origin.y, frame.w, frame.h);
@@ -12364,7 +12367,7 @@ bool BlackDahliaEngine::showCandlePins(Common::FSDirectory &data, const Common::
 		playSound("P36_TURN.WAV");
 		const uint count = frames[part].size();
 		for (uint i = 0; i < count && !shouldQuit(); ++i) {
-			draw(part, forward ? i : count - i - 1);
+			draw(false, part, forward ? i : count - i - 1);
 			const uint32 start = _system->getMillis();
 			while (!shouldQuit() && _system->getMillis() - start < 100) {
 				updateSceneMusic();
@@ -12380,11 +12383,13 @@ bool BlackDahliaEngine::showCandlePins(Common::FSDirectory &data, const Common::
 			levels[i] = CLIP(levels[i] + deltas[part][i] * (forward ? 1 : -1), 0, 2);
 			matches = matches && levels[i] == goal[i];
 		}
-		draw();
+		draw(true);
+		debug(1, "Black Dahlia: P36 rotated region %u", region);
 		return matches;
 	};
 	bool solved = false;
-	draw();
+	draw(false);
+	debug(1, "Black Dahlia: opened the original P36 candle pins");
 	if (verifyOnly) {
 		const uint sequence[] = {1, 9, 2};
 		for (const auto region : sequence) {
@@ -12405,7 +12410,8 @@ bool BlackDahliaEngine::showCandlePins(Common::FSDirectory &data, const Common::
 		while (!shouldQuit() && !solved) {
 			updateSceneMusic();
 			const auto pos = _eventMan->getMousePos();
-			mouse.select(hit(pos) >= 0 ? 9 : canLeave(pos) ? 11 : 0);
+			const int region = hit(pos);
+			mouse.select(region >= 0 ? (region < int(ARRAYSIZE(turns)) ? 2 : 4) : canLeave(pos) ? 11 : 0);
 			mouse.advance(_system->getMillis());
 			_system->updateScreen();
 			Common::Event event;
@@ -12418,9 +12424,9 @@ bool BlackDahliaEngine::showCandlePins(Common::FSDirectory &data, const Common::
 					return true;
 				if (event.type != Common::EVENT_LBUTTONUP)
 					continue;
-				const int region = hit(event.mouse);
-				if (region >= 0)
-					solved = turn(region);
+				const int clickedRegion = hit(event.mouse);
+				if (clickedRegion >= 0)
+					solved = turn(clickedRegion);
 				else if (canLeave(event.mouse))
 					return true;
 			}
@@ -24117,6 +24123,9 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 59) {
 		if (!verifyC41Candles(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare i candelabri di C41B.");
+	} else if (bootMode == 205) {
+		if (!showCandlePins(data, readDiscSection(data, 6), _flags, 233, false) || !_flags.getValOrDefault(233))
+			result = Common::Error(Common::kUnknownError, "Impossibile risolvere i candelabri col mouse.");
 	} else if (bootMode == 56) {
 		if (!verifyTower(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare la torre C40.");

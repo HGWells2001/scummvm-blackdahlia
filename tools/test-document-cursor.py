@@ -67,6 +67,7 @@ fixtures.add_argument("--tower-panels", action="store_true", help="test hover, c
 fixtures.add_argument("--santini-report", action="store_true", help="test the overlapping hotspots and three pages of Santini's report")
 fixtures.add_argument("--compass-save", type=pathlib.Path, help="check the compass and camera rotation from checkpoint 063 or 059")
 fixtures.add_argument("--graveyard-grate-save", type=pathlib.Path, help="click the upper C39B grate from checkpoint 061")
+fixtures.add_argument("--candle-pins", action="store_true", help="solve the original P36 candle pins with the mouse")
 fixtures.add_argument("--slider-code", action="store_true", help="type the original P46 code from the E09 close-up")
 fixtures.add_argument("--text-prompt", choices=("phone", "conductor"), help="test the original typed response")
 args = parser.parse_args()
@@ -134,6 +135,9 @@ elif args.graveyard_grate_save:
     shutil.copyfile(args.graveyard_grate_save, work / "blackdahlia.061")
     startup = "-x61"
     ready = "loaded 3 original mouse cursors"
+elif args.candle_pins:
+    startup = "--boot-param=205"
+    ready = "opened the original P36 candle pins"
 elif args.invitation_save:
     shutil.copyfile(args.invitation_save, work / "blackdahlia.064")
     startup = "-x64"
@@ -740,6 +744,38 @@ try:
         wait_for(lambda: re.search(r"(?:iavf|movie) [^\r\n]*cin339b2\.[^\r\n]* completed", content(), re.IGNORECASE),
                  timeout=120)
         print("C39B upper grate opened by clicking the panorama from a normal save.")
+    elif args.candle_pins:
+        package = (pathlib.Path(args.data) / "P3B" / "PUZZLE" / "P36" / "PUZZLE.PL").read_bytes()
+        count, directory = struct.unpack_from("<HI", package)
+        entries = [struct.unpack_from("<I8s4s", package, directory + i * 20) for i in range(count)]
+        background = next(package[start:end] for (start, name, ext), (end, _, _) in
+                          zip(entries, entries[1:] + [(directory, b"", b"")])
+                          if name.rstrip(b"\0").upper() == b"P36_BG" and ext.rstrip(b"\0").upper() == b"PCX")
+        # Compare the pin end of the handle, where the transposed overlays were visible.
+        original = Image.open(io.BytesIO(background)).convert("RGB").crop((290, 280, 500, 449))
+        area = (*position(310, 295), *position(520, 464))
+
+        def pin_face():
+            return capture().crop(area).resize(original.size, Image.Resampling.NEAREST)
+
+        move(105, 74)
+        before = pin_face()
+        error = ImageChops.difference(original, before).convert("L").histogram()
+        assert sum(error[12:]) < original.width * original.height // 50, "P36 rest image differs from the original PCX"
+        click(95, 229)  # The old transposed position must not activate a control.
+        time.sleep(0.7)  # A rotation would log its result after six 100 ms frames.
+        assert "P36 rotated region" not in content()
+        for region, point in ((1, (234, 90)), (9, (326, 302))):
+            click(*point)
+            wait_for(lambda: f"P36 rotated region {region}" in content())
+            move(105, 74)
+            after = pin_face()
+            assert ImageChops.difference(before, after).getbbox(), "P36 pin heights did not change"
+            before = after
+        click(268, 138)
+        assert p.wait(timeout=10) == 0
+        assert "verified the P36 candle pins and result 233" in content()
+        print("Original P36 background, both rotation directions, pin updates and mouse solution verified.")
     elif args.compass_save:
         region = (*position(551, 391), *position(640, 480))
 

@@ -353,6 +353,8 @@ C41B usa DE3D4B all'ingresso per selezionare N4 a `0x1c8e`. Il colloquio a `0x1c
 
 Il comando 36 a `0x4078e3` chiama `0x426460`. Le tabelle a `0x49835c`, `0x4983ac` e `0x4983d4` definiscono le dieci maschere del mouse, le posizioni dei cinque filmati e le posizioni degli indicatori. Il gioco legge le variazioni per le cinque parti da P36.INI, le somma o sottrae a seconda del verso e limita gli indicatori a 0–2. Il confronto con i cinque valori di `0x498348` avviene a `0x426c62`. Il modo 59 verifica entrambe le direzioni di rotazione e il ramo positivo dello script.
 
+Le tre tabelle registrano le coppie in ordine Y, X. Il PE aggiunge (20, 15) in `0x426797–0x4267b3` per gli Smacker, in `0x426863–0x42687d` per le maschere e in `0x426bfa–0x426c1b` per gli indicatori. In `0x4268b3–0x4268ce` assegna il cursore 2 ai primi cinque controlli e il 4 agli altri. L'apertura a `0x426671` presenta P36_BG.PCX. Il disegno degli indicatori a `0x426c27` segue la rotazione. Il modo 205 confronta il fondo originale, esercita entrambi i versi col mouse e verifica il flag 233.
+
 ### Sbarre della prima porta di E03
 
 Il comando 39 di E03 a `0x0b75` arriva alla routine P39 `0x427a4c` dal dispatch a `0x40790f`. I fotogrammi di P39_HS.SMK descrivono l'area della leva e P39_SMK.SMK ne descrive la resa. Il centro corrisponde al fotogramma 90. I tratti fra gli incroci sono costruiti a `0x427fc3` e gli incroci sono nelle tabelle `0x4984a8` e `0x4985a8`.

@@ -64,7 +64,7 @@
 
 - Il modo 57 parte dal colloquio di Cassandra, verifica P27 dentro D02A, segue il primo collegamento di D03A e usa l'uscita per tornare a C30A. Usa un timeout di almeno 310 secondi e abbinalo al modo 55 dopo modifiche a P27.
 
-- Il modo 59 predispone CIN339B2, verifica il percorso di C41B da N1 ai candelabri, risolve P36 e controlla la raccolta dell'oggetto 131. Abbinalo ai modi 58, 34 e 39 dopo modifiche ai dettagli e usa almeno 340 secondi.
+- Il modo 59 predispone CIN339B2, verifica il percorso di C41B da N1 ai candelabri, risolve P36 e controlla la raccolta dell'oggetto 131. Abbinalo ai modi 58, 34 e 39 dopo modifiche ai dettagli e usa almeno 340 secondi. Il modo interattivo 205 si collauda con `python tools/test-document-cursor.py SCUMMVM_EXE GAME_DATA surfacesdl --candle-pins`, che verifica il fondo originale, le due direzioni di rotazione, gli indicatori e la soluzione col mouse.
 
 - Il modo 60 verifica la sequenza dei pianeti di D03A fino al panorama iniziale di D04A. Abbinalo al modo 57 per controllare anche la porta e l'uscita verso Cassandra.
 
