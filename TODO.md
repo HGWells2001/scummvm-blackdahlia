@@ -53,7 +53,7 @@
 
 - [ ] Collaudare il percorso continuo fino a E05. Il modo 66 verifica le tre porte e il ramo di errore di P41. Verificare la resa dei meccanismi nell'eseguibile originale e riprodurre le tre porte in una partita proveniente da E02.
 
-- [ ] Il modo 66 verifica P41 e il trasferimento a E05. P42 viene avviato in E05 tramite il comando 42. Verificare la presentazione, la persistenza dei tre flag e la prosecuzione da E05 con torcia, esiti di sconfitta e finale.
+- [ ] Il modo 66 verifica P41, il passaggio a E05 e l'assenza del primo piano del tesoro dopo i filmati. P42 viene avviato in E05 tramite il comando 42. Verificare la presentazione, la persistenza dei tre flag e la prosecuzione da E05 con torcia, esiti di sconfitta e finale.
 
 - [ ] Collaudare da N1B il filmato di sconfitta e l'apertura verso E07, compresa la riapertura di P42 e il ripristino della torcia da un salvataggio in E05. Il modo 68 copre già la camminata, l'indizio e il primo azionamento dell'argano.
 

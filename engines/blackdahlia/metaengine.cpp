@@ -4988,7 +4988,9 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 			if (airBaseTrunk)
 				trayFrame = pending.getValOrDefault(301) ? 0 : 9;
 		}
-		drawPage();
+		// The destination takes over the display after a script transfer.
+		if (result.script.empty())
+			drawPage();
 		return true;
 	};
 	bool closed = false;
@@ -5159,6 +5161,23 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 		});
 		if (exit == document.events.end() || !execute(exit - document.events.begin()) || !closed)
 			return false;
+		if (takeDahlia) {
+			// Compare the visible pixels with the retained treasure close-up.
+			auto *screen = _system->lockScreen();
+			if (!screen)
+				return false;
+			const bool comparable = !page.empty() && screen->format.bytesPerPixel == 1 &&
+				origin.x >= 0 && origin.y >= 0 && origin.x + page.w <= screen->w && origin.y + page.h <= screen->h;
+			bool redrewTreasure = comparable;
+			for (int y = 0; y < page.h && redrewTreasure; ++y)
+				redrewTreasure = memcmp(screen->getBasePtr(origin.x, origin.y + y), page.getBasePtr(0, y), page.w) == 0;
+			_system->unlockScreen();
+			if (!comparable || redrewTreasure) {
+				warning("Black Dahlia: E03 did not keep the movie on screen after taking the Dahlia");
+				return false;
+			}
+			debug(1, "Black Dahlia: verified the E03 treasure close-up was not redrawn after the movies");
+		}
 	} else if (verifyOnly && santiniBaseboard) {
 		if (!execute(1) || !closed || !flags.getValOrDefault(132) || !transfer || transfer->actions.empty())
 			return false;

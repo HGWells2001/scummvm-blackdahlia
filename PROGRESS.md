@@ -1369,3 +1369,9 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - La build Windows Release x64 ha superato rilevamento, modo 7, modo 20 e avvio da salvataggio, oltre al modo 201. Log in `%TEMP%/blackdahlia-tests-05d21d87e6a04324a805941a28a3d652`. Il modo 70 ha verificato l'ingresso in E07 con torcia e bussola e il modo 71 il ripristino in E07 e l'uscita verso E11. Log in `%TEMP%/blackdahlia-tests-a74a036992b646e6a1d1d976b764a754` e `%TEMP%/blackdahlia-tests-b3e8e732c4e449af90e6b5b80db2cd48`.
 - I modi 48 e 68 hanno collaudato la torcia di C23C e la sequenza dell'argano in E05 fino a N1B. Log in `%TEMP%/blackdahlia-tests-7d28ee59ba774c3dbc882ae049108338`.
 - I modi 8, 9 e 10 hanno verificato proiezione, camminate, apertura completa e luce dell'ufficio. Log in `%TEMP%/blackdahlia-tests-17c56af93e6e4639b5ca0f8d2738de6d`.
+
+## Passaggio dal tesoro di E03 a E05
+
+- I fotogrammi delle due segnalazioni corrispondono a CIN403A.SSK e a E03_Z3.SMK nell'edizione italiana. L'evento `dahlia_treasure` a `0x11d9` in E03.AEX riproduce CIN403A e SR402A prima del trasferimento a E05. Il gestore conserva il dettaglio per la visita e lascia il filmato a schermo quando l'evento trasferisce il controllo alla scena successiva.
+- Il modo 66 confronta lo schermo indicizzato dopo i filmati con il primo piano conservato. Per riprendere il collaudo dalla partita, usare il salvataggio prima della terza porta e verificare il passaggio a E05 anche con l'interruzione manuale dei filmati.
+- La build Windows Release x64 ha superato il rilevamento e i modi 7, 34, 39 e 66. Il modo 66 ha riprodotto per intero entrambi i filmati, verificato che il primo piano non venga ridisegnato al termine e raggiunto E05/N2. Log in `%TEMP%/blackdahlia-tests-63da38fa98574e8d88c6181809af2192` e `%TEMP%/blackdahlia-tests-3f772fd5bace4ced8cbf6acf85cafee4`.

@@ -87,7 +87,7 @@
 
 - Il modo 65 verifica P39 e P40 in sequenza, incluse le chiavi incompatibili, la combinazione e il ritorno dal tesoro. Il modo interattivo 206 si collauda con `python tools/test-document-cursor.py SCUMMVM_EXE GAME_DATA surfacesdl --treasure-keys`. Verifica estrazione, reinserimento, rotazione e soluzione col mouse. Dopo modifiche ai dettagli abbina i modi 34 e 39.
 
-- Il modo 66 collauda le tre porte di E03, gli otto avanzamenti di P41 e il trasferimento a E05. Dopo modifiche alla gestione dei dettagli abbinalo ai modi 7, 34 e 39, con timeout di 590 secondi.
+- Il modo 66 collauda le tre porte di E03, gli otto avanzamenti di P41 e il trasferimento a E05. Verifica anche che il primo piano della terza porta non ricompaia dopo i filmati. Dopo modifiche alla gestione dei dettagli abbinalo ai modi 7, 34 e 39, con timeout di 590 secondi.
 
 - Il modo 67 apre il fascicolo di Finster per una prova manuale. Controlla che il puntatore segua il mouse anche nei dettagli e al ritorno. Nel rapporto verifica le due etichette originali di Finster e del detective e la loro scomparsa all'uscita dall'area. Per la regressione automatica del fascicolo esegui il modo 12.
 - I modi 180, 181 e 182 aprono, rispettivamente, il corridoio degli armadietti, il panorama di Cassandra e una porta già visitata di E11. Sul desktop usa `python tools/test-document-cursor.py SCUMMVM_EXE GAME_DATA surfacesdl --scene-labels lockers`. Sostituisci `lockers` con `cassandra` o `temple` per gli altri due casi. La prova degli armadietti verifica anche il riquadro a schermo, la sua scomparsa durante la rotazione e la ricomparsa al ritorno dal dettaglio.
