@@ -569,6 +569,7 @@ private:
 	bool verifyNavigation(Common::FSDirectory &data);
 	bool verifyOfficeLight(Common::FSDirectory &data);
 	bool verifyOfficeWalk(Common::FSDirectory &data);
+	bool verifyRoomMouse(Common::FSDirectory &data);
 	bool verifyOfficeDetails(Common::FSDirectory &data);
 	bool verifyNotebook(Common::FSDirectory &data);
 	void showNotebook(Common::FSDirectory &data);
@@ -590,7 +591,10 @@ private:
 	                   const AgesBlock &phone, const char *testDial = nullptr, const char *testReply = nullptr);
 	bool visitDepotPhone(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
 	                    const AgesBlock &view, const AgesPanorama &current, AgesPanorama &next,
-	                    const char *testDial = nullptr, const char *testReply = nullptr);
+	                    const char *testDial = nullptr, const char *testReply = nullptr,
+	                    const Common::Point *testClick = nullptr);
+	bool visitCryptStair(Common::FSDirectory &data, const AgesPanorama &current, const AgesScript &script,
+	                     const AgesBlock &view, AgesPanorama &next, const Common::Point *testClick);
 	bool pollTransferHotspots(Common::FSDirectory &data, const AgesScript &script, const AgesBlock &view,
 	                           const Common::Point &origin, AgesFlags &flags, AgesSceneFlags &scenes,
 	                           AgesEntryResult &result, const Common::Point *testClick);
@@ -2063,12 +2067,13 @@ static Common::Array<PanoramaLink> linkedPanoramas(Common::FSDirectory &data, co
 		const bool still = isLocalName(target->media, ".pcx");
 		if (!still && !isLocalName(target->media, ".smk"))
 			continue;
-		const bool fixedPhone = target->kind == 4 && targetScript.baseName().equalsIgnoreCase("C06B.AEX");
-		if (target->kind == 4 && !fixedPhone)
+		const bool fixedView = target->kind == 4 && (targetScript.baseName().equalsIgnoreCase("C06B.AEX") ||
+		                                          targetScript.baseName().equalsIgnoreCase("C09B.AEX"));
+		if (target->kind == 4 && !fixedView)
 			continue;
 		const auto path = resolveDiscFile(data, section, sections, target->media, false);
 		Common::File file;
-		if (path.empty() || !file.open(path, data) || (!fixedPhone && !isPanoramaFile(file, still)))
+		if (path.empty() || !file.open(path, data) || (!fixedView && !isPanoramaFile(file, still)))
 			continue;
 		Common::String label = Common::String::format("%s - %s", target->name.c_str(), target->media.c_str());
 		if (!link.target)
@@ -3454,7 +3459,7 @@ bool BlackDahliaEngine::showTelephone(Common::FSDirectory &data, const Common::P
 
 bool BlackDahliaEngine::visitDepotPhone(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
                                       const AgesBlock &view, const AgesPanorama &current, AgesPanorama &next,
-                                      const char *testDial, const char *testReply) {
+                                      const char *testDial, const char *testReply, const Common::Point *testClick) {
 	using Action = AgesEntryAction;
 	AgesFlags flags = _flags;
 	AgesSceneFlags scenes = _sceneFlags;
@@ -3536,6 +3541,12 @@ bool BlackDahliaEngine::visitDepotPhone(Common::FSDirectory &data, const Common:
 	draw();
 	debug(1, "Black Dahlia: entered fixed view %s at (%d,%d), %dx%d from (%d,%d)",
 	      view.name.c_str(), origin.x, origin.y, width, height, crop.x, crop.y);
+	if (testClick) {
+		Common::Event event;
+		event.type = Common::EVENT_LBUTTONUP;
+		event.mouse = *testClick;
+		_eventMan->pushEvent(event);
+	}
 	if (testDial)
 		return interact(1);
 	while (!shouldQuit()) {
@@ -3546,7 +3557,7 @@ bool BlackDahliaEngine::visitDepotPhone(Common::FSDirectory &data, const Common:
 				return interact(2);
 			if (event.type == Common::EVENT_LBUTTONUP) {
 				const int index = hotspotAt(event.mouse);
-				if (index >= 0 && (!interact(index) || !next.script.empty()))
+				if ((index >= 0 && (!interact(index) || !next.script.empty())) || testClick)
 					return !next.script.empty();
 			}
 		}
@@ -3640,10 +3651,20 @@ static bool isOfficeCabinetDetail(const AgesBlock &detail) {
 
 static bool isCryptObjectDetail(const AgesBlock &detail) {
 	return detail.name.hasPrefixIgnoreCase("e07h3z") ||
-	       detail.name.hasPrefixIgnoreCase("e08z") ||
+	       detail.name.hasPrefixIgnoreCase("e08z") || detail.name.hasPrefixIgnoreCase("e09z") ||
+	       detail.name.hasPrefixIgnoreCase("e10z") || detail.name.hasPrefixIgnoreCase("e12z") ||
+	       detail.name.equalsIgnoreCase("e12mid") ||
 	       detail.name.equalsIgnoreCase("e08mid") || detail.name.equalsIgnoreCase("e08mid1") ||
 	       detail.name.equalsIgnoreCase("e08mid3") || detail.name.equalsIgnoreCase("e10z1") ||
 	       detail.name.equalsIgnoreCase("e10z2") || detail.name.equalsIgnoreCase("e10z3");
+}
+
+static bool isCryptStair(const AgesBlock &view) {
+	return view.kind == 0 && (view.media.hasPrefixIgnoreCase("e12pa") || view.media.hasPrefixIgnoreCase("e12pb"));
+}
+
+static bool isCryptStairTrap(const AgesBlock &view) {
+	return view.kind == 2 && (view.name.equalsIgnoreCase("loose_up") || view.name.equalsIgnoreCase("loose_down"));
 }
 
 bool BlackDahliaEngine::showScriptDetail(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
@@ -4655,8 +4676,8 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 	const bool cabinetInterior = document.name.equalsIgnoreCase("inside_cabinet");
 	const bool artifactSlot = document.name.equalsIgnoreCase("e08mid1");
 	const bool rockPool = document.name.equalsIgnoreCase("e10z3");
-	const bool animatedCryptDetail = document.kind == 1 &&
-		(document.name.equalsIgnoreCase("e08mid") || document.name.hasPrefixIgnoreCase("e08z"));
+	const bool animatedCryptDetail = document.kind == 1 && isCryptObjectDetail(document) &&
+		(document.name.hasPrefixIgnoreCase("e08") || document.name.hasPrefixIgnoreCase("e09"));
 	const bool cryptMovie = (isCryptObjectDetail(document) &&
 	                         (document.kind == 1 || document.media.hasSuffixIgnoreCase(".tsh"))) ||
 	                        document.name.equalsIgnoreCase("e09mid") || document.name.equalsIgnoreCase("e09mid1");
@@ -5639,11 +5660,17 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 	} else if (verifyOnly && rockPool) {
 		if (execute(0, 100) || !execute(0, 134) || !closed || !flags.getValOrDefault(245) || flags.getValOrDefault(134))
 			return false;
-	} else if (verifyOnly && isCryptObjectDetail(document)) {
+	} else if (verifyOnly && document.name.equalsIgnoreCase("e12mid")) {
+		if (!execute(2) || !execute(3) || !execute(1) || !closed)
+			return false;
+	} else if (verifyOnly && document.name.equalsIgnoreCase("e12z1")) {
+		if (!execute(right) || !closed)
+			return false;
+	} else if (verifyOnly && (isCryptObjectDetail(document) || document.name.equalsIgnoreCase("e09mid"))) {
 		const bool inspect = document.name.equalsIgnoreCase("e08mid") || document.name.equalsIgnoreCase("e08mid3") ||
 		                     document.name.equalsIgnoreCase("e08z2") ||
 		                     document.name.equalsIgnoreCase("e07h3z4") || document.name.equalsIgnoreCase("e10z1") ||
-		                     document.name.equalsIgnoreCase("e10z2");
+		                     document.name.equalsIgnoreCase("e10z2") || document.name.equalsIgnoreCase("e12z2");
 		if (animatedCryptDetail && document.name.equalsIgnoreCase("e08z1")) {
 			while (!cryptAnimation.endOfVideo() && !shouldQuit()) {
 				updateSceneMusic();
@@ -5832,6 +5859,17 @@ static bool supportsScriptTransfer(const AgesEntryResult &result) {
 static bool supportsMovieTransfer(const AgesEntryResult &result) {
 	if (!result.view || !result.script.empty())
 		return false;
+	if (isCryptStairTrap(*result.view))
+		return result.actions.empty();
+	if (isCryptStair(*result.view) || result.view->media.equalsIgnoreCase("e12s2.smk") ||
+	    result.view->media.equalsIgnoreCase("e12s3.smk")) {
+		return Common::find_if(result.actions.begin(), result.actions.end(), [](const AgesEntryAction &action) {
+			using Action = AgesEntryAction;
+			return action.kind != Action::kSetHelp && action.kind != Action::kSetSubtitle &&
+			       action.kind != Action::kPlayMovie && action.kind != Action::kClearScreen &&
+			       action.kind != Action::kBlackPalette && action.kind != Action::kSetNextNode;
+		}) == result.actions.end();
+	}
 	if (result.view->kind == 3) {
 		using Action = AgesEntryAction;
 		const auto &actions = result.actions;
@@ -7099,6 +7137,11 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 		stack.push_back({initial, false});
 	uint testIndex = 0;
 	const uint originalNotes = _notebook.size();
+	if (isCryptStair(view) && result.view && isCryptStairTrap(*result.view)) {
+		const auto trap = result.view->name;
+		if (!script.executeEntry(trap, {}, flags, scenes, result) || !supportsGameEnd(result))
+			return false;
+	}
 	bool ok = apply(result);
 	for (uint steps = 0; ok && !stack.empty() && steps < 128 && !shouldQuit(); ++steps) {
 		AgesCall next;
@@ -7196,6 +7239,65 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 		_fireDelay = fireDelay;
 	}
 	return true;
+}
+
+bool BlackDahliaEngine::visitCryptStair(Common::FSDirectory &data, const AgesPanorama &current, const AgesScript &script,
+                                      const AgesBlock &view, AgesPanorama &next, const Common::Point *testClick) {
+	Image::PCXDecoder image;
+	ScriptMouse mouse(data);
+	if (!loadSceneImage(data, current.media, image) || !mouse.showDefault())
+		return false;
+	const auto *surface = image.getSurface();
+	const Common::Point origin((kWidth - surface->w) / 2, (kHeight - surface->h) / 2);
+	ViewInteractionState state;
+	for (uint index = 0; index < view.events.size(); ++index)
+		state.enabled[index] = !script.getHotspotBounds(view.events[index], true).isEmpty();
+	const auto hotspotAt = [&](const Common::Point &position) {
+		const auto local = position - kSceneHotspotOrigin;
+		for (uint index = 0; index < view.events.size(); ++index) {
+			if (state.enabled.getValOrDefault(index) && script.getHotspotBounds(view.events[index], true).contains(local))
+				return int(index);
+		}
+		return -1;
+	};
+	const auto draw = [&]() {
+		_system->getPaletteManager()->setPalette(image.getPalette());
+		_system->fillScreen(0);
+		_system->copyRectToScreen(surface->getPixels(), surface->pitch, origin.x, origin.y, surface->w, surface->h);
+		_system->updateScreen();
+	};
+	draw();
+	if (testClick) {
+		Common::Event event;
+		event.type = Common::EVENT_LBUTTONUP;
+		event.mouse = *testClick;
+		_eventMan->pushEvent(event);
+	}
+	while (!shouldQuit()) {
+		updateSceneMusic();
+		Common::Event event;
+		while (_eventMan->pollEvent(event)) {
+			if (event.type != Common::EVENT_LBUTTONUP)
+				continue;
+			const int index = hotspotAt(event.mouse);
+			if (index >= 0 && runViewCalls(data, current.media.getParent(), script, view, index, state,
+			                               {}, false, current.script, &next) &&
+			    (!next.script.empty() || state.storyEnded))
+				return true;
+			if (testClick)
+				return false;
+			draw();
+		}
+		const int index = hotspotAt(_eventMan->getMousePos());
+		if (index >= 0)
+			mouse.select(script.getHotspotCursor(view.events[index]));
+		else
+			mouse.showDefault();
+		mouse.advance(_system->getMillis());
+		_system->updateScreen();
+		_system->delayMillis(10);
+	}
+	return false;
 }
 
 class LockboxPreview {
@@ -9359,6 +9461,92 @@ bool BlackDahliaEngine::verifyOfficeWalk(Common::FSDirectory &data) {
 		}
 	}
 	debug(1, "Black Dahlia: verified office round trips with both lighting states and destination INIT");
+	return true;
+}
+
+bool BlackDahliaEngine::verifyRoomMouse(Common::FSDirectory &data) {
+	const auto checkMouse = [&](const char *name, uint disc, uint16 start, const auto &check) {
+		const auto section = readDiscSection(data, disc);
+		const auto path = Common::Path("BDAHLIA/SCRIPT").appendComponent(name);
+		AgesScript script;
+		if (section.empty() || !loadAgesScript(data, path, script))
+			return false;
+		const auto block = Common::find_if(script.blocks.begin(), script.blocks.end(), [start](const AgesBlock &view) {
+			return view.offset == start;
+		});
+		if (block == script.blocks.end())
+			return false;
+		AgesPanorama current{path, section.appendComponent(block->media), start};
+		Common::Array<AgesPanorama> history;
+		const auto click = [&](uint event, uint16 target) {
+			const auto *view = findView(script, &current, current.media);
+			if (!view || event >= view->events.size())
+				return false;
+			const auto bounds = script.getHotspotBounds(view->events[event], view->kind != 3);
+			if (bounds.isEmpty())
+				return false;
+			const Common::Point center(bounds.left + bounds.width() / 2, bounds.top + bounds.height() / 2);
+			Common::Point point(kWidth / 2, kHeight / 2);
+			if (view->kind == 3) {
+				current.horizontalOffset = center.x - kWidth / 2;
+				current.verticalOffset = CLIP(center.y - kPanoramaHeight / 2, 0, 512 - kPanoramaHeight);
+				point.y = kSceneHotspotOrigin.y + center.y - current.verticalOffset;
+			} else if (view->kind == 4) {
+				point = Common::Point(320, 110);
+			} else {
+				point = kSceneHotspotOrigin + center;
+				// The leave region spans the whole lower edge of the image.
+				if (point.y >= kHeight)
+					point.y = kHeight - 1;
+			}
+			AgesPanorama next;
+			if (!previewView(data, 0, &current, history, next, &point, !target) ||
+			    (target == 0xffff ? !next.script.baseName().equalsIgnoreCase("E07.AEX") :
+			     target ? next.blockOffset != target : !next.script.empty())) {
+				warning("Black Dahlia: mouse regression in %s/%s event %u (wanted %04x, got %04x)",
+				        name, view->name.c_str(), event, target, next.blockOffset);
+				return false;
+			}
+			if (target)
+				current = Common::move(next);
+			return true;
+		};
+		return check(click);
+	};
+	const bool library = checkMouse("C09B.AEX", 2, 0x3525, [](const auto &click) {
+		return click(5, 0x377e) && click(3, 0x3525);
+	});
+	const bool residence = checkMouse("C16.AEX", 3, 0x09a0, [](const auto &click) {
+		return click(1, 0x0b86) && click(1, 0x09a0);
+	}) && checkMouse("C16B.AEX", 3, 0x09aa, [](const auto &click) {
+		return click(1, 0x0b90) && click(1, 0x09aa);
+	});
+	const bool chapel = checkMouse("E09.AEX", 8, 0x0740, [](const auto &click) {
+		if (!click(0, 0) || !click(1, 0))
+			return false;
+		for (uint event = 2; event < 10; ++event) {
+			if (!click(event, 0))
+				return false;
+		}
+		return click(10, 0xffff);
+	});
+	const bool landolf = checkMouse("E12.AEX", 8, 0x0f01, [](const auto &click) {
+		return click(0, 0) && click(1, 0) && click(2, 0) && click(3, 0);
+	});
+	const bool trap = checkMouse("E12.AEX", 8, 0x1012, [](const auto &click) {
+		return click(2, 0);
+	});
+	const bool stairs = checkMouse("E12.AEX", 8, 0x0d75, [](const auto &click) {
+		return click(1, 0x0e51) && click(1, 0x1012) && click(0, 0x0e51) &&
+		       click(1, 0x1012) && click(1, 0x10fa) && click(2, 0x1197) && click(0, 0x1244) &&
+		       click(1, 0x12e1) && click(2, 0x137e) && click(0, 0x141b) && click(2, 0x0f01) &&
+		       click(4, 0x14e3) && click(1, 0x15cb) && click(2, 0x1668) &&
+		       click(0, 0x1705) && click(1, 0x17a2) && click(0, 0x184f) && click(0, 0x18ec) &&
+		       click(2, 0x0e51) && click(0, 0x0d75) && click(0, 0xffff);
+	});
+	if (!library || !residence || !chapel || !landolf || !trap || !stairs)
+		return false;
+	debug(1, "Black Dahlia: verified mouse input in C09B, C16, C16B, E09 and E12");
 	return true;
 }
 
@@ -21558,7 +21746,8 @@ bool BlackDahliaEngine::runScriptChain(Common::FSDirectory &data, Common::String
 			}
 			_sceneAmbientVolume = ambientVolume;
 			if (sceneName.equalsIgnoreCase("e07") &&
-			    (previousScript.equalsIgnoreCase("e08") || previousScript.equalsIgnoreCase("e10")) &&
+			    (previousScript.equalsIgnoreCase("e08") || previousScript.equalsIgnoreCase("e09") ||
+			     previousScript.equalsIgnoreCase("e10") || previousScript.equalsIgnoreCase("e12")) &&
 			    !applySceneAmbient(data, section, {AgesEntryAction::kPlayLoop, "torch.wav", 25}))
 				return false;
 			_flags = Common::move(flags);
@@ -21700,11 +21889,17 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 		if (view && view->kind == 1)
 			return visitDreamMovie(data, *panorama, sceneScript, *view, next);
 	}
-	if (panorama && !singlePass && (hotelWindow || scriptPath.baseName().equalsIgnoreCase("C06B.AEX"))) {
+	if (panorama && !singlePass && scriptName.equalsIgnoreCase("E12.AEX")) {
+		const auto *view = findView(sceneScript, panorama, media);
+		if (view && isCryptStair(*view))
+			return visitCryptStair(data, *panorama, sceneScript, *view, next, testClick);
+	}
+	if (panorama && !singlePass && (hotelWindow || scriptName.equalsIgnoreCase("C06B.AEX") ||
+	                                scriptName.equalsIgnoreCase("C09B.AEX"))) {
 		const auto *view = findView(sceneScript, panorama, media);
 		if (view && view->kind == 4)
 			return hotelWindow ? visitLosAngelesWindow(data, *panorama, sceneScript, *view, next) :
-			       visitDepotPhone(data, section, sceneScript, *view, *panorama, next);
+			       visitDepotPhone(data, section, sceneScript, *view, *panorama, next, nullptr, nullptr, testClick);
 	}
 	const bool stillImage = media.baseName().hasSuffixIgnoreCase(".pcx");
 
@@ -21779,7 +21974,8 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	const bool library = scriptName.equalsIgnoreCase("C09B.AEX");
 	const bool club = scriptName.equalsIgnoreCase("C07B.AEX");
 	const bool ernie = scriptName.equalsIgnoreCase("C08B.AEX");
-	const bool residence = scriptName.equalsIgnoreCase("C16A.AEX") || scriptName.equalsIgnoreCase("C17A.AEX") ||
+	const bool residence = scriptName.equalsIgnoreCase("C16.AEX") || scriptName.equalsIgnoreCase("C16A.AEX") ||
+	                       scriptName.equalsIgnoreCase("C16B.AEX") || scriptName.equalsIgnoreCase("C17A.AEX") ||
 	                       scriptName.equalsIgnoreCase("C18A.AEX");
 	const bool office = scriptName.equalsIgnoreCase("C15B.AEX");
 	const bool apartment = scriptName.equalsIgnoreCase("C19A.AEX");
@@ -21832,12 +22028,17 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 	const bool secretRooms = scriptName.equalsIgnoreCase("C37B.AEX") || scriptName.equalsIgnoreCase("C38B.AEX");
 	const bool santini = scriptName.equalsIgnoreCase("C33A.AEX");
 	const bool timedExterior = scriptName.equalsIgnoreCase("C26A.AEX") || scriptName.equalsIgnoreCase("C22B.AEX");
-	if (!singlePass && (ownOffice || firstLocation || depot || library || club || ernie || encounter || school ||
+	// A panorama without startup handlers needs only its ordinary hotspot registration.
+	const bool plainPanorama = projectionView && projectionView->kind == 3 &&
+		Common::find_if(projectionView->events.begin(), projectionView->events.end(), [](const AgesEvent &event) {
+			return event.kind == 6 || event.kind == 8;
+		}) == projectionView->events.end();
+	if (!singlePass && (plainPanorama || ownOffice || firstLocation || depot || library || club || ernie || encounter || school ||
 	                   residence || office || apartment || c26b || c22c || museum || timedExterior || thirdCity || santini || tunnels || secretRooms ||
 	                   firstDream || poolDream || towerMuseum || vault || chase || crypt || temple || runeChamber || airBase || train ||
 	                   losAngeles)) {
 		const auto *view = findView(sceneScript, panorama, media);
-		if (view && ((ownOffice && (view->name.equalsIgnoreCase("C02N1") || view->name.equalsIgnoreCase("N2"))) ||
+		if (view && (plainPanorama || (ownOffice && (view->name.equalsIgnoreCase("C02N1") || view->name.equalsIgnoreCase("N2"))) ||
 		             ((firstLocation || encounter || school || thirdCity) && view->name.equalsIgnoreCase("N1")) ||
 		             (santini && (view->name.equalsIgnoreCase("N1") || view->name.equalsIgnoreCase("N2") ||
 		                          view->name.equalsIgnoreCase("N3"))) ||
@@ -24301,8 +24502,11 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 59) {
 		if (!verifyC41Candles(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare i candelabri di C41B.");
-	} else if (bootMode == 205 || bootMode == 206) {
-		if (bootMode == 205) {
+	} else if (bootMode >= 205 && bootMode <= 207) {
+		if (bootMode == 207) {
+			if (!verifyRoomMouse(data))
+				result = Common::Error(Common::kUnknownError, "Impossibile verificare il mouse nelle stanze aggiuntive.");
+		} else if (bootMode == 205) {
 			if (!showCandlePins(data, readDiscSection(data, 6), _flags, 233, false) || !_flags.getValOrDefault(233))
 				result = Common::Error(Common::kUnknownError, "Impossibile risolvere i candelabri col mouse.");
 		} else if (!showTreasureKeys(data, readDiscSection(data, 7), _flags, 236, false) || !_flags.getValOrDefault(236)) {

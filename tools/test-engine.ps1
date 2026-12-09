@@ -147,6 +147,9 @@ foreach ($mode in $Modes) {
     if ($mode -eq 186 -and !(Select-String -LiteralPath $log -SimpleMatch 'verified the original crypt object sequence' -Quiet)) {
         throw "The crypt object sequence did not finish. Logs: $testDirectory"
     }
+    if ($mode -eq 207 -and !(Select-String -LiteralPath $log -SimpleMatch 'verified mouse input in C09B, C16, C16B, E09 and E12' -Quiet)) {
+        throw "The room mouse regression did not reach all five scripts. Logs: $testDirectory"
+    }
     Write-Output "Mode $mode passed."
     if ($mode -eq 20) {
         $startupLog = Join-Path $testDirectory 'saved-startup.log'

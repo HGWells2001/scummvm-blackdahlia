@@ -221,3 +221,5 @@
 - Il modo 194 verifica i codici degli enigmi con eventi di tastiera e il risultato AGES. Abbinalo al modo 22 per `leadhead` e al modo 20 per i salvataggi. Per il percorso di E09 dal dettaglio originale, usa `python tools/test-document-cursor.py SCUMMVM_EXE GAME_DATA surfacesdl --slider-code` con il modo 195.
 
 - Il modo 196 verifica la selezione del bastone nell'inventario, il ritorno dopo Esc, `candycane` e la raccolta della mappa. Abbinalo ai modi 107, 194 e 20 dopo modifiche a P67.
+
+- Per il censimento delle aree interattive dei panorami usa `python tools/census-ages.py "GAME_DATA/BDAHLIA/SCRIPT" --panorama-input`. Il modo 207 verifica i clic in C09B, C16, C16B, E09 ed E12. Usa almeno 420 secondi per includere i filmati della scala in entrambe le direzioni.

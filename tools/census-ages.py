@@ -12,12 +12,14 @@ parser.add_argument("scripts", type=Path, help="original BDAHLIA/SCRIPT director
 modes = parser.add_mutually_exclusive_group()
 modes.add_argument("--hotspot-labels", action="store_true", help="count labelled hotspots by AGES block")
 modes.add_argument("--static-cursors", action="store_true", help="list still backgrounds and authored cursor slots by AGES block")
+modes.add_argument("--panorama-input", action="store_true", help="list panorama mouse regions and their startup handlers")
 args = parser.parse_args()
 sizes = runpy.run_path(str(Path(__file__).with_name("disassemble-ages.py")))["OPERAND_SIZES"]
 counts = Counter()
 labels = Counter()
 still_views = {}
 cursor_slots = {}
+panorama_events = {}
 files = sorted(args.scripts.glob("*.AEX"))
 if not files:
     parser.error("no AEX scripts found")
@@ -39,6 +41,16 @@ for path in files:
         end = pos + 3 + sum(sizes[operand] for operand in schema)
         if end > len(data):
             parser.error(f"truncated record: {path.name}:{pos:#x}")
+        if args.panorama_input:
+            if opcode <= 5:
+                block = None
+                if opcode == 3:
+                    symbol = struct.unpack_from("<H", data, pos + 3)[0]
+                    name = data[symbol:data.index(0, symbol, code)].decode("cp1252")
+                    block = (path.stem, pos, name)
+                    panorama_events[block] = Counter()
+            elif block and opcode in (6, 8, 9):
+                panorama_events[block][opcode] += 1
         if args.hotspot_labels or args.static_cursors:
             if opcode <= 5:
                 symbol = struct.unpack_from("<H", data, pos + 3)[0]
@@ -65,7 +77,12 @@ for path in files:
         counts[opcode] += 1
         pos = end
 print(f"Scripts: {len(files)}; records including headers: {sum(counts.values())}")
-if args.static_cursors:
+if args.panorama_input:
+    rooms = {block: events for block, events in panorama_events.items() if events[9]}
+    print(f"Panorama blocks with hotspots: {len(rooms)}; hotspots: {sum(events[9] for events in rooms.values())}")
+    for (script, offset, name), events in rooms.items():
+        print(f"{script} {offset:#06x} {name}: {events[9]} hotspots, {events[6]} INIT, {events[8]} ACTIVE")
+elif args.static_cursors:
     slots_used = set().union(*(cursor_slots.get(block, {}).keys() for block in still_views))
     cursor_dir = args.scripts.parent / "INTERFAC" / "MOUSE"
     cursor_files = {file.name.upper() for file in cursor_dir.iterdir() if file.is_file()}
