@@ -92,7 +92,7 @@
 - Il modo 67 apre il fascicolo di Finster per una prova manuale. Controlla che il puntatore segua il mouse anche nei dettagli e al ritorno. Nel rapporto verifica le due etichette originali di Finster e del detective e la loro scomparsa all'uscita dall'area. Per la regressione automatica del fascicolo esegui il modo 12.
 - I modi 180, 181 e 182 aprono, rispettivamente, il corridoio degli armadietti, il panorama di Cassandra e una porta già visitata di E11. Sul desktop usa `python tools/test-document-cursor.py SCUMMVM_EXE GAME_DATA surfacesdl --scene-labels lockers`. Sostituisci `lockers` con `cassandra` o `temple` per gli altri due casi. La prova degli armadietti verifica anche il riquadro a schermo, la sua scomparsa durante la rotazione e la ricomparsa al ritorno dal dettaglio.
 
-- Il modo 68 entra in E05, verifica la torcia e l'attesa dell'indizio in N3, attraversa N1 e N4, aziona P42 e raggiunge N1B. Dopo modifiche alla torcia abbinalo al modo 48. Dopo modifiche al ripristino abbinalo al modo 20.
+- Il modo 68 entra in E05, verifica che il passaggio da N1 a N4 sia nascosto prima dell'indizio, controlla la torcia e l'attesa in N3, quindi apre N4, aziona P42 e raggiunge N1B. Dopo modifiche alla torcia abbinalo al modo 48. Dopo modifiche al ripristino abbinalo al modo 20.
 
 - Il modo 69 verifica il ramo della trappola di E05 e la fine della partita. Il modo 70 disattiva il comando destro dell'argano, verifica l'ingresso in E07 con torcia e bussola e mostra il primo panorama. Usa almeno 300 secondi per includere i filmati. Dopo modifiche alla persistenza esegui anche il modo 20.
 

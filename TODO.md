@@ -55,7 +55,7 @@
 
 - [ ] Il modo 66 verifica P41, il passaggio a E05 e l'assenza del primo piano del tesoro dopo i filmati. P42 viene avviato in E05 tramite il comando 42. Verificare la presentazione, la persistenza dei tre flag e la prosecuzione da E05 con torcia, esiti di sconfitta e finale.
 
-- [ ] Collaudare da N1B il filmato di sconfitta e l'apertura verso E07, compresa la riapertura di P42 e il ripristino della torcia da un salvataggio in E05. Il modo 68 copre già la camminata, l'indizio e il primo azionamento dell'argano.
+- [ ] Collaudare da N1B il filmato di sconfitta e l'apertura verso E07, compresa la riapertura di P42 e il ripristino della torcia da un salvataggio in E05. Il modo 68 copre il blocco prima dell'indizio, lo sblocco della camminata e il primo azionamento dell'argano. Verificare anche sul desktop il ritorno immediato in N1B dopo P42 nella stessa visita a N4.
 
 - [ ] Collaudare dal ramo di fuga di E05 tutte le diramazioni della cripta. I modi 69 e 70 verificano trappola e fuga fino a E07/N1. I modi 71, 148 e 204 verificano orientamento, ripristino e disegno della bussola. Restano il confronto del ricampionamento a gradazioni intermedie con il gioco originale e i percorsi verso le altre porte del tempio.
 

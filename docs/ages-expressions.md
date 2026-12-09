@@ -391,6 +391,8 @@ E02 esegue il comando 38 a `0x1707`. Il dispatch a `0x4078f9` chiama P38 a `0x42
 
 L'ACTIVE di E05/N3 a `0x0dc3` richiama 43 quando VO405F non è ancora stato eseguito. Il dispatch a `0x407967` installa il controllo a `0x42ae18`. I campi `+0x394` e `+0x398`, valorizzati da `0x40d947–0x40d9fc`, sono la riga e la colonna del puntatore nella proiezione. Il callback richiede `240 < y < 375` e `1210 < x < 1320` per più di 500 ms e poi invia `found_winch`. Il gestore a `0x0ebd` riproduce VO405F. La prova 68 verifica anche l'azzeramento dell'attesa quando il puntatore esce dall'area.
 
+Il gestore imposta il flag 242 a `0x0ed7`. Fino ad allora l'INIT di N1 e N1B usa `0x11` a `0x09c4` e `0x0ae8` per disabilitare l'evento di indice 2, la camminata verso N4. La lista dei collegamenti segue lo stato calcolato dall'INIT. In N4, l'evento a `0x0f01` seleziona E05W41 e N1 oppure E05W41B e N1B in base al flag 241. Il ritorno dal puzzle ricalcola il collegamento usando l'esito appena registrato.
+
 ### Fuga da E05 e torcia della cripta
 
 A `0x0ba3` di E05/N1B il ramo con 239 e 240 attivi riproduce CIN405C ed E05LOSE, disabilita il salvataggio all'uscita e invoca 999. Il PE a `0x407c97` restituisce -4. Con 239 attivo e 240 spento si riproduce CIN405E, si disabilita la torcia e si trasferisce a E07.

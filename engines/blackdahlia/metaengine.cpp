@@ -2000,7 +2000,8 @@ static Common::Array<PanoramaLink> linkedPanoramas(Common::FSDirectory &data, co
                                                   const AgesPanorama *panorama, const Common::Path &scriptPath,
                                                   const Common::Path &media, Common::Array<Common::String> &labels,
                                                   Common::Array<PanoramaHotspot> &regions, const AgesFlags *flags = nullptr,
-                                                  const AgesSceneFlags *sceneFlags = nullptr) {
+                                                  const AgesSceneFlags *sceneFlags = nullptr,
+                                                  const Common::HashMap<uint, bool> *enabled = nullptr) {
 	Common::Array<PanoramaLink> result;
 	const AgesBlock *view = findView(script, panorama, media);
 	if (!view)
@@ -2008,6 +2009,8 @@ static Common::Array<PanoramaLink> linkedPanoramas(Common::FSDirectory &data, co
 	const auto section = media.getParent();
 	const auto sections = listDiscSections(data);
 	for (const auto &link : script.getLinkedViews(*view, flags, sceneFlags)) {
+		if (enabled && !enabled->getValOrDefault(link.eventIndex, true))
+			continue;
 		const AgesBlock *target = link.target;
 		Common::Path targetScript = scriptPath;
 		AgesScript otherScript;
@@ -16580,7 +16583,7 @@ bool BlackDahliaEngine::verifyWinchChase(Common::FSDirectory &data, int outcome,
 	    current.blockOffset != 0x0ca9 || _lightingTable.empty() || _flashlightFrames.empty() ||
 	    !loadAgesScript(data, current.script, script))
 		return false;
-	const auto walk = [&](uint16 target) {
+	const auto walk = [&](uint16 target, bool blocked = false) {
 		const auto *view = findView(script, &current, current.media);
 		ViewInteractionState state;
 		Image::PCXDecoder image;
@@ -16590,16 +16593,24 @@ bool BlackDahliaEngine::verifyWinchChase(Common::FSDirectory &data, int outcome,
 			return false;
 		Common::Array<Common::String> labels;
 		Common::Array<PanoramaHotspot> regions;
-		const auto links = linkedPanoramas(data, script, &current, current.script, current.media, labels, regions, &_flags, &_sceneFlags);
+		const auto links = linkedPanoramas(data, script, &current, current.script, current.media, labels, regions,
+		                                  &_flags, &_sceneFlags, &state.enabled);
 		const auto link = Common::find_if(links.begin(), links.end(), [target](const PanoramaLink &candidate) {
 			return candidate.view.blockOffset == target && !candidate.movies.empty();
 		});
+		if (blocked)
+			return link == links.end();
 		AgesPanorama next;
 		if (link == links.end() || !walkScriptView(data, section, script, *view, *link, state, next, image.getSurface()))
 			return false;
 		current = Common::move(next);
 		return true;
 	};
+	if (!outcome && !arrival) {
+		if (!walk(0x099d) || !walk(0x0ef3, true) || !walk(0x0ca9))
+			return false;
+		debug(1, "Black Dahlia: verified E05's walk to the winch is hidden before the hint");
+	}
 	if (!walk(0x0db5))
 		return false;
 	const auto *room = findView(script, &current, current.media);
@@ -16615,7 +16626,7 @@ bool BlackDahliaEngine::verifyWinchChase(Common::FSDirectory &data, int outcome,
 	    state.watchWinch)
 		return false;
 	_mixer->stopHandle(state.sound);
-	if (!walk(0x0ca9) || !walk(0x099d) || !walk(0x0ef3))
+	if (!_flags.getValOrDefault(242) || !walk(0x0ca9) || !walk(0x099d) || !walk(0x0ef3))
 		return false;
 	const auto *winchRoom = findView(script, &current, current.media);
 	ViewInteractionState controls;
@@ -21637,10 +21648,6 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 			       visitDepotPhone(data, section, sceneScript, *view, *panorama, next);
 	}
 	const bool stillImage = media.baseName().hasSuffixIgnoreCase(".pcx");
-	Common::Array<Common::String> linkLabels;
-	Common::Array<PanoramaHotspot> linkRegions;
-	auto links = linkedPanoramas(data, sceneScript, panorama, scriptPath, media, linkLabels, linkRegions,
-	                                   &_flags, _sceneFlags.empty() ? nullptr : &_sceneFlags);
 
 	Video::SmackerDecoder decoder;
 	Image::PCXDecoder image;
@@ -21824,6 +21831,16 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 		return false;
 	if (bootMode == 19 && !interactiveView)
 		return false;
+	Common::Array<Common::String> linkLabels;
+	Common::Array<PanoramaHotspot> linkRegions;
+	Common::Array<PanoramaLink> links;
+	const auto refreshLinks = [&]() {
+		linkLabels.clear();
+		linkRegions.clear();
+		links = linkedPanoramas(data, sceneScript, panorama, scriptPath, media, linkLabels, linkRegions,
+		                        &_flags, &_sceneFlags, interactiveView ? &interaction.enabled : nullptr);
+	};
+	refreshLinks();
 	if (stillImage) {
 		frame = interactiveView ? interaction.panorama.surfacePtr() : image.getSurface();
 		if (initDisplay || train) {
@@ -22197,6 +22214,9 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 								_mixer->stopHandle(interaction.sound);
 								return true;
 							}
+							// A modal puzzle can change the destination of a walk in this view.
+							if (handled)
+								refreshLinks();
 							if (handled && interaction.mapRequested) {
 								interaction.mapRequested = false;
 								if (openMap())
@@ -22225,10 +22245,7 @@ bool BlackDahliaEngine::previewView(Common::FSDirectory &data, int bootMode, con
 								frame = interaction.panorama.surfacePtr();
 							restorePalette();
 							redrawRegions = true;
-							linkLabels.clear();
-							linkRegions.clear();
-							links = linkedPanoramas(data, sceneScript, panorama, scriptPath, media, linkLabels, linkRegions,
-							                        &_flags, &_sceneFlags);
+							refreshLinks();
 							priorTick = _system->getMillis();
 							mouse.resetPress(_eventMan->getMousePos());
 							continue;
