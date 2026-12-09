@@ -1389,3 +1389,9 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - Il modo 71 invia pressione e rilascio del mouse attraverso il ciclo del panorama per i cinque passaggi del percorso da N1 a N19. Il primo clic è al centro nella posizione d'ingresso. Il test continua con salvataggio, ripristino e trasferimento alla terza porta del tempio.
 - La build Windows Release x64 ha superato rilevamento e modi 7, 71, 73 e 148. Il modo 73 prosegue con i cilindri fino a E13, mentre il modo 148 verifica le camminate di C35B. I log sono in `%TEMP%/blackdahlia-tests-dbd2b4d771814c61b9959b9bce1af09a`, `%TEMP%/blackdahlia-tests-919889c6f84f4cc2aef839eec1bd9b0c` e `%TEMP%/blackdahlia-tests-334c141cf9a941929df922d6bcae58a6`.
 - Anche i modi 8, 9, 10 e 20 e l'avvio da salvataggio sono riusciti. Log in `%TEMP%/blackdahlia-tests-1bd7b66beab14833b04e3787dcbc446e`.
+
+## Stanza del sarcofago E08
+
+- Il confronto del fotogramma segnalato con E08S1, E09S1 ed E10S1 identifica E08/N1. Il runtime apre i dettagli originali dello scudo, dei vasi, delle nicchie e del contenuto della cassa. I primi piani Smacker di tipo 1 si ripetono e il panorama riprende dalla stessa inquadratura al ritorno.
+- Il modo 186 copre tutti gli eventi di E08/N1, compresi i due lati dello scudo e del sarcofago, il dettaglio figlio E08Z3, il manufatto, la nota delle rune e il rientro in E07.
+- La build Windows Release x64 ha superato rilevamento, modi 7, 12, 20, 34, 39 e 186 e avvio da salvataggio. I log sono in `%TEMP%/blackdahlia-tests-af075299cc394c77ab081cec884539f1`, `%TEMP%/blackdahlia-tests-6faeef11c4aa4f78b13caedc557d9723` e `%TEMP%/blackdahlia-tests-01f941e119ee4a588423e142f9160976`. La prova usa i gestori AGES per i dettagli e la giunzione. Il confronto visivo col mouse su desktop rimane da eseguire.

@@ -3638,6 +3638,7 @@ static bool isOfficeCabinetDetail(const AgesBlock &detail) {
 
 static bool isCryptObjectDetail(const AgesBlock &detail) {
 	return detail.name.hasPrefixIgnoreCase("e07h3z") ||
+	       detail.name.hasPrefixIgnoreCase("e08z") ||
 	       detail.name.equalsIgnoreCase("e08mid") || detail.name.equalsIgnoreCase("e08mid1") ||
 	       detail.name.equalsIgnoreCase("e08mid3") || detail.name.equalsIgnoreCase("e10z1") ||
 	       detail.name.equalsIgnoreCase("e10z2") || detail.name.equalsIgnoreCase("e10z3");
@@ -4652,6 +4653,8 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 	const bool cabinetInterior = document.name.equalsIgnoreCase("inside_cabinet");
 	const bool artifactSlot = document.name.equalsIgnoreCase("e08mid1");
 	const bool rockPool = document.name.equalsIgnoreCase("e10z3");
+	const bool animatedCryptDetail = document.kind == 1 &&
+		(document.name.equalsIgnoreCase("e08mid") || document.name.hasPrefixIgnoreCase("e08z"));
 	const bool cryptMovie = (isCryptObjectDetail(document) &&
 	                         (document.kind == 1 || document.media.hasSuffixIgnoreCase(".tsh"))) ||
 	                        document.name.equalsIgnoreCase("e09mid") || document.name.equalsIgnoreCase("e09mid1");
@@ -4723,6 +4726,24 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 			_system->copyRectToScreen(frame.getPixels(), frame.pitch, trayOrigin.x, trayOrigin.y, frame.w, frame.h);
 		}
 		_system->updateScreen();
+	};
+	Video::SmackerDecoder cryptAnimation;
+	bool cryptRingFrame = false;
+	const auto updateCryptAnimation = [&]() {
+		if (cryptRingFrame && cryptAnimation.endOfVideo()) {
+			// The ring frame already displayed the first picture of the next cycle.
+			if (!cryptAnimation.rewind() || !cryptAnimation.decodeNextFrame())
+				return false;
+		}
+		if (!cryptAnimation.needsUpdate())
+			return true;
+		const auto *frame = cryptAnimation.decodeNextFrame();
+		if (!frame)
+			return false;
+		page.copyFrom(*frame);
+		memcpy(pagePalette, cryptAnimation.getPalette(), sizeof(pagePalette));
+		drawPage();
+		return true;
 	};
 	const auto grabOpening = [&](const Common::Point &topLeft) {
 		if (topLeft.x < 0 || topLeft.y < 0 || topLeft.x >= kWidth / 2 || topLeft.y >= kHeight / 2)
@@ -5001,7 +5022,16 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 		return false;
 	if (document.name.equalsIgnoreCase("mug_book") && !grabOpening(Common::Point(20, 14)))
 		return false;
-	if (document.kind == 0 || phoneCode || cryptMovie || document.name.equalsIgnoreCase("todo_list_drawer")) {
+	if (animatedCryptDetail) {
+		const auto opening = resolveDiscFile(data, section, listDiscSections(data), document.media, false);
+		if (opening.empty() || !openSmacker(data, opening, cryptAnimation, &cryptRingFrame) ||
+		    cryptAnimation.getWidth() > kWidth || cryptAnimation.getHeight() > kHeight)
+			return false;
+		origin = Common::Point((kWidth - cryptAnimation.getWidth()) / 2, (kHeight - cryptAnimation.getHeight()) / 2);
+		cryptAnimation.start();
+		if (!updateCryptAnimation())
+			return false;
+	} else if (document.kind == 0 || phoneCode || cryptMovie || document.name.equalsIgnoreCase("todo_list_drawer")) {
 		AgesEntryResult background;
 		if (cabinetInterior || cryptMovie || document.name.equalsIgnoreCase("wolf_tooth") || document.name.equalsIgnoreCase("armoir_inside") ||
 		    document.name.equalsIgnoreCase("t02z1a") || isWinslowCabinDetail(document) || phoneCode || airBaseTrunk ||
@@ -5609,10 +5639,24 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 			return false;
 	} else if (verifyOnly && isCryptObjectDetail(document)) {
 		const bool inspect = document.name.equalsIgnoreCase("e08mid") || document.name.equalsIgnoreCase("e08mid3") ||
+		                     document.name.equalsIgnoreCase("e08z2") ||
 		                     document.name.equalsIgnoreCase("e07h3z4") || document.name.equalsIgnoreCase("e10z1") ||
 		                     document.name.equalsIgnoreCase("e10z2");
-		if (!execute(inspect ? right : left) || (!closed && !execute(left)))
+		if (animatedCryptDetail && document.name.equalsIgnoreCase("e08z1")) {
+			while (!cryptAnimation.endOfVideo() && !shouldQuit()) {
+				updateSceneMusic();
+				if (!updateCryptAnimation())
+					return false;
+				_system->delayMillis(5);
+			}
+			if (!updateCryptAnimation() || cryptAnimation.endOfVideo())
+				return false;
+			debug(1, "Black Dahlia: verified the animated E08 shield rewinds");
+		}
+		if ((inspect && enabled.getValOrDefault(right, true) && !execute(right)) ||
+		    (!closed && !execute(left)) || !closed)
 			return false;
+		debug(1, "Black Dahlia: verified the scripted detail and exit for %s", document.name.c_str());
 	} else if (verifyOnly && (isSinglePageDocument(document) || isOfficeCabinetDetail(document))) {
 		if (page.empty() || !execute(right) || !closed)
 			return false;
@@ -5659,6 +5703,8 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 			if (burningHouse && _fireDelay && getTotalPlayTime() - _fireStarted >= _fireDelay)
 				break;
 			updateSceneMusic();
+			if (animatedCryptDetail && !updateCryptAnimation())
+				return false;
 			while (!closed && _eventMan->pollEvent(event)) {
 				if (event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE)
 					closed = true;
@@ -5690,7 +5736,11 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 					debug(2, "Black Dahlia: P47 detail click (%d,%d) selected %d", event.mouse.x, event.mouse.y, index);
 				if (index >= 0) {
 					updateLabel(-1);
+					if (animatedCryptDetail)
+						cryptAnimation.pauseVideo(true);
 					execute(index);
+					if (animatedCryptDetail)
+						cryptAnimation.pauseVideo(false);
 				}
 			}
 			if (!closed && !shouldQuit()) {
@@ -23448,6 +23498,19 @@ bool BlackDahliaEngine::runExtendedDiagnostics(Common::FSDirectory &data, int bo
 			    Common::find(_notebook.begin(), _notebook.end(), runeNote) == _notebook.end())
 				return false;
 			const uint door = room->events.size() - 1;
+			if (artifact) {
+				const uint noteCount = _notebook.size();
+				for (uint index = 1; index < door; ++index) {
+					registerViewHotspot(script, *room, index, state);
+					if (!runViewCalls(data, section, script, *room, index, state, {}, true, current.script)) {
+						warning("Black Dahlia: E08 hotspot %u could not open its detail", index);
+						return false;
+					}
+				}
+				if (_notebook.size() != noteCount)
+					return false;
+				debug(1, "Black Dahlia: verified all E08 panorama details, including the seam aliases");
+			}
 			registerViewHotspot(script, *room, door, state);
 			return runViewCalls(data, section, script, *room, door, state, {}, false, current.script, &returned) &&
 			       returned.script.baseName().equalsIgnoreCase("e07.aex");
