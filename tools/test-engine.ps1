@@ -157,6 +157,9 @@ foreach ($mode in $Modes) {
             }
         }
     }
+    if ($mode -in 73, 209 -and !(Select-String -LiteralPath $log -Pattern 'movie cin411b\.ssk displayed 181 frames, .* completed' -Quiet)) {
+        throw "The P44 solution film did not play to completion. Logs: $testDirectory"
+    }
     Write-Output "Mode $mode passed."
     if ($mode -eq 20) {
         $startupLog = Join-Path $testDirectory 'saved-startup.log'

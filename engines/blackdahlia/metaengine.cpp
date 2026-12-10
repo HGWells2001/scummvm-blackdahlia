@@ -365,7 +365,7 @@ public:
 private:
 	void pauseEngineIntern(bool pause) override;
 	bool pollViewEvent(Common::Event &event, Video::VideoDecoder *video);
-	bool interrupted(bool skipOnMouseRelease = true, Video::VideoDecoder *video = nullptr);
+	bool interrupted(bool skipOnMouseRelease = true, Video::VideoDecoder *video = nullptr, bool *movieClick = nullptr);
 	void present(Video::SmackerDecoder &decoder, const Graphics::Surface &frame, bool update = true);
 	void presentSceneMovieFrame(SceneSmackerDecoder &decoder, const Graphics::Surface &frame, bool original, bool update = true);
 	void presentPanorama(const Graphics::Surface &frame, int offset, const Common::Array<PanoramaHotspot> *regions = nullptr,
@@ -377,15 +377,17 @@ private:
 	bool requestDetailInventory(Common::FSDirectory &data, const Common::Event &event);
 	void showSceneDetails(Common::FSDirectory &data, const Common::Array<Common::Path> &details);
 	bool playSceneMovie(Common::FSDirectory &data, const Common::Path &path, Common::Point *lastOrigin = nullptr,
-	                    const Common::String &subtitle = {}, const InventoryMovieFrame *inventoryFrame = nullptr);
+	                    const Common::String &subtitle = {}, const InventoryMovieFrame *inventoryFrame = nullptr,
+	                    bool requireMovieClick = false);
 	bool playSmackerMovie(Common::FSDirectory &data, const Common::Path &path, Common::Point *lastOrigin,
-	                      const Common::String &subtitle, uint subtitleFrame, const InventoryMovieFrame *inventoryFrame);
+	                      const Common::String &subtitle, uint subtitleFrame, const InventoryMovieFrame *inventoryFrame,
+	                      bool requireMovieClick);
 	bool playPanoramaSpinMovie(Common::FSDirectory &data);
 	bool playTransitionMovies(Common::FSDirectory &data, const Common::Array<Common::Path> &movies);
 	bool browsePanoramas(Common::FSDirectory &data, bool verifyOnly);
 	bool playIavf(Common::FSDirectory &data, const Common::Path &path, Common::Point *lastOrigin,
 	              const Common::String &subtitle, uint subtitleFrame, const InventoryMovieFrame *inventoryFrame,
-	              bool skipOnMouseRelease = true);
+	              bool skipOnMouseRelease = true, bool requireMovieClick = false);
 	void setSubtitleTiming(uint seconds) { _subtitleFrame = MAX(1u, seconds * 15); }
 	bool verifyIavfFiles(Common::FSDirectory &data);
 	bool verifyAgesFiles(Common::FSDirectory &data);
@@ -609,6 +611,7 @@ private:
 	bool verifyOfficeWalk(Common::FSDirectory &data);
 	bool verifyRoomMouse(Common::FSDirectory &data);
 	bool verifyEasterEggs(Common::FSDirectory &data);
+	bool verifyTempleMovie(Common::FSDirectory &data);
 	bool verifyOfficeDetails(Common::FSDirectory &data);
 	bool verifyNotebook(Common::FSDirectory &data);
 	void showNotebook(Common::FSDirectory &data);
@@ -736,11 +739,15 @@ bool BlackDahliaEngine::pollViewEvent(Common::Event &event, Video::VideoDecoder 
 	return ready;
 }
 
-bool BlackDahliaEngine::interrupted(bool skipOnMouseRelease, Video::VideoDecoder *video) {
+bool BlackDahliaEngine::interrupted(bool skipOnMouseRelease, Video::VideoDecoder *video, bool *movieClick) {
 	updateSceneMusic();
 	Common::Event event;
 	while (pollViewEvent(event, video)) {
-		if (skipOnMouseRelease && event.type == Common::EVENT_LBUTTONUP)
+		if (movieClick && event.type == Common::EVENT_LBUTTONDOWN)
+			*movieClick = true;
+		else if (movieClick && event.type == Common::EVENT_FOCUS_LOST)
+			*movieClick = false;
+		if (skipOnMouseRelease && event.type == Common::EVENT_LBUTTONUP && (!movieClick || *movieClick))
 			return true;
 		if (event.type == Common::EVENT_KEYDOWN &&
 		    (event.kbd.keycode == Common::KEYCODE_ESCAPE || event.kbd.keycode == Common::KEYCODE_SPACE))
@@ -4166,15 +4173,16 @@ private:
 };
 
 bool BlackDahliaEngine::playSceneMovie(Common::FSDirectory &data, const Common::Path &path, Common::Point *lastOrigin,
-                                       const Common::String &subtitle, const InventoryMovieFrame *inventoryFrame) {
+                                       const Common::String &subtitle, const InventoryMovieFrame *inventoryFrame,
+                                       bool requireMovieClick) {
 	const uint subtitleFrame = _subtitleFrame;
 	_subtitleFrame = 1;
 	_sceneMusicFadeInMovie = _sceneMusicFading;
 	if (_sceneMusicFadeInMovie)
 		_sceneMusicFadeStart = getTotalPlayTime();
 	const bool played = path.baseName().hasSuffixIgnoreCase(".tsh") ?
-	                    playIavf(data, path, lastOrigin, subtitle, subtitleFrame, inventoryFrame) :
-	                    playSmackerMovie(data, path, lastOrigin, subtitle, subtitleFrame, inventoryFrame);
+	                    playIavf(data, path, lastOrigin, subtitle, subtitleFrame, inventoryFrame, true, requireMovieClick) :
+	                    playSmackerMovie(data, path, lastOrigin, subtitle, subtitleFrame, inventoryFrame, requireMovieClick);
 	if (_sceneMusicFadeInMovie) {
 		_sceneMusicFadeInMovie = _sceneMusicFading = false;
 		_sceneMusic.setVolume(_sceneMusicFadeVolume);
@@ -4259,7 +4267,7 @@ static bool verifyCassandraMovieTail(Common::FSDirectory &data, const Common::Pa
 
 bool BlackDahliaEngine::playSmackerMovie(Common::FSDirectory &data, const Common::Path &path, Common::Point *lastOrigin,
                                          const Common::String &subtitle, uint subtitleFrame,
-                                         const InventoryMovieFrame *inventoryFrame) {
+                                         const InventoryMovieFrame *inventoryFrame, bool requireMovieClick) {
 	SceneSmackerDecoder decoder;
 	decoder.setSoundType(Audio::Mixer::kSpeechSoundType);
 	if (!openSmacker(data, path, decoder))
@@ -4273,8 +4281,9 @@ bool BlackDahliaEngine::playSmackerMovie(Common::FSDirectory &data, const Common
 		_system->fillScreen(0);
 	decoder.start();
 	uint displayed = 0;
+	bool movieClick = false;
 	const Graphics::Surface *lastFrame = nullptr;
-	while (!decoder.endOfVideo() && !interrupted(true, &decoder)) {
+	while (!decoder.endOfVideo() && !interrupted(true, &decoder, requireMovieClick ? &movieClick : nullptr)) {
 		if (decoder.needsUpdate()) {
 			if (const Graphics::Surface *frame = decoder.decodeNextFrame()) {
 				lastFrame = frame;
@@ -6828,7 +6837,12 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 			case AgesEntryAction::kPlayMovie: {
 				const auto path = resolveDiscFile(data, section, listDiscSections(data), action.media, true);
 				const bool retain = treasureRoom || (warehouse && action.media.equalsIgnoreCase("rc5l2ic2.tsh"));
-				if (path.empty() || !playSceneMovie(data, path, retain ? &movieOrigin : nullptr, action.subtitle)) {
+				// P44 advances as soon as the last cylinder is aligned, while the
+				// button that turned it can still be down.
+				const bool requireMovieClick = action.media.equalsIgnoreCase("cin411b.tsh") ||
+				                               action.media.equalsIgnoreCase("cin411b.ssk");
+				if (path.empty() || !playSceneMovie(data, path, retain ? &movieOrigin : nullptr, action.subtitle, nullptr,
+				                                   requireMovieClick)) {
 					warning("Black Dahlia: could not play %s from %s", action.media.c_str(), section.toString().c_str());
 					return false;
 				}
@@ -11571,6 +11585,7 @@ bool BlackDahliaEngine::showTempleCylinders(Common::FSDirectory &data, const Com
 							_mixer->playStream(Audio::Mixer::kSFXSoundType, &effects, wave);
 					}
 					draw();
+					closed = memcmp(_templeFrames.data(), answer, sizeof(answer)) == 0;
 				} else if (event.type == Common::EVENT_LBUTTONUP || event.type == Common::EVENT_FOCUS_LOST) {
 					closed = row < 0 && event.type == Common::EVENT_LBUTTONUP && leave(event.mouse);
 					row = -1;
@@ -11588,6 +11603,63 @@ bool BlackDahliaEngine::showTempleCylinders(Common::FSDirectory &data, const Com
 	const bool solved = memcmp(_templeFrames.data(), answer, sizeof(answer)) == 0;
 	flags[resultFlag] = solved;
 	return !shouldQuit();
+}
+
+bool BlackDahliaEngine::verifyTempleMovie(Common::FSDirectory &data) {
+	const auto section = readDiscSection(data, 8);
+	const Common::Path path("BDAHLIA/SCRIPT/E11.AEX");
+	AgesScript script;
+	if (!loadAgesScript(data, path, script))
+		return false;
+	AgesPanorama current{path, section.appendComponent("E11S2.SMK"), 0x10fd};
+	const auto *room = findView(script, &current, current.media);
+	if (!room)
+		return false;
+	const auto lastFace = Common::find_if(room->events.begin(), room->events.end(), [](const AgesEvent &event) {
+		return event.offset == 0x1310;
+	});
+	if (lastFace == room->events.end())
+		return false;
+	ViewInteractionState state;
+	const uint index = lastFace - room->events.begin();
+	registerViewHotspot(script, *room, index, state);
+	if (!state.enabled.getValOrDefault(index, false))
+		return false;
+
+	// All cylinders except the bottom one are aligned, as in the reported save.
+	static const byte positions[] = {33, 36, 45, 24, 48, 12, 6, 36, 39, 21, 48, 18, 21, 6, 12, 6};
+	_templeFrames.assign(positions, positions + ARRAYSIZE(positions));
+	Common::Event event;
+	event.mouse = Common::Point(320, 360);
+	event.type = Common::EVENT_LBUTTONDOWN;
+	_eventMan->pushEvent(event);
+	event.type = Common::EVENT_MOUSEMOVE;
+	for (int step = 0; step < 3; ++step) {
+		event.mouse.x += 21;
+		_eventMan->pushEvent(event);
+	}
+	// Completing the puzzle leaves this release queued for the film.
+	event.type = Common::EVENT_LBUTTONUP;
+	_eventMan->pushEvent(event);
+
+	AgesPanorama next;
+	if (!runViewCalls(data, section, script, *room, index, state, {}, false, path, &next) ||
+	    !_flags.getValOrDefault(243) || !_sceneFlags.getValOrDefault("cin411b") ||
+	    !next.script.baseName().equalsIgnoreCase("E13.AEX") || next.blockOffset != 0x1371)
+		return false;
+
+	bool movieClick = false;
+	_eventMan->pushEvent(event);
+	if (interrupted(true, nullptr, &movieClick))
+		return false;
+	event.type = Common::EVENT_LBUTTONDOWN;
+	_eventMan->pushEvent(event);
+	event.type = Common::EVENT_LBUTTONUP;
+	_eventMan->pushEvent(event);
+	if (!interrupted(true, nullptr, &movieClick))
+		return false;
+	debug(1, "Black Dahlia: verified P44 drag release, intentional movie skip and transfer to E13");
+	return true;
 }
 
 bool BlackDahliaEngine::showPlanetRings(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
@@ -22925,7 +22997,7 @@ bool BlackDahliaEngine::playPanoramaSpinMovie(Common::FSDirectory &data) {
 
 bool BlackDahliaEngine::playIavf(Common::FSDirectory &data, const Common::Path &path, Common::Point *lastOrigin,
                                 const Common::String &subtitle, uint subtitleFrame,
-                                const InventoryMovieFrame *inventoryFrame, bool skipOnMouseRelease) {
+                                const InventoryMovieFrame *inventoryFrame, bool skipOnMouseRelease, bool requireMovieClick) {
 	Common::File file;
 	if (!file.open(path, data))
 		return false;
@@ -22953,6 +23025,7 @@ bool BlackDahliaEngine::playIavf(Common::FSDirectory &data, const Common::Path &
 	                                        flags, DisposeAfterUse::NO));
 	const uint32 start = getTotalPlayTime();
 	bool skip = false;
+	bool movieClick = false;
 
 	for (const auto &segment : movie.segments) {
 		if (skip)
@@ -22971,7 +23044,7 @@ bool BlackDahliaEngine::playIavf(Common::FSDirectory &data, const Common::Path &
 		for (const auto &packet : segment.frames) {
 			const uint32 due = movie.toMilliseconds(packet.audioPosition);
 			do {
-				skip = interrupted(skipOnMouseRelease);
+				skip = interrupted(skipOnMouseRelease, nullptr, requireMovieClick ? &movieClick : nullptr);
 				if (skip)
 					break;
 				const uint32 elapsed = _mixer->isSoundHandleActive(handle) ?
@@ -23008,7 +23081,7 @@ bool BlackDahliaEngine::playIavf(Common::FSDirectory &data, const Common::Path &
 	}
 
 	while (!skip && _mixer->isSoundHandleActive(handle)) {
-		skip = interrupted(skipOnMouseRelease);
+		skip = interrupted(skipOnMouseRelease, nullptr, requireMovieClick ? &movieClick : nullptr);
 		_system->delayMillis(5);
 	}
 	_mixer->stopHandle(handle);
@@ -24644,8 +24717,11 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 59) {
 		if (!verifyC41Candles(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare i candelabri di C41B.");
-	} else if (bootMode >= 205 && bootMode <= 208) {
-		if (bootMode == 208) {
+	} else if (bootMode >= 205 && bootMode <= 209) {
+		if (bootMode == 209) {
+			if (!verifyTempleMovie(data))
+				result = Common::Error(Common::kUnknownError, "Impossibile verificare il filmato dopo i cilindri P44.");
+		} else if (bootMode == 208) {
 			if (!verifyEasterEggs(data))
 				result = Common::Error(Common::kUnknownError, "Impossibile verificare i filmati nascosti originali.");
 		} else if (bootMode == 207) {

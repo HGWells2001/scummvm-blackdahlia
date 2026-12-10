@@ -61,7 +61,7 @@
 
 - [ ] Collaudare dal ramo di fuga di E05 tutte le diramazioni della cripta. I modi 69 e 70 verificano trappola e fuga fino a E07/N1. Il modo 71 usa i clic nel percorso fino a N19 e verifica la terza porta. I modi 148 e 204 verificano la bussola. Restano il confronto del ricampionamento a gradazioni intermedie con il gioco originale e i percorsi verso le altre porte del tempio.
 
-- [ ] Confrontare i cilindri P44 con il gioco originale. Il modo 73 verifica il percorso da E07 a E11, le quattro facce e la persistenza prima del trasferimento a E13. Restano le altre destinazioni della cripta e il finale.
+- [ ] Confrontare visivamente i cilindri P44 con il gioco originale. Il modo 73 verifica il percorso da E07 a E11, le quattro facce e la persistenza. Il modo 209 collauda l'ultimo trascinamento, il filmato CIN411B completo e il trasferimento a E13. Restano le altre destinazioni della cripta e il finale.
 
 - [ ] Confrontare l’illuminazione e la resa delle rune di P2 agli stessi angoli nell’eseguibile originale e negli inserti di E13. P2 usa il reticolo, le geometrie e le texture originali di RUNES.PL. Il modo 75 verifica la faccia decorata per tutte le sedi e la regola ciclica. La prova Windows --rune-solution completa i 24 trascinamenti col mouse. La proiezione usa focale, centro e distanza del PE italiano. Restano gli altri indizi nella cripta.
 
