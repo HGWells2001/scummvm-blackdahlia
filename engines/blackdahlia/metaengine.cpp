@@ -23024,6 +23024,10 @@ bool BlackDahliaEngine::playIavf(Common::FSDirectory &data, const Common::Path &
 	                   Audio::makeRawStream(movie.audio.data(), movie.audio.size(), movie.sampleRate,
 	                                        flags, DisposeAfterUse::NO));
 	const uint32 start = getTotalPlayTime();
+	const auto elapsed = [&]() {
+		return _mixer->isSoundHandleActive(handle) ?
+			_mixer->getSoundElapsedTime(handle) : getTotalPlayTime() - start;
+	};
 	bool skip = false;
 	bool movieClick = false;
 
@@ -23038,8 +23042,21 @@ bool BlackDahliaEngine::playIavf(Common::FSDirectory &data, const Common::Path &
 			return false;
 		}
 
-		if (!inventoryFrame)
+		if (!inventoryFrame) {
 			_system->fillScreen(0);
+			// Publish the clear before an audio-only lead-in. The previous movie
+			// would otherwise remain visible until the first scheduled picture.
+			if (!segment.frames.empty()) {
+				const uint32 firstPicture = movie.toMilliseconds(segment.frames.front().audioPosition);
+				if (elapsed() < firstPicture) {
+					const byte black[] = {0, 0, 0};
+					_system->getPaletteManager()->setPalette(black, 0, 1);
+					_system->updateScreen();
+					debug(1, "Black Dahlia: cleared the screen for %s before the picture at %u ms",
+					      path.toString().c_str(), firstPicture);
+				}
+			}
+		}
 		const Graphics::Surface *lastFrame = nullptr;
 		for (const auto &packet : segment.frames) {
 			const uint32 due = movie.toMilliseconds(packet.audioPosition);
@@ -23047,9 +23064,7 @@ bool BlackDahliaEngine::playIavf(Common::FSDirectory &data, const Common::Path &
 				skip = interrupted(skipOnMouseRelease, nullptr, requireMovieClick ? &movieClick : nullptr);
 				if (skip)
 					break;
-				const uint32 elapsed = _mixer->isSoundHandleActive(handle) ?
-					_mixer->getSoundElapsedTime(handle) : getTotalPlayTime() - start;
-				if (elapsed >= due)
+				if (elapsed() >= due)
 					break;
 				_system->delayMillis(5);
 			} while (true);
@@ -23067,8 +23082,9 @@ bool BlackDahliaEngine::playIavf(Common::FSDirectory &data, const Common::Path &
 				inventoryFrame->draw(*frame, decoder.getPalette());
 			else
 				presentSceneMovieFrame(decoder, *frame, original, !captions.active());
+			++displayed;
 			if (captions.active()) {
-				captions.draw(*_system, decoder.getPalette(), ++displayed, frameCount);
+				captions.draw(*_system, decoder.getPalette(), displayed, frameCount);
 				_system->updateScreen();
 			}
 			if (lastOrigin)
@@ -23086,8 +23102,8 @@ bool BlackDahliaEngine::playIavf(Common::FSDirectory &data, const Common::Path &
 	}
 	_mixer->stopHandle(handle);
 	CursorMan.showMouse(cursorWasVisible);
-	debug(1, "Black Dahlia: IAVF %s %s (%u segments)",
-	      path.toString().c_str(), skip ? "skipped" : "completed", movie.segments.size());
+	debug(1, "Black Dahlia: IAVF %s %s (%u segments, %u frames)",
+	      path.toString().c_str(), skip ? "skipped" : "completed", movie.segments.size(), displayed);
 	return true;
 }
 

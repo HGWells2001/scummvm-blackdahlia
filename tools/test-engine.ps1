@@ -160,6 +160,18 @@ foreach ($mode in $Modes) {
     if ($mode -in 73, 209 -and !(Select-String -LiteralPath $log -Pattern 'movie cin411b\.ssk displayed 181 frames, .* completed' -Quiet)) {
         throw "The P44 solution film did not play to completion. Logs: $testDirectory"
     }
+    if ($mode -eq 74) {
+        $churchIntro = Get-Content -LiteralPath $log -Raw
+        $churchEvidence = @(
+            'movie cin413c\.ssk displayed 535 frames, [^\r\n]* completed',
+            'cleared the screen for [^\r\n]*cin414a\.tsh before the picture at 11600 ms',
+            'IAVF [^\r\n]*cin414a\.tsh completed \(1 segments, 968 frames\)',
+            'verified E13 rune windows, goggles and dagger, and transfer to E14'
+        )
+        if ($churchIntro -notmatch ('(?s)' + ($churchEvidence -join '.*?'))) {
+            throw "The E13 to E14 transition did not clear the old image before the audio-only intro or complete both films. Logs: $testDirectory"
+        }
+    }
     Write-Output "Mode $mode passed."
     if ($mode -eq 20) {
         $startupLog = Join-Path $testDirectory 'saved-startup.log'

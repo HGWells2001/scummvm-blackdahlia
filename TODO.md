@@ -93,3 +93,5 @@
 - [ ] Verificare le varianti facoltative dei colloqui e dei bagagli. I modi 162 e 163 hanno collegato la cabina, il secondo colloquio, la cassa P59 e l'arrivo a Los Angeles a partire dal salvataggio ottenuto nella partita continua. Il primo percorso di Los Angeles riparte da blackdahlia.053.
 
 - [ ] Verificare la soluzione manuale di P46 dall'inizio alla fine e confrontare le animazioni dei blocchi, le coperture agli angoli e i suoni con l'eseguibile originale. Il codice `blockhead` usa il ramo di successo di E09.
+
+- [ ] Confrontare con una riproduzione nativa il passaggio a CIN414A e gli altri intervalli di sola voce nei filmati IAVF. Il modo 74 verifica il nero prima della prima immagine, i fotogrammi completi e l'ingresso in E14/N1 su ScummVM.

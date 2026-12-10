@@ -227,3 +227,5 @@
 - Per i filmati nascosti esegui il modo 208 con almeno 250 secondi. Il test invia Maiusc e clic attraverso la coda eventi di ScummVM, verifica i cinque filmati completi e riproduce le due varianti del telescopio. Abbina 109 e 110 dopo modifiche a P73. Abbina 7, 81, 89 e 144 per il comportamento ordinario, 94 per l'archivio ABC e 179 per la rotazione. Usa `python tools/census-ages.py "GAME_DATA/BDAHLIA/SCRIPT" --shift-hotspots` per censire gli eventi che leggono Maiusc.
 
 - Dopo modifiche alla riproduzione dopo P44 esegui i modi 72, 73 e 209. Il modo 209 riproduce l'ultimo trascinamento, lascia in coda il rilascio del mouse e richiede tutti i 181 fotogrammi di CIN411B prima dell'ingresso in E13. Usa almeno 100 secondi per il modo 209. Abbina il modo 179 dopo modifiche alla gestione dell'input nei filmati.
+
+- Dopo modifiche alla presentazione dei filmati IAVF esegui il modo 74 con almeno 420 secondi, anche con `-OriginalVideo`. Il collaudo richiede CIN413C completo, il nero prima del primo fotogramma di CIN414A a 11.600 ms, tutti i 968 fotogrammi e l'ingresso in E14/N1.
