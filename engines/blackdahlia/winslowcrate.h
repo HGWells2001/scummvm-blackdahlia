@@ -59,8 +59,6 @@ public:
 	const Shape &shape(int i) const { return _shapes[i]; }
 
 	bool enabled(int h) const {
-		if (_held >= 0 && h <= kLowerLatch)
-			return false;
 		switch (h) {
 		case kShortPin: return true;
 		case kLongPin: return _slideDown || _position[kLongPin] != kAboveSlide;
@@ -81,7 +79,7 @@ public:
 
 	Sound click(int h, Common::Array<byte> &patches) {
 		patches.clear();
-		if (!enabled(h))
+		if (!enabled(h) || (_held >= 0 && h <= kLowerLatch))
 			return kNoSound;
 		if (h <= kPlate) {
 			_held = h;

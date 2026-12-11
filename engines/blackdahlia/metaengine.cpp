@@ -6838,10 +6838,11 @@ bool BlackDahliaEngine::runViewCalls(Common::FSDirectory &data, const Common::Pa
 			case AgesEntryAction::kPlayMovie: {
 				const auto path = resolveDiscFile(data, section, listDiscSections(data), action.media, true);
 				const bool retain = treasureRoom || (warehouse && action.media.equalsIgnoreCase("rc5l2ic2.tsh"));
-				// P44 advances as soon as the last cylinder is aligned, while the
-				// button that turned it can still be down.
+				// P44 and P59 can finish before the puzzle's button is released.
 				const bool requireMovieClick = action.media.equalsIgnoreCase("cin411b.tsh") ||
-				                               action.media.equalsIgnoreCase("cin411b.ssk");
+				                               action.media.equalsIgnoreCase("cin411b.ssk") ||
+				                               action.media.equalsIgnoreCase("jp5t3e.tsh") ||
+				                               action.media.equalsIgnoreCase("jp5t3e.ssk");
 				if (path.empty() || !playSceneMovie(data, path, retain ? &movieOrigin : nullptr, action.subtitle, nullptr,
 				                                   requireMovieClick)) {
 					warning("Black Dahlia: could not play %s from %s", action.media.c_str(), section.toString().c_str());
@@ -11915,6 +11916,7 @@ bool BlackDahliaEngine::showWinslowCrate(Common::FSDirectory &data, const Common
 	const Common::Point origin((kWidth - frame.w) / 2, (kHeight - frame.h) / 2);
 	const Common::Rect exteriorExitTop(origin.x, origin.y, origin.x + 270, origin.y + 75);
 	const Common::Rect exteriorExitBottom(origin.x, origin.y + 400, origin.x + 600, kHeight);
+	const Common::Rect inspectionArea(origin.x, origin.y, origin.x + frame.w, origin.y + frame.h);
 	const Common::Rect inspectionCenter(origin.x + 100, origin.y, origin.x + 500, origin.y + frame.h);
 	WinslowCrate crate;
 	ScriptMouse mouse(data);
@@ -11942,25 +11944,29 @@ bool BlackDahliaEngine::showWinslowCrate(Common::FSDirectory &data, const Common
 	constexpr int kExitInspection = kExitCrate + 1;
 	constexpr int kInspect = kExitCrate + 2;
 	const auto actionAt = [&](const Common::Point &pos) {
-		if (crate.view() != WinslowCrate::kExterior)
+		if (crate.view() != WinslowCrate::kExterior) {
+			if (!inspectionArea.contains(pos))
+				return -1;
 			return inspectionCenter.contains(pos) ? kInspect : kExitInspection;
-		const int target = hit(pos);
-		if (target < 0 && (exteriorExitTop.contains(pos) || exteriorExitBottom.contains(pos)))
+		}
+		if (exteriorExitTop.contains(pos) || exteriorExitBottom.contains(pos))
 			return kExitCrate;
-		return target;
+		return hit(pos);
 	};
-	int pressed = -1;
-	const auto mouseAction = [&](const Common::Event &event) {
-		if (event.type == Common::EVENT_LBUTTONDOWN)
-			pressed = actionAt(event.mouse);
+	bool openingLid = false;
+	const auto mouseAction = [&](const Common::Event &event) -> int {
 		if (event.type == Common::EVENT_FOCUS_LOST)
-			pressed = -1;
-		if (event.type != Common::EVENT_LBUTTONUP)
+			openingLid = false;
+		if (event.type != Common::EVENT_LBUTTONDOWN && event.type != Common::EVENT_LBUTTONUP)
 			return -1;
 		const int target = actionAt(event.mouse);
-		const int action = pressed == target ? target : -1;
-		pressed = -1;
-		return action;
+		// In the original, the twenty masked areas act on press (0x2001).
+		// The rectangular exit and inspection controls act on release (2).
+		if (event.type == Common::EVENT_LBUTTONDOWN)
+			return target < kExitCrate ? target : -1;
+		const bool lidRelease = openingLid;
+		openingLid = false;
+		return !lidRelease && target >= kExitCrate ? target : -1;
 	};
 	const auto draw = [&]() {
 		const auto view = crate.view();
@@ -11985,8 +11991,9 @@ bool BlackDahliaEngine::showWinslowCrate(Common::FSDirectory &data, const Common
 				Audio::SoundHandle handle;
 				_mixer->playStream(Audio::Mixer::kSFXSoundType, &handle, sample);
 			}
+			openingLid = target == WinslowCrate::kLid;
+			draw();
 		}
-		draw();
 		return sound != WinslowCrate::kNoSound;
 	};
 	draw();
@@ -12018,9 +12025,12 @@ bool BlackDahliaEngine::showWinslowCrate(Common::FSDirectory &data, const Common
 		    alternate.click(Crate::kTopHole, patches) != Crate::kPin || !alternate.enabled(Crate::kLid))
 			return false;
 		Common::Event event;
-		event.type = Common::EVENT_LBUTTONUP;
+		event.type = Common::EVENT_LBUTTONDOWN;
 		event.mouse = origin;
 		if (mouseAction(event) != -1)
+			return false;
+		event.type = Common::EVENT_LBUTTONUP;
+		if (mouseAction(event) != kExitCrate)
 			return false;
 		for (uint i = 0; i < ARRAYSIZE(sequence); ++i) {
 			const int target = sequence[i];
@@ -12032,25 +12042,17 @@ bool BlackDahliaEngine::showWinslowCrate(Common::FSDirectory &data, const Common
 			for (int y = area.top; y < area.bottom; ++y) {
 				for (int x = area.left; x < area.right; ++x) {
 					const int candidate = ABS(centerX - x) + ABS(centerY - y);
-					if (candidate < distance && hit(Common::Point(x, y)) == target) {
+					if (candidate < distance && actionAt(Common::Point(x, y)) == target) {
 						reachable = {int16(x), int16(y)};
 						distance = candidate;
 					}
 				}
 			}
-			// A release over another region cannot move a piece or close
-			// a view. Then submit a complete click at the authored mask.
-			event.type = Common::EVENT_LBUTTONDOWN;
-			event.mouse = reachable;
-			mouseAction(event);
 			event.type = Common::EVENT_LBUTTONUP;
-			event.mouse = origin;
+			event.mouse = reachable;
 			if (mouseAction(event) != -1)
 				return false;
 			event.type = Common::EVENT_LBUTTONDOWN;
-			event.mouse = reachable;
-			mouseAction(event);
-			event.type = Common::EVENT_LBUTTONUP;
 			if (reachable.x < 0 || mouseAction(event) != target || !click(target) ||
 			    crate.solved() != (i + 1 == ARRAYSIZE(sequence))) {
 				warning("Black Dahlia: P59 verification failed at hotspot %d (step %u, x %d)", target, i + 1, reachable.x);
@@ -12058,8 +12060,14 @@ bool BlackDahliaEngine::showWinslowCrate(Common::FSDirectory &data, const Common
 			}
 			debug(1, "Black Dahlia: P59 step %u at (%d,%d)", i + 1, reachable.x, reachable.y);
 			if (target == Crate::kLid) {
+				event.type = Common::EVENT_LBUTTONUP;
+				if (mouseAction(event) != -1 || mouseAction(event) != kInspect)
+					return false;
 				crate.inspectCompartments();
 				draw();
+				event.mouse = origin;
+				if (mouseAction(event) != kExitInspection)
+					return false;
 				crate.closeInspection();
 				draw();
 			}
@@ -12085,19 +12093,18 @@ bool BlackDahliaEngine::showWinslowCrate(Common::FSDirectory &data, const Common
 				flags[resultFlag] = true;
 				return true;
 			}
-			const bool back = event.type == Common::EVENT_RBUTTONUP ||
-			                  (event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE);
+			const bool escape = event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE;
 			const int target = mouseAction(event);
 			if (crate.view() != WinslowCrate::kExterior) {
-				if (back || target == kExitInspection) {
-					pressed = -1;
+				if (escape || target == kExitInspection) {
+					openingLid = false;
 					crate.closeInspection();
 					draw();
 				} else if (target == kInspect) {
 					crate.inspectCompartments();
 					draw();
 				}
-			} else if (back || target == kExitCrate) {
+			} else if (escape || target == kExitCrate) {
 				return true;
 			} else if (target >= 0 && click(target) && crate.solved()) {
 				flags[resultFlag] = true;
