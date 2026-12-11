@@ -11999,8 +11999,8 @@ bool BlackDahliaEngine::showWinslowCrate(Common::FSDirectory &data, const Common
 	draw();
 	if (verifyOnly) {
 		using Crate = WinslowCrate;
-		const int sequence[] = {Crate::kShortPin, Crate::kTopHole, Crate::kLongPin, Crate::kUpperRightHole,
-		                        Crate::kUpperLatch, Crate::kLid, Crate::kUpperLatch, Crate::kLowerLatch,
+		const int sequence[] = {Crate::kShortPin, Crate::kFrontHole, Crate::kUpperLatch, Crate::kLid,
+		                        Crate::kLongPin, Crate::kUpperRightHole, Crate::kUpperLatch, Crate::kLowerLatch,
 		                        Crate::kLongPin, Crate::kAboveSlide, Crate::kSlide, Crate::kShortPin,
 		                        Crate::kBelowSlide, Crate::kHandle, Crate::kTopHole, Crate::kPlate,
 		                        Crate::kFrontPlateSeat, Crate::kHandle, Crate::kFrontHole};
@@ -12025,6 +12025,18 @@ bool BlackDahliaEngine::showWinslowCrate(Common::FSDirectory &data, const Common
 		    alternate.click(Crate::kUpperLatch, patches) != Crate::kMetal || !alternate.enabled(Crate::kLid) ||
 		    alternate.click(Crate::kShortPin, patches) != Crate::kPin || alternate.enabled(Crate::kLid) ||
 		    alternate.click(Crate::kTopHole, patches) != Crate::kPin || !alternate.enabled(Crate::kLid))
+			return false;
+		Crate frontPin;
+		if (frontPin.click(Crate::kShortPin, patches) != Crate::kPin ||
+		    frontPin.click(Crate::kFrontHole, patches) != Crate::kPin ||
+		    frontPin.click(Crate::kUpperLatch, patches) != Crate::kMetal || patches.size() != 4 || patches[1] != 0 ||
+		    frontPin.click(Crate::kLid, patches) != Crate::kMetal ||
+		    frontPin.view() != Crate::kCompartments)
+			return false;
+		frontPin.closeInspection();
+		if (frontPin.click(Crate::kShortPin, patches) != Crate::kPin ||
+		    frontPin.click(Crate::kShortPinSeat, patches) != Crate::kPin ||
+		    frontPin.enabled(Crate::kUpperLatch))
 			return false;
 		Common::Event event;
 		event.type = Common::EVENT_LBUTTONDOWN;
@@ -12078,6 +12090,12 @@ bool BlackDahliaEngine::showWinslowCrate(Common::FSDirectory &data, const Common
 				if (withPlate.click(Crate::kShortPin, patches) != Crate::kPin ||
 				    withPlate.click(Crate::kFrontHole, patches) != Crate::kPin || patches.size() != 1 || patches[0] != 40 ||
 				    withPlate.click(Crate::kShortPin, patches) != Crate::kPin || patches.size() != 1 || patches[0] != 13)
+					return false;
+			}
+			if (target == Crate::kTopHole) {
+				Crate beforePlate = crate;
+				if (beforePlate.click(Crate::kHandle, patches) != Crate::kPin ||
+				    beforePlate.enabled(Crate::kFrontHole))
 					return false;
 			}
 		}
@@ -24815,8 +24833,17 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 59) {
 		if (!verifyC41Candles(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare i candelabri di C41B.");
-	} else if (bootMode >= 205 && bootMode <= 209) {
-		if (bootMode == 209) {
+	} else if (bootMode >= 205 && bootMode <= 211) {
+		if (bootMode >= 210) {
+			AgesPanorama baggage;
+			const uint16 towardCrate[] = {0x2057};
+			if (loadGameState(53).getCode() != Common::kNoError || !consumeLoadedGame(data, baggage) ||
+			    !baggage.script.baseName().equalsIgnoreCase("T03.AEX") || baggage.blockOffset != 0x19e0 ||
+			    !_sceneFlags.getValOrDefault("baggage_chart2") ||
+			    !followTrainRoute(data, towardCrate, ARRAYSIZE(towardCrate), baggage) ||
+			    !verifyWinslowCrate(data, &baggage, bootMode == 210))
+				result = Common::Error(Common::kUnknownError, "Impossibile verificare il baule dal salvataggio del vagone bagagli.");
+		} else if (bootMode == 209) {
 			if (!verifyTempleMovie(data))
 				result = Common::Error(Common::kUnknownError, "Impossibile verificare il filmato dopo i cilindri P44.");
 		} else if (bootMode == 208) {

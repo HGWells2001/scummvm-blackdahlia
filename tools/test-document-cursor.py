@@ -63,6 +63,7 @@ fixtures.add_argument("--scene-labels", choices=("lockers", "cassandra", "temple
 fixtures.add_argument("--pipe-valves", action="store_true", help="test the original P32 valve drag and solution")
 fixtures.add_argument("--antechamber-bars", action="store_true", help="test the original P34 lever clicks and bars")
 fixtures.add_argument("--winslow-crate", action="store_true", help="test all 19 clicks and both inspection views of P59")
+fixtures.add_argument("--winslow-crate-save", type=pathlib.Path, help="walk to P59 from a T03/N2 save after reading the baggage chart")
 fixtures.add_argument("--tower-panels", action="store_true", help="test hover, clicks and the solution of the P35 tower panels")
 fixtures.add_argument("--santini-report", action="store_true", help="test the overlapping hotspots and three pages of Santini's report")
 fixtures.add_argument("--compass-save", type=pathlib.Path, help="check the compass and camera rotation from checkpoint 063 or 059")
@@ -195,8 +196,10 @@ elif args.pipe_valves:
 elif args.antechamber_bars:
     startup = "--boot-param=150"
     ready = "opened original P34 antechamber bars"
-elif args.winslow_crate:
-    startup = "--boot-param=173"
+elif args.winslow_crate or args.winslow_crate_save:
+    if args.winslow_crate_save:
+        shutil.copyfile(args.winslow_crate_save, work / "blackdahlia.053")
+    startup = "--boot-param=210" if args.winslow_crate_save else "--boot-param=173"
     ready = "opened the original P59 crate"
 elif args.tower_panels:
     startup = "--boot-param=202"
@@ -213,7 +216,7 @@ elif args.text_prompt:
     prompt = f"opened original AGES text input in style {style}"
     ready = "entered fixed view N6" if style == 2 else prompt
 trace_input = (args.text_prompt == "phone" or args.scene_labels or args.crypt_object
-               or args.music_slider or args.winslow_crate or startup == "--boot-param=67")
+               or args.music_slider or args.winslow_crate or args.winslow_crate_save or startup == "--boot-param=67")
 debug_level = 2 if trace_input else 1
 with (work / "engine-stdout.txt").open("wb") as console:
     p = subprocess.Popen(
@@ -714,11 +717,11 @@ try:
         assert p.wait(timeout=12) == 0
         assert "solved the original P35 tower panels" in content()
         print("P35 hover, individual presses, drag cancellation and the complete mouse solution verified.")
-    elif args.winslow_crate:
-        # Mode 92 finds a covered pixel in each original hotspot mask in this sequence.
-        sequence = ((475, 81), (481, 128), (536, 359), (569, 103), (516, 114),
-                    (228, 128), (555, 218), (548, 267), (577, 106), (540, 237),
-                    (525, 364), (481, 128), (526, 347), (105, 242), (481, 128),
+    elif args.winslow_crate or args.winslow_crate_save:
+        # Park the short pin in the front hole, then inspect the crate.
+        sequence = ((475, 81), (498, 266), (516, 114), (228, 128), (536, 359),
+                    (569, 103), (555, 218), (548, 267), (577, 106), (540, 237),
+                    (525, 364), (498, 266), (526, 347), (105, 242), (481, 128),
                     (117, 246), (537, 251), (527, 89), (498, 266))
         inspected = (*position(145, 75), *position(450, 365))
         exterior_area = (*position(145, 50), *position(600, 395))
@@ -737,7 +740,7 @@ try:
             u.mouse_event(0x0004, 0, 0, 0, 0)
         move(320, 455)
         assert capture().crop(exterior_area) == held, "Releasing over another pin moved a piece"
-        click(*sequence[2])
+        click(*sequence[4])
         move(320, 455)
         assert capture().crop(exterior_area) == held, "A second click replaced the held pin"
         front = (*position(450, 205), *position(620, 325))
@@ -754,16 +757,13 @@ try:
             pin_origin[0] - 1 <= front[0] + changed_left <= front[0] + changed_right <= pin_end[0] + 1
             and pin_origin[1] - 1 <= front[1] + changed_top <= front[1] + changed_bottom <= pin_end[1] + 1
         ), "The short pin drew outside its original 14-by-12 sprite"
-        click(496, 263, settle=0.25)
-        move(320, 455)
-        assert capture().crop(front) != inserted_pin, "The short pin could not be picked up from the front hole"
-        verify(sequence[1], sequence[2])
-        for index, point in enumerate(sequence[1:], 1):
-            if index == 5:
+        verify(sequence[1], sequence[4])
+        for index, point in enumerate(sequence[2:], 2):
+            if index == 3:
                 move(580, 394)
                 exterior = capture().crop(inspected)
             click(*point)
-            if index == 5:
+            if index == 3:
                 move(580, 394)
                 inside = capture().crop(inspected)
                 assert ImageChops.difference(exterior, inside).getbbox(), "The lid did not open"

@@ -67,9 +67,8 @@ public:
 		case kSlide: return !_upperDown && _lowerUp &&
 		                    (_position[kLongPin] == kAboveSlide || !_slideDown) &&
 		                    _position[kShortPin] != kBelowSlide && _position[kHandle] != kFrontHole;
-		case kUpperLatch: return _upperDown ||
-		                         (_position[kShortPin] != kShortPinSeat &&
-		                          (_position[kHandle] == kLeftHole || !_lowerUp));
+		case kUpperLatch: return (_position[kShortPin] != kShortPinSeat || _held == kShortPin) &&
+		                         (_upperDown || _position[kHandle] == kLeftHole || !_lowerUp);
 		case kLowerLatch: return !_upperDown && _position[kShortPin] != kShortPinSeat &&
 		                         _position[kLongPin] != kLongPinSeat;
 		case kLid: return _lidAvailable && !(_upperDown && _held >= 0 && _held <= kLongPin);
@@ -102,9 +101,8 @@ public:
 			_lidAvailable = true;
 			_shapes[kUpperLatch] = _upperDown ? Shape{{492, 106}, 0, true} : Shape{{403, 49}, kUpperLatch, false};
 			patches.push_back(_upperDown ? 54 : 58);
-			if (_upperDown && _position[kShortPin] == kTopHole)
-				patches.push_back(27);
 			if (_upperDown) {
+				patches.push_back(_position[kShortPin] == kTopHole ? 27 : 0);
 				patches.push_back(_position[kLongPin] == kUpperRightHole ? 30 : 3);
 			} else if (!_lowerUp) {
 				patches.push_back(6);
@@ -156,7 +154,7 @@ private:
 			                     (h == kLeftRightHole && _position[kHandle] != kLeftHole)));
 		case kHandle:
 			return h == kTopHole || h == kLeftHole ||
-			       (h == kFrontHole && (_position[kPlate] == kFrontPlateSeat || !_slideDown));
+			       (h == kFrontHole && _position[kPlate] == kFrontPlateSeat);
 		case kPlate:
 			return h == kLeftPlateSeat || (h == kFrontPlateSeat && !_slideDown && _position[kHandle] != kFrontHole);
 		default:
