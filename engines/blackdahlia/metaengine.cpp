@@ -12001,9 +12001,11 @@ bool BlackDahliaEngine::showWinslowCrate(Common::FSDirectory &data, const Common
 		using Crate = WinslowCrate;
 		const int sequence[] = {Crate::kShortPin, Crate::kFrontHole, Crate::kUpperLatch, Crate::kLid,
 		                        Crate::kLongPin, Crate::kUpperRightHole, Crate::kUpperLatch, Crate::kLowerLatch,
-		                        Crate::kLongPin, Crate::kAboveSlide, Crate::kSlide, Crate::kShortPin,
-		                        Crate::kBelowSlide, Crate::kHandle, Crate::kTopHole, Crate::kPlate,
-		                        Crate::kFrontPlateSeat, Crate::kHandle, Crate::kFrontHole};
+		                        Crate::kLongPin, Crate::kAboveSlide, Crate::kSlide, Crate::kHandle,
+		                        Crate::kTopHole, Crate::kPlate, Crate::kLeftPlateSeat, Crate::kShortPin,
+		                        Crate::kBelowSlide, Crate::kPlate, Crate::kFrontPlateSeat, Crate::kShortPin,
+		                        Crate::kFrontHole, Crate::kShortPin, Crate::kBelowSlide, Crate::kHandle,
+		                        Crate::kFrontHole};
 		if (crate.enabled(Crate::kHandle) || crate.enabled(Crate::kFrontHole) ||
 		    crate.enabled(Crate::kLid) || flags.getValOrDefault(resultFlag))
 			return false;
@@ -12092,6 +12094,11 @@ bool BlackDahliaEngine::showWinslowCrate(Common::FSDirectory &data, const Common
 				    withPlate.click(Crate::kShortPin, patches) != Crate::kPin || patches.size() != 1 || patches[0] != 13)
 					return false;
 			}
+			if (target == Crate::kPlate && i + 1 < ARRAYSIZE(sequence) && sequence[i + 1] == Crate::kLeftPlateSeat &&
+			    crate.enabled(Crate::kFrontPlateSeat))
+				return false;
+			if (target == Crate::kFrontHole && i > 1 && !crate.solved() && crate.enabled(Crate::kPlate))
+				return false;
 			if (target == Crate::kTopHole) {
 				Crate beforePlate = crate;
 				if (beforePlate.click(Crate::kHandle, patches) != Crate::kPin ||

@@ -63,7 +63,8 @@ public:
 		case kShortPin: return true;
 		case kLongPin: return _slideDown || _position[kLongPin] != kAboveSlide;
 		case kHandle: return _examined;
-		case kPlate: return _examined && !_upperDown && _lowerUp && _position[kHandle] != kLeftHole;
+		case kPlate: return _examined && !_upperDown && _lowerUp && _position[kHandle] != kLeftHole &&
+		                    (_position[kPlate] != kFrontPlateSeat || _position[kShortPin] != kFrontHole || _held == kShortPin);
 		case kSlide: return !_upperDown && _lowerUp &&
 		                    (_position[kLongPin] == kAboveSlide || !_slideDown) &&
 		                    _position[kShortPin] != kBelowSlide && _position[kHandle] != kFrontHole;
@@ -156,7 +157,9 @@ private:
 			return h == kTopHole || h == kLeftHole ||
 			       (h == kFrontHole && _position[kPlate] == kFrontPlateSeat);
 		case kPlate:
-			return h == kLeftPlateSeat || (h == kFrontPlateSeat && !_slideDown && _position[kHandle] != kFrontHole);
+			return h == kLeftPlateSeat ||
+			       (h == kFrontPlateSeat && !_slideDown && _position[kShortPin] != kFrontHole &&
+			        _position[kHandle] != kFrontHole);
 		default:
 			return false;
 		}
@@ -213,7 +216,7 @@ private:
 				_shapes[kHandle] = {{479, 235}, 2, false};
 		} else if (_held == kPlate) {
 			_shapes[kPlate] = h == kFrontPlateSeat ? Shape{{446, 209}, 17, false} :
-			                                            Shape{{56, 172}, 3, false};
+			                                            Shape{{41, 168}, 3, false};
 		} else {
 			static const Common::Point pinSeats[] = {
 				{450, 102}, {537, 81}, {437, 52}, {496, 334}, {467, 240},

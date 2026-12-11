@@ -721,8 +721,9 @@ try:
         # Park the short pin in the front hole, then inspect the crate.
         sequence = ((475, 81), (498, 266), (516, 114), (228, 128), (536, 359),
                     (569, 103), (555, 218), (548, 267), (577, 106), (540, 237),
-                    (525, 364), (498, 266), (526, 347), (105, 242), (481, 128),
-                    (117, 246), (537, 251), (527, 89), (498, 266))
+                    (525, 364), (105, 242), (481, 128), (117, 246), (149, 227),
+                    (498, 266), (526, 347), (102, 242), (537, 251), (526, 348),
+                    (498, 266), (498, 266), (526, 347), (527, 89), (498, 266))
         inspected = (*position(145, 75), *position(450, 365))
         exterior_area = (*position(145, 50), *position(600, 395))
         move(320, 455)
@@ -781,6 +782,12 @@ try:
                 click(580, 250)
                 move(580, 394)
                 assert not ImageChops.difference(exterior, capture().crop(inspected)).getbbox(), "The crate exterior was not restored"
+            if index == 13:
+                move(320, 455)
+                blocked_front = capture().crop(front)
+                click(537, 251)
+                move(320, 455)
+                assert capture().crop(front) == blocked_front, "The plate covered the short pin"
         assert p.wait(timeout=55) == 0
         assert re.search(r"movie jp5t3e\.ssk displayed 427 frames, [^\n]* completed", content(), re.IGNORECASE)
         assert "verified AGES command 59, JP5T3E and the solved crate hotspot" in content()
