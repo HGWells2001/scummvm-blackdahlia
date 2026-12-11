@@ -11938,6 +11938,30 @@ bool BlackDahliaEngine::showWinslowCrate(Common::FSDirectory &data, const Common
 		}
 		return -1;
 	};
+	constexpr int kExitCrate = WinslowCrate::kHotspotCount;
+	constexpr int kExitInspection = kExitCrate + 1;
+	constexpr int kInspect = kExitCrate + 2;
+	const auto actionAt = [&](const Common::Point &pos) {
+		if (crate.view() != WinslowCrate::kExterior)
+			return inspectionCenter.contains(pos) ? kInspect : kExitInspection;
+		const int target = hit(pos);
+		if (target < 0 && (exteriorExitTop.contains(pos) || exteriorExitBottom.contains(pos)))
+			return kExitCrate;
+		return target;
+	};
+	int pressed = -1;
+	const auto mouseAction = [&](const Common::Event &event) {
+		if (event.type == Common::EVENT_LBUTTONDOWN)
+			pressed = actionAt(event.mouse);
+		if (event.type == Common::EVENT_FOCUS_LOST)
+			pressed = -1;
+		if (event.type != Common::EVENT_LBUTTONUP)
+			return -1;
+		const int target = actionAt(event.mouse);
+		const int action = pressed == target ? target : -1;
+		pressed = -1;
+		return action;
+	};
 	const auto draw = [&]() {
 		const auto view = crate.view();
 		const auto &surface = view == WinslowCrate::kExterior ? *frame.surfacePtr() : *pictures[view].getSurface();
@@ -11976,6 +12000,28 @@ bool BlackDahliaEngine::showWinslowCrate(Common::FSDirectory &data, const Common
 		if (crate.enabled(Crate::kHandle) || crate.enabled(Crate::kFrontHole) ||
 		    crate.enabled(Crate::kLid) || flags.getValOrDefault(resultFlag))
 			return false;
+		// Native alternatives: only one pin can be held, and the long
+		// pin uses different sprites when parked in the lower right hole.
+		Crate alternate;
+		Common::Array<byte> patches;
+		if (alternate.click(Crate::kShortPin, patches) != Crate::kPin ||
+		    alternate.click(Crate::kLongPin, patches) != Crate::kNoSound ||
+		    alternate.click(Crate::kShortPinSeat, patches) != Crate::kPin ||
+		    alternate.click(Crate::kLongPin, patches) != Crate::kPin ||
+		    alternate.click(Crate::kLowerRightHole, patches) != Crate::kPin || patches.size() != 1 || patches[0] != 46 ||
+		    alternate.click(Crate::kLongPin, patches) != Crate::kPin || patches.size() != 1 || patches[0] != 63 ||
+		    alternate.click(Crate::kLongPinSeat, patches) != Crate::kPin ||
+		    alternate.click(Crate::kShortPin, patches) != Crate::kPin ||
+		    alternate.click(Crate::kTopHole, patches) != Crate::kPin ||
+		    alternate.click(Crate::kUpperLatch, patches) != Crate::kMetal || !alternate.enabled(Crate::kLid) ||
+		    alternate.click(Crate::kShortPin, patches) != Crate::kPin || alternate.enabled(Crate::kLid) ||
+		    alternate.click(Crate::kTopHole, patches) != Crate::kPin || !alternate.enabled(Crate::kLid))
+			return false;
+		Common::Event event;
+		event.type = Common::EVENT_LBUTTONUP;
+		event.mouse = origin;
+		if (mouseAction(event) != -1)
+			return false;
 		for (uint i = 0; i < ARRAYSIZE(sequence); ++i) {
 			const int target = sequence[i];
 			const auto area = bounds(target);
@@ -11992,7 +12038,21 @@ bool BlackDahliaEngine::showWinslowCrate(Common::FSDirectory &data, const Common
 					}
 				}
 			}
-			if (reachable.x < 0 || !click(target) || crate.solved() != (i + 1 == ARRAYSIZE(sequence))) {
+			// A release over another region cannot move a piece or close
+			// a view. Then submit a complete click at the authored mask.
+			event.type = Common::EVENT_LBUTTONDOWN;
+			event.mouse = reachable;
+			mouseAction(event);
+			event.type = Common::EVENT_LBUTTONUP;
+			event.mouse = origin;
+			if (mouseAction(event) != -1)
+				return false;
+			event.type = Common::EVENT_LBUTTONDOWN;
+			event.mouse = reachable;
+			mouseAction(event);
+			event.type = Common::EVENT_LBUTTONUP;
+			if (reachable.x < 0 || mouseAction(event) != target || !click(target) ||
+			    crate.solved() != (i + 1 == ARRAYSIZE(sequence))) {
 				warning("Black Dahlia: P59 verification failed at hotspot %d (step %u, x %d)", target, i + 1, reachable.x);
 				return false;
 			}
@@ -12012,12 +12072,9 @@ bool BlackDahliaEngine::showWinslowCrate(Common::FSDirectory &data, const Common
 	PuzzleCode code("boxtop");
 	while (!shouldQuit()) {
 		updateSceneMusic();
-		const auto pointer = _eventMan->getMousePos();
-		const int hotspot = crate.view() == WinslowCrate::kExterior ? hit(pointer) : -1;
-		if (crate.view() != WinslowCrate::kExterior)
-			mouse.select(inspectionCenter.contains(pointer) ? 9 : 11);
-		else if (hotspot >= 0 || exteriorExitTop.contains(pointer) || exteriorExitBottom.contains(pointer))
-			mouse.select(hotspot >= 0 ? 9 : 11);
+		const int hover = actionAt(_eventMan->getMousePos());
+		if (hover >= 0)
+			mouse.select(hover == kExitCrate || hover == kExitInspection ? 11 : 9);
 		else
 			mouse.showDefault();
 		mouse.advance(_system->getMillis());
@@ -12028,25 +12085,23 @@ bool BlackDahliaEngine::showWinslowCrate(Common::FSDirectory &data, const Common
 				flags[resultFlag] = true;
 				return true;
 			}
-			const bool escape = event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE;
+			const bool back = event.type == Common::EVENT_RBUTTONUP ||
+			                  (event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE);
+			const int target = mouseAction(event);
 			if (crate.view() != WinslowCrate::kExterior) {
-				if (escape || (event.type == Common::EVENT_LBUTTONUP && !inspectionCenter.contains(event.mouse))) {
+				if (back || target == kExitInspection) {
+					pressed = -1;
 					crate.closeInspection();
 					draw();
-				} else if (event.type == Common::EVENT_LBUTTONUP) {
+				} else if (target == kInspect) {
 					crate.inspectCompartments();
 					draw();
 				}
-			} else if (escape || event.type == Common::EVENT_RBUTTONUP) {
+			} else if (back || target == kExitCrate) {
 				return true;
-			} else if (event.type == Common::EVENT_LBUTTONUP) {
-				const int target = hit(event.mouse);
-				if (target < 0 && (exteriorExitTop.contains(event.mouse) || exteriorExitBottom.contains(event.mouse)))
-					return true;
-				if (target >= 0 && click(target) && crate.solved()) {
-					flags[resultFlag] = true;
-					return true;
-				}
+			} else if (target >= 0 && click(target) && crate.solved()) {
+				flags[resultFlag] = true;
+				return true;
 			}
 		}
 		_system->delayMillis(10);

@@ -59,6 +59,8 @@ public:
 	const Shape &shape(int i) const { return _shapes[i]; }
 
 	bool enabled(int h) const {
+		if (_held >= 0 && h <= kLowerLatch)
+			return false;
 		switch (h) {
 		case kShortPin: return true;
 		case kLongPin: return _slideDown || _position[kLongPin] != kAboveSlide;
@@ -72,7 +74,7 @@ public:
 		                          (_position[kHandle] == kLeftHole || !_lowerUp));
 		case kLowerLatch: return !_upperDown && _position[kShortPin] != kShortPinSeat &&
 		                         _position[kLongPin] != kLongPinSeat;
-		case kLid: return _lidAvailable;
+		case kLid: return _lidAvailable && !(_upperDown && _held >= 0 && _held <= kLongPin);
 		default: return accepts(h);
 		}
 	}
@@ -82,7 +84,6 @@ public:
 		if (!enabled(h))
 			return kNoSound;
 		if (h <= kPlate) {
-			putBack(patches);
 			_held = h;
 			patches.push_back(removal(h));
 			return kPin;
@@ -91,11 +92,10 @@ public:
 			place(h, patches);
 			return kPin;
 		}
-		putBack(patches);
 		switch (h) {
 		case kSlide:
 			_slideDown = !_slideDown;
-			_shapes[kSlide].origin = _slideDown ? Common::Point(476, 313) : Common::Point(491, 209);
+			_shapes[kSlide].origin = _slideDown ? Common::Point(477, 298) : Common::Point(491, 209);
 			patches.push_back(_slideDown ? 48 : 20);
 			patches.push_back(_slideDown ? 35 : 9);
 			return kSlideSound;
@@ -106,17 +106,26 @@ public:
 			patches.push_back(_upperDown ? 54 : 58);
 			if (_upperDown && _position[kShortPin] == kTopHole)
 				patches.push_back(27);
-			if (_upperDown && _position[kLongPin] == kUpperRightHole)
-				patches.push_back(30);
-			if (!_upperDown)
+			if (_upperDown) {
+				patches.push_back(_position[kLongPin] == kUpperRightHole ? 30 : 3);
+			} else if (!_lowerUp) {
 				patches.push_back(6);
-			patches.push_back(_upperDown ? 53 : (_lowerUp ? 57 : 55));
+				if (_position[kLongPin] == kLongPinSeat)
+					patches.push_back(33);
+			}
+			patches.push_back(_upperDown ? (_slideDown ? 53 : 36) : (_lowerUp ? 57 : 55));
 			return kMetal;
 		case kLowerLatch:
 			_lowerUp = !_lowerUp;
-			_shapes[kLowerLatch] = _lowerUp ? Shape{{350, 13}, 1, true} : Shape{{474, 112}, kLowerLatch, false};
-			patches.push_back(_lowerUp ? 7 : 6);
-			patches.push_back(_lowerUp ? 57 : 55);
+			_shapes[kLowerLatch] = _lowerUp ? Shape{{350, 13}, 1, true} : Shape{{476, 107}, kLowerLatch, false};
+			if (_lowerUp) {
+				patches.push_back(7);
+				patches.push_back(57);
+			} else {
+				patches.push_back(55);
+				patches.push_back(58);
+				patches.push_back(_slideDown ? 6 : 16);
+			}
 			return kMetal;
 		case kLid:
 			_view = kCompartments;
@@ -164,7 +173,7 @@ private:
 		case kUpperRightHole: return _upperDown ? 3 : 11;
 		case kLongPinSeat: return _lowerUp ? 35 : 6;
 		case kFrontHole: return part == kShortPin ? 13 : 9;
-		case kLowerRightHole: return 18;
+		case kLowerRightHole: return 63;
 		case kBelowSlide: return 20;
 		case kAboveSlide: return 21;
 		case kLeftHole: return part == kShortPin ? 22 : 24;
@@ -181,7 +190,7 @@ private:
 		case kShortPinSeat: return _upperDown ? 32 : 31;
 		case kLongPinSeat: return _lowerUp ? 35 : 33;
 		case kFrontHole: return part == kShortPin ? 61 : 44;
-		case kLowerRightHole: return 38;
+		case kLowerRightHole: return 46;
 		case kBelowSlide: return 47;
 		case kAboveSlide: return 48;
 		case kLeftHole: return part == kShortPin ? 49 : 51;
@@ -189,13 +198,6 @@ private:
 		case kLeftPlateSeat: return 24;
 		default: return 42;
 		}
-	}
-
-	void putBack(Common::Array<byte> &patches) {
-		if (_held < 0)
-			return;
-		patches.push_back(placement(_held, _position[_held]));
-		_held = -1;
 	}
 
 	void place(int h, Common::Array<byte> &patches) {

@@ -178,6 +178,9 @@ foreach ($mode in $Modes) {
             throw "Using twine from inventory did not complete JP5T3B with restored play time. Logs: $testDirectory"
         }
     }
+    if ($mode -eq 92 -and !(Select-String -LiteralPath $log -Pattern 'movie jp5t3e\.ssk displayed 427 frames, .* completed' -Quiet)) {
+        throw "The P59 solution film did not play to completion. Logs: $testDirectory"
+    }
     Write-Output "Mode $mode passed."
     if ($mode -eq 20) {
         $startupLog = Join-Path $testDirectory 'saved-startup.log'

@@ -720,11 +720,29 @@ try:
                     (117, 246), (537, 251), (527, 89), (498, 266))
         verify(sequence[0], sequence[2])
         inspected = (*position(145, 75), *position(450, 365))
+        exterior_area = (*position(145, 50), *position(600, 395))
+        move(320, 455)
+        idle = capture().crop(exterior_area)
+        move(*sequence[0])
+        u.mouse_event(0x0002, 0, 0, 0, 0)
+        try:
+            move(*sequence[2])
+        finally:
+            u.mouse_event(0x0004, 0, 0, 0, 0)
+        move(320, 455)
+        assert capture().crop(exterior_area) == idle, "Releasing over another pin moved a piece"
         for index, point in enumerate(sequence):
             if index == 5:
                 move(580, 394)
                 exterior = capture().crop(inspected)
             click(*point)
+            if index == 0:
+                move(320, 455)
+                held = capture().crop(exterior_area)
+                assert held != idle, "The short pin was not picked up"
+                click(*sequence[2])
+                move(320, 455)
+                assert capture().crop(exterior_area) == held, "A second click replaced the held pin"
             if index == 5:
                 move(580, 394)
                 inside = capture().crop(inspected)
@@ -733,11 +751,14 @@ try:
                 click(320, 220)
                 move(580, 394)
                 assert ImageChops.difference(inside, capture().crop(inspected)).getbbox(), "The bottles did not appear"
-                key(0x1B)
+                u.mouse_event(0x0008, 0, 0, 0, 0)
+                u.mouse_event(0x0010, 0, 0, 0, 0)
+                move(580, 394)
                 assert not ImageChops.difference(exterior, capture().crop(inspected)).getbbox(), "The crate exterior was not restored"
         assert p.wait(timeout=55) == 0
+        assert re.search(r"movie jp5t3e\.ssk displayed 427 frames, [^\n]* completed", content(), re.IGNORECASE)
         assert "verified AGES command 59, JP5T3E and the solved crate hotspot" in content()
-        print("Original P59 pointer, both inspections and full mouse solution verified.")
+        print("Original P59 pointer, cancelled and incompatible clicks, both inspections and full mouse solution verified.")
     elif args.graveyard_grate_save:
         move(320, 220)
         for _ in range(12):
