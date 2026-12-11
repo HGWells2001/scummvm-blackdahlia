@@ -172,6 +172,12 @@ foreach ($mode in $Modes) {
             throw "The E13 to E14 transition did not clear the old image before the audio-only intro or complete both films. Logs: $testDirectory"
         }
     }
+    if ($mode -in 82, 83) {
+        $twine = Get-Content -LiteralPath $log -Raw
+        if ($twine -notmatch '(?s)opened the original INVENTOR\.PCX inventory.*?movie jp5t3b\.ssk displayed 237 frames, [^\r\n]* completed.*?used twine from the inventory with restored play time') {
+            throw "Using twine from inventory did not complete JP5T3B with restored play time. Logs: $testDirectory"
+        }
+    }
     Write-Output "Mode $mode passed."
     if ($mode -eq 20) {
         $startupLog = Join-Path $testDirectory 'saved-startup.log'

@@ -229,3 +229,5 @@
 - Dopo modifiche alla riproduzione dopo P44 esegui i modi 72, 73 e 209. Il modo 209 riproduce l'ultimo trascinamento, lascia in coda il rilascio del mouse e richiede tutti i 181 fotogrammi di CIN411B prima dell'ingresso in E13. Usa almeno 100 secondi per il modo 209. Abbina il modo 179 dopo modifiche alla gestione dell'input nei filmati.
 
 - Dopo modifiche alla presentazione dei filmati IAVF esegui il modo 74 con almeno 420 secondi, anche con `-OriginalVideo`. Il collaudo richiede CIN413C completo, il nero prima del primo fotogramma di CIN414A a 11.600 ms, tutti i 968 fotogrammi e l'ingresso in E14/N1.
+
+- Dopo modifiche allo spago o al timer in T03 esegui i modi 82 e 83. Il collaudo preme Usa con il tempo di gioco di una partita ripresa e richiede tutti i 237 fotogrammi di JP5T3B. Abbina il modo 20 per il ripristino e il modo 81 per l'accesso al vagone bagagli.

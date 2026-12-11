@@ -655,7 +655,8 @@ private:
 	                  bool testDetail = false, const Common::Path &scriptPath = {}, AgesPanorama *nextView = nullptr,
 	                  uint16 itemFlag = 0, const char *testReply = nullptr);
 	bool showInventory(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
-	                   const AgesBlock &view, ViewInteractionState &state, const Common::Path &scriptPath, AgesPanorama &next);
+	                   const AgesBlock &view, ViewInteractionState &state, const Common::Path &scriptPath, AgesPanorama &next,
+	                   const Common::Array<InventoryTestInput> *testInput = nullptr);
 	bool runDelayedViewEvents(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
 	                          const AgesBlock &view, ViewInteractionState &state, uint32 now, bool &fired);
 	void fadePaletteToBlack(int steps);
@@ -8835,11 +8836,11 @@ uint16 BlackDahliaEngine::chooseInventoryItem(Common::FSDirectory &data, AgesFla
 
 bool BlackDahliaEngine::showInventory(Common::FSDirectory &data, const Common::Path &section, const AgesScript &script,
                                       const AgesBlock &view, ViewInteractionState &state, const Common::Path &scriptPath,
-                                      AgesPanorama &next) {
-	const uint16 item = chooseInventoryItem(data, _flags, view.name);
+                                      AgesPanorama &next, const Common::Array<InventoryTestInput> *testInput) {
+	const uint16 item = chooseInventoryItem(data, _flags, view.name, testInput);
 	bool timerFired = false;
 	if (scriptPath.baseName().equalsIgnoreCase("T03.AEX") &&
-	    !pollBaggageTimer(data, section, script, view, state, _system->getMillis(), timerFired))
+	    !pollBaggageTimer(data, section, script, view, state, getTotalPlayTime(), timerFired))
 		return false;
 	if (state.storyEnded)
 		return true;
@@ -17841,6 +17842,9 @@ bool BlackDahliaEngine::verifyBaggageTimer(Common::FSDirectory &data, bool escap
 		warning("Black Dahlia: could not initialize the suitcase panorama");
 		return false;
 	}
+	// A restored game can have more play time than this ScummVM process.
+	if (!arrival)
+		setTotalPlayTime(_system->getMillis() + 20000);
 	if (!click(*room, state, 0x1ce3, next)) {
 		AgesFlags flags = _flags;
 		AgesSceneFlags scenes = _sceneFlags;
@@ -17860,11 +17864,16 @@ bool BlackDahliaEngine::verifyBaggageTimer(Common::FSDirectory &data, bool escap
 			return false;
 		fired = false;
 	}
-	if (!runViewCalls(data, section, script, *room, 0, state, {}, true, current.script, &next, 138) ||
+	const Common::Array<InventoryTestInput> useTwine = {{567, 415}};
+	const bool usedTwine = arrival ? runViewCalls(data, section, script, *room, 0, state, {}, true, current.script, &next, 138) :
+	                               showInventory(data, section, script, *room, state, current.script, next, &useTwine);
+	if (!usedTwine ||
 	    _flags.getValOrDefault(138) || !_flags.getValOrDefault(198) || !_sceneFlags.getValOrDefault("jp5t3b") ||
 	    !pollBaggageTimer(data, section, script, *room, state, _suitcaseStarted + _suitcaseDelay, fired) ||
 	    fired || !_suitcaseTiedPhase || _suitcaseDelay != 10000)
 		return false;
+	if (!arrival)
+		debug(1, "Black Dahlia: used twine from the inventory with restored play time");
 	if (!escape) {
 		if (!pollBaggageTimer(data, section, script, *room, state, _suitcaseStarted + _suitcaseDelay, fired) ||
 		    !fired || !state.storyEnded || _suitcaseDelay)
