@@ -181,7 +181,7 @@
 
 - I modi 162 e 163 riprendono da blackdahlia.055. La cabina, il rientro dal conduttore, la soluzione di P59 e il passaggio ad Alice producono .054 e .053. Usa almeno 1000 secondi per includere tutti i filmati del modo 163.
 
-- Il modo 173 apre la cassa P59 per il test Windows `tools/test-document-cursor.py SCUMMVM_EXE GAME_DATA surfacesdl --winslow-crate`. La prova verifica il movimento dei pezzi alla pressione, il cambio di vista al rilascio, il tentativo di selezionare un secondo perno e i 427 fotogrammi di JP5T3E dopo l'ultimo rilascio. Dopo modifiche a P59 esegui anche il modo 92, che verifica il foro inferiore destro e la soluzione.
+- Il modo 173 apre la cassa P59 per il test Windows `tools/test-document-cursor.py SCUMMVM_EXE GAME_DATA surfacesdl --winslow-crate`. La prova verifica il movimento dei pezzi alla pressione, il perno corto nel foro frontale, il cambio di vista al rilascio, il tentativo di selezionare un secondo perno e i 427 fotogrammi di JP5T3E dopo l'ultimo rilascio. Dopo modifiche a P59 esegui anche il modo 92, che verifica i fori frontale e inferiore destro e la soluzione.
 
 - Per la soluzione di P2 col mouse passa `--rune-solution PERCORSO/mode-75.log` a tools/test-document-cursor.py. Rigenera il log con il modo 75 della stessa build per usare le coordinate dei 24 tasselli e alloggiamenti della proiezione corrente. Il modo 75 verifica anche un simbolo visibile sulla faccia esterna di ciascuna sede.
 

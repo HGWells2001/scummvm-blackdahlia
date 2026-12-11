@@ -12013,6 +12013,8 @@ bool BlackDahliaEngine::showWinslowCrate(Common::FSDirectory &data, const Common
 		Common::Array<byte> patches;
 		if (alternate.click(Crate::kShortPin, patches) != Crate::kPin ||
 		    alternate.click(Crate::kLongPin, patches) != Crate::kNoSound ||
+		    alternate.click(Crate::kFrontHole, patches) != Crate::kPin || patches.size() != 1 || patches[0] != 50 ||
+		    alternate.click(Crate::kShortPin, patches) != Crate::kPin || patches.size() != 1 || patches[0] != 12 ||
 		    alternate.click(Crate::kShortPinSeat, patches) != Crate::kPin ||
 		    alternate.click(Crate::kLongPin, patches) != Crate::kPin ||
 		    alternate.click(Crate::kLowerRightHole, patches) != Crate::kPin || patches.size() != 1 || patches[0] != 46 ||
@@ -12071,6 +12073,13 @@ bool BlackDahliaEngine::showWinslowCrate(Common::FSDirectory &data, const Common
 				crate.closeInspection();
 				draw();
 			}
+			if (target == Crate::kFrontPlateSeat) {
+				Crate withPlate = crate;
+				if (withPlate.click(Crate::kShortPin, patches) != Crate::kPin ||
+				    withPlate.click(Crate::kFrontHole, patches) != Crate::kPin || patches.size() != 1 || patches[0] != 40 ||
+				    withPlate.click(Crate::kShortPin, patches) != Crate::kPin || patches.size() != 1 || patches[0] != 13)
+					return false;
+			}
 		}
 		flags[resultFlag] = true;
 		debug(1, "Black Dahlia: verified movable crate parts, both inspection views and P59 completion");
@@ -12095,6 +12104,8 @@ bool BlackDahliaEngine::showWinslowCrate(Common::FSDirectory &data, const Common
 			}
 			const bool escape = event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE;
 			const int target = mouseAction(event);
+			if (event.type == Common::EVENT_LBUTTONDOWN)
+				debug(2, "Black Dahlia: P59 press at (%d,%d) selected %d", event.mouse.x, event.mouse.y, target);
 			if (crate.view() != WinslowCrate::kExterior) {
 				if (escape || target == kExitInspection) {
 					openingLid = false;

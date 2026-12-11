@@ -170,7 +170,10 @@ private:
 		case kShortPinSeat: return _upperDown ? 5 : 4;
 		case kUpperRightHole: return _upperDown ? 3 : 11;
 		case kLongPinSeat: return _lowerUp ? 35 : 6;
-		case kFrontHole: return part == kShortPin ? 13 : 9;
+		case kFrontHole:
+			if (part == kShortPin)
+				return _position[kPlate] == kFrontPlateSeat ? 13 : 12;
+			return 9;
 		case kLowerRightHole: return 63;
 		case kBelowSlide: return 20;
 		case kAboveSlide: return 21;
@@ -187,7 +190,10 @@ private:
 		case kUpperRightHole: return _upperDown ? 30 : 10;
 		case kShortPinSeat: return _upperDown ? 32 : 31;
 		case kLongPinSeat: return _lowerUp ? 35 : 33;
-		case kFrontHole: return part == kShortPin ? 61 : 44;
+		case kFrontHole:
+			if (part == kShortPin)
+				return _position[kPlate] == kFrontPlateSeat ? 40 : 50;
+			return 44;
 		case kLowerRightHole: return 46;
 		case kBelowSlide: return 47;
 		case kAboveSlide: return 48;

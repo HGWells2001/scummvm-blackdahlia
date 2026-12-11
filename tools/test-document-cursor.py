@@ -212,7 +212,9 @@ elif args.text_prompt:
     startup = "--boot-param=166" if style == 2 else "--boot-param=167"
     prompt = f"opened original AGES text input in style {style}"
     ready = "entered fixed view N6" if style == 2 else prompt
-debug_level = 2 if args.text_prompt == "phone" or args.scene_labels or args.crypt_object or args.music_slider or startup == "--boot-param=67" else 1
+trace_input = (args.text_prompt == "phone" or args.scene_labels or args.crypt_object
+               or args.music_slider or args.winslow_crate or startup == "--boot-param=67")
+debug_level = 2 if trace_input else 1
 with (work / "engine-stdout.txt").open("wb") as console:
     p = subprocess.Popen(
         [args.exe, f"--path={args.data}", f"--config={ini}", f"--savepath={work}",
@@ -718,14 +720,15 @@ try:
                     (228, 128), (555, 218), (548, 267), (577, 106), (540, 237),
                     (525, 364), (481, 128), (526, 347), (105, 242), (481, 128),
                     (117, 246), (537, 251), (527, 89), (498, 266))
-        verify(sequence[0], sequence[2])
         inspected = (*position(145, 75), *position(450, 365))
         exterior_area = (*position(145, 50), *position(600, 395))
         move(320, 455)
         idle = capture().crop(exterior_area)
         move(*sequence[0])
+        presses = content().count("P59 press at")
         u.mouse_event(0x0002, 0, 0, 0, 0)
         try:
+            wait_for(lambda: content().count("P59 press at") > presses, timeout=2)
             move(320, 455)
             held = capture().crop(exterior_area)
             assert held != idle, "The short pin did not move on press"
@@ -737,6 +740,24 @@ try:
         click(*sequence[2])
         move(320, 455)
         assert capture().crop(exterior_area) == held, "A second click replaced the held pin"
+        front = (*position(450, 205), *position(620, 325))
+        pin_origin = position(490, 259)
+        pin_end = position(504, 271)
+        before_pin = capture().crop(front)
+        click(498, 266)
+        move(320, 455)
+        inserted_pin = capture().crop(front)
+        changed = ImageChops.difference(before_pin, inserted_pin).getbbox()
+        assert changed, "The short pin did not appear in the front hole"
+        changed_left, changed_top, changed_right, changed_bottom = changed
+        assert (
+            pin_origin[0] - 1 <= front[0] + changed_left <= front[0] + changed_right <= pin_end[0] + 1
+            and pin_origin[1] - 1 <= front[1] + changed_top <= front[1] + changed_bottom <= pin_end[1] + 1
+        ), "The short pin drew outside its original 14-by-12 sprite"
+        click(496, 263, settle=0.25)
+        move(320, 455)
+        assert capture().crop(front) != inserted_pin, "The short pin could not be picked up from the front hole"
+        verify(sequence[1], sequence[2])
         for index, point in enumerate(sequence[1:], 1):
             if index == 5:
                 move(580, 394)
