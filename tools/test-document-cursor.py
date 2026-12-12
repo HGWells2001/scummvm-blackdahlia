@@ -86,6 +86,8 @@ work = pathlib.Path(tempfile.mkdtemp(prefix="blackdahlia-live-cursor-"))
 ini, log = work / "scummvm.ini", work / "cursor.log"
 shortcut = "blackdahlia_hotkey_2=k\n" if args.office_cabinet else ""
 initial_volume = "music_volume=128\n" if args.music_slider else ""
+if args.slider_solution:
+    initial_volume = "music_volume=0\nspeech_volume=0\nsfx_volume=192\n"
 scummvm_menu_config = "gui_saveload_chooser=list\n" if args.scummvm_menu_save else ""
 ini.write_text(
     f"[scummvm]\nfullscreen={str(args.fullscreen).lower()}\n"
@@ -101,6 +103,9 @@ ini.write_text(
     encoding="utf-8",
 )
 env = dict(os.environ, SDL_AUDIODRIVER="dummy")
+if args.slider_solution:
+    slider_audio = work / "slider-audio.raw"
+    env.update(SDL_AUDIODRIVER="disk", SDL_DISKAUDIOFILE=str(slider_audio))
 startup = "--boot-param=67"
 ready = "loaded detail c01z1a.pcx"
 if args.telegram_save:
@@ -217,7 +222,8 @@ elif args.text_prompt:
     prompt = f"opened original AGES text input in style {style}"
     ready = "entered fixed view N6" if style == 2 else prompt
 trace_input = (args.text_prompt == "phone" or args.scene_labels or args.crypt_object
-               or args.music_slider or args.winslow_crate or args.winslow_crate_save or startup == "--boot-param=67")
+               or args.music_slider or args.winslow_crate or args.winslow_crate_save or args.slider_solution
+               or startup == "--boot-param=67")
 debug_level = 2 if trace_input else 1
 with (work / "engine-stdout.txt").open("wb") as console:
     p = subprocess.Popen(
@@ -646,18 +652,48 @@ try:
                 row, column = divmod(cell, 10)
                 return 56 + 53 * column + 26, 68 + 53 * row + 26
 
-            def slide(source, destination):
-                move(*slider_cell(source), settle=0.06)
+            def slide(source, destination, blocked=False, inspect=False):
+                log = content()
+                log_start = len(log)
+                completed = log.count("P46 slide completed")
+                source_x, source_y = slider_cell(source)
+                target_x, target_y = slider_cell(destination)
+                move(source_x, source_y, settle=0.06)
                 u.mouse_event(0x0002, 0, 0, 0, 0)
                 try:
-                    move(*slider_cell(destination), settle=0.08)
+                    time.sleep(0.04)
+                    frame = None
+                    if inspect:
+                        move(source_x + 8, source_y, settle=0.12)
+                        frame = capture()
+                        wait_for(lambda: content().count("P46 slide completed") == completed + 1, timeout=3)
+                        mouse_position = w.POINT()
+                        u.GetCursorPos(c.byref(mouse_position))
+                        px, py = position(target_x, target_y)
+                        assert abs(mouse_position.x - origin.x - px) <= 2 and abs(mouse_position.y - origin.y - py) <= 2, (
+                            "P46 did not bring the held pointer along with the block"
+                        )
+                    else:
+                        move(target_x, target_y, settle=0.12)
                 finally:
                     u.mouse_event(0x0004, 0, 0, 0, 0)
-                time.sleep(0.05)
+                if blocked:
+                    time.sleep(0.5)
+                    assert content().count("P46 slide completed") == completed
+                else:
+                    try:
+                        wait_for(lambda: content().count("P46 slide completed") == completed + 1, timeout=3)
+                    except RuntimeError as error:
+                        raise RuntimeError(f"P46 did not complete slide {source} to {destination}") from error
+                    source_row, source_column = divmod(source, 10)
+                    target_row, target_column = divmod(destination, 10)
+                    expected = f"P46 slide from ({source_column},{source_row}) to ({target_column},{target_row})"
+                    assert expected in content()[log_start:], expected
+                return frame
 
             move(320, 45)
             initial = capture()
-            slide(4, 5)  # Occupied by a horizontal block.
+            slide(4, 5, blocked=True)  # Occupied by a horizontal block.
             move(320, 45)
             area = (*position(56, 68), *position(586, 386))
             assert not ImageChops.difference(initial.crop(area), capture().crop(area)).getbbox(), "P46 allowed a collision"
@@ -666,15 +702,26 @@ try:
             route = (
                 (47, 48), (31, 41), (48, 47), (32, 31), (47, 48), (23, 33), (21, 22), (12, 11),
                 (11, 21), (13, 12), (4, 14), (5, 4), (12, 11), (14, 13), (15, 14), (7, 6),
-                (8, 7), (27, 17), (37, 27), (48, 47), (47, 37), (37, 38), (36, 37), (38, 48),
+                (8, 7), (7, 8), (8, 7),  # Cover and uncover the top-right corner again.
+                (27, 17), (37, 27), (48, 47), (47, 37), (37, 38), (36, 37), (38, 48),
                 (26, 36), (48, 38), (27, 26), (38, 28), (37, 38), (56, 46), (58, 57), (57, 56),
                 (36, 37), (56, 57), (34, 35), (33, 34), (31, 32), (21, 31), (57, 56), (22, 21),
                 (38, 48), (13, 23), (37, 38), (23, 13), (24, 23), (26, 25), (35, 36), (34, 35),
                 (32, 33), (42, 32), (50, 51), (25, 26), (35, 25), (36, 35), (38, 37), (28, 38),
                 (26, 27), (6, 16), (4, 5), (2, 3), (0, 1),
             )
-            for source, destination in route:
+            animation = (*position(427, 282), *position(533, 300))
+            sound_start = slider_audio.stat().st_size
+            first = slide(*route[0], inspect=True).crop(animation)
+            wait_for(lambda: ImageChops.difference(first, capture().crop(animation)).getbbox())
+            assert ImageChops.difference(initial.crop(animation), first).getbbox(), "P46 did not draw the moving block"
+            sound_end = slider_audio.stat().st_size
+            for source, destination in route[1:]:
                 slide(source, destination)
+            for effect in ("P46_MOVE.WAV", "P46_HIT.WAV"):
+                assert content().count(f"played P46 effect {effect}") == len(route), effect
+            for effect in ("P46LOCK.WAV", "P46UNLOK.WAV"):
+                assert f"played P46 effect {effect}" in content(), effect
             wait_for(lambda: "movie jp409a.ssk displayed" in content(), timeout=80)
             assert re.search(r"movie jp409a\.ssk displayed 110 frames, .* completed", content().lower()), (
                 "The final drag release skipped the P46 movie"
@@ -686,6 +733,10 @@ try:
         if p.poll() is None:
             key(0x1B)
         assert p.wait(timeout=12) == 0
+        if args.slider_solution:
+            with slider_audio.open("rb") as recorded:
+                recorded.seek(sound_start)
+                assert any(recorded.read(sound_end - sound_start)), "P46 emitted no sound during the first slide"
         method = "accepted the original code" if args.slider_code else "was solved with the mouse"
         print(f"P46 {method} and opened the next scripted detail.")
     elif args.santini_report:

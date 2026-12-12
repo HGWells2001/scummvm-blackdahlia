@@ -7828,22 +7828,26 @@ bool BlackDahliaEngine::showSliderLock(Common::FSDirectory &data, const Common::
 		piece = moved;
 		return true;
 	};
-	const auto solved = [&]() {
+	const auto occupiedCorners = [&]() {
+		uint mask = 0;
 		for (const auto &piece : pieces) {
 			const auto rect = footprint(piece);
-			for (const auto &target : targets) {
-				if (rect.contains(target))
-					return false;
+			for (uint i = 0; i < targets.size(); ++i) {
+				if (rect.contains(targets[i]))
+					mask |= 1U << i;
 			}
 		}
-		return true;
+		return mask;
 	};
 	Graphics::ManagedSurface display;
-	const auto draw = [&]() {
+	const auto draw = [&](int movingPiece = -1, Common::Point offset = {}) {
 		display.copyFrom(*background.getSurface());
 		for (uint i = 0; i < pieces.size(); ++i) {
 			const auto cell = pieces[i].cell;
-			display.blitFrom(sprites[i], gridOrigin + Common::Point(cell.x * cellSize, cell.y * cellSize));
+			auto destination = gridOrigin + Common::Point(cell.x * cellSize, cell.y * cellSize);
+			if (int(i) == movingPiece)
+				destination += offset;
+			display.blitFrom(sprites[i], destination);
 		}
 		for (uint i = 0; i < ARRAYSIZE(corners); ++i)
 			display.transBlitFrom(corners[i], cornerOrigins[i], 255);
@@ -7864,6 +7868,54 @@ bool BlackDahliaEngine::showSliderLock(Common::FSDirectory &data, const Common::
 	};
 	int held = -1;
 	Common::Point dragOrigin;
+	struct SliderAudio {
+		Audio::Mixer *mixer;
+		Audio::SoundHandle move, hit, lock, unlock;
+		~SliderAudio() {
+			mixer->stopHandle(move);
+			mixer->stopHandle(hit);
+			mixer->stopHandle(lock);
+			mixer->stopHandle(unlock);
+		}
+	} audio{_mixer, {}, {}, {}, {}};
+	const auto playEffect = [&](const char *name, Audio::SoundHandle &handle) {
+		auto *file = openPuzzleMember(data, package, name);
+		auto *wave = file ? Audio::makeWAVStream(file, DisposeAfterUse::YES) : nullptr;
+		if (!wave)
+			return;
+		_mixer->stopHandle(handle);
+		_mixer->playStream(Audio::Mixer::kSFXSoundType, &handle, wave);
+		debug(2, "Black Dahlia: played P46 effect %s", name);
+	};
+	int moving = -1;
+	int distance = 0;
+	uint32 nextFrame = 0;
+	uint cornersBefore = 0;
+	Common::Point direction;
+	const auto startSlide = [&](const Common::Point &pos) {
+		if (held < 0 || moving >= 0)
+			return;
+		const auto delta = pos - dragOrigin;
+		const int threshold = 5;
+		if (ABS(delta.y) <= threshold && ABS(delta.x) <= threshold)
+			return;
+		// The original checks the vertical direction before the horizontal one.
+		const Common::Point step = ABS(delta.y) > threshold ? Common::Point(0, delta.y < 0 ? -1 : 1)
+		                                                  : Common::Point(delta.x < 0 ? -1 : 1, 0);
+		cornersBefore = occupiedCorners();
+		if (!slidePiece(held, step))
+			return;
+		const auto cell = pieces[held].cell;
+		debug(2, "Black Dahlia: P46 slide from (%d,%d) to (%d,%d)", cell.x - step.x, cell.y - step.y, cell.x, cell.y);
+		moving = held;
+		direction = step;
+		dragOrigin += Common::Point(step.x * cellSize, step.y * cellSize);
+		distance = 3;
+		nextFrame = _system->getMillis();
+		if (cornersBefore & ~occupiedCorners())
+			playEffect("P46UNLOK.WAV", audio.unlock);
+		playEffect("P46_MOVE.WAV", audio.move);
+	};
 	while (!shouldQuit()) {
 		updateSceneMusic();
 		Common::Event event;
@@ -7876,31 +7928,46 @@ bool BlackDahliaEngine::showSliderLock(Common::FSDirectory &data, const Common::
 			    (event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE))
 				return true;
 			if (event.type == Common::EVENT_LBUTTONDOWN) {
-				held = hit(event.mouse);
-				dragOrigin = event.mouse;
+				if (moving < 0) {
+					held = hit(event.mouse);
+					dragOrigin = event.mouse;
+				}
 			} else if (event.type == Common::EVENT_LBUTTONUP || event.type == Common::EVENT_FOCUS_LOST) {
-				if (held < 0 && event.type == Common::EVENT_LBUTTONUP && canLeave(event.mouse))
+				if (held < 0 && moving < 0 && event.type == Common::EVENT_LBUTTONUP && canLeave(event.mouse))
 					return true;
 				held = -1;
-			} else if (event.type == Common::EVENT_MOUSEMOVE && held >= 0) {
-				const auto drag = event.mouse - dragOrigin;
-				const bool horizontal = ABS(drag.x) >= ABS(drag.y);
-				const int displacement = horizontal ? drag.x : drag.y;
-				const int direction = displacement < 0 ? -1 : 1;
-				const Common::Point step(horizontal ? direction : 0, horizontal ? 0 : direction);
-				for (int distance = ABS(displacement); distance > cellSize / 2 && slidePiece(held, step); distance -= cellSize) {
-					dragOrigin += Common::Point(step.x * cellSize, step.y * cellSize);
-					if (solved()) {
-						flags[resultFlag] = true;
-						return true;
-					}
-					draw();
-				}
+			} else if (event.type == Common::EVENT_MOUSEMOVE) {
+				startSlide(event.mouse);
 			}
 		}
 		const auto pointer = _eventMan->getMousePos();
+		const uint32 now = _system->getMillis();
+		if (moving >= 0 && now >= nextFrame) {
+			if (distance < cellSize) {
+				const int remaining = distance - cellSize;
+				draw(moving, Common::Point(direction.x * remaining, direction.y * remaining));
+				nextFrame = now + 60 - (distance - 3);
+				distance += 5;
+			} else {
+				if (held == moving)
+					_system->warpMouse(dragOrigin.x, dragOrigin.y);
+				moving = -1;
+				draw();
+				playEffect("P46_HIT.WAV", audio.hit);
+				_mixer->stopHandle(audio.move);
+				const uint cornersAfter = occupiedCorners();
+				if (cornersAfter & ~cornersBefore)
+					playEffect("P46LOCK.WAV", audio.lock);
+				debug(2, "Black Dahlia: P46 slide completed");
+				if (!cornersAfter) {
+					flags[resultFlag] = true;
+					_system->updateScreen();
+					return true;
+				}
+			}
+		}
 		mouse.select(held >= 0 || hit(pointer) >= 0 ? 9 : canLeave(pointer) ? 11 : 0);
-		mouse.advance(_system->getMillis());
+		mouse.advance(now);
 		_system->updateScreen();
 		_system->delayMillis(10);
 	}
