@@ -95,3 +95,5 @@
 - [ ] Confrontare direttamente nel gioco italiano le coperture agli angoli di P46, i tempi dello spostamento e la sovrapposizione degli effetti durante più trascinamenti. La prova Windows `--slider-solution` verifica il fotogramma intermedio, l'audio del mixer, l'apertura e la richiusura di un angolo e la soluzione col mouse fino al dettaglio successivo. Il codice `blockhead` usa lo stesso ramo di successo di E09.
 
 - [ ] Confrontare con una riproduzione nativa il passaggio a CIN414A e gli altri intervalli di sola voce nei filmati IAVF. Il modo 74 verifica il nero prima della prima immagine, i fotogrammi completi e l'ingresso in E14/N1 su ScummVM.
+
+- [ ] Implementare P78, il solitario triangolare di Santini. Il dettaglio C33A/c33z3 invoca il comando 78 a 0x1d8a e ripristina la vista al ritorno. Verificare separatamente il ruolo delle nove risorse B0–B8 di P20, per cui il censimento non ha trovato una chiamata AGES. L'[audit degli enigmi](docs/puzzle-audit.md) registra prove e lacune per tutti i pacchetti numerati.

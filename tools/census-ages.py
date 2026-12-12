@@ -14,6 +14,7 @@ modes.add_argument("--hotspot-labels", action="store_true", help="count labelled
 modes.add_argument("--static-cursors", action="store_true", help="list still backgrounds and authored cursor slots by AGES block")
 modes.add_argument("--panorama-input", action="store_true", help="list panorama mouse regions and their startup handlers")
 modes.add_argument("--shift-hotspots", action="store_true", help="list click handlers whose first condition reads Shift")
+modes.add_argument("--commands", action="store_true", help="list AGES 0x1a calls by command and source block")
 args = parser.parse_args()
 sizes = runpy.run_path(str(Path(__file__).with_name("disassemble-ages.py")))["OPERAND_SIZES"]
 counts = Counter()
@@ -22,6 +23,7 @@ still_views = {}
 cursor_slots = {}
 panorama_events = {}
 shift_hotspots = []
+command_calls = []
 files = sorted(args.scripts.glob("*.AEX"))
 if not files:
     parser.error("no AEX scripts found")
@@ -43,6 +45,15 @@ for path in files:
         end = pos + 3 + sum(sizes[operand] for operand in schema)
         if end > len(data):
             parser.error(f"truncated record: {path.name}:{pos:#x}")
+        if args.commands:
+            if opcode <= 5:
+                symbol = struct.unpack_from("<H", data, pos + 3)[0]
+                block = data[symbol:data.index(0, symbol, code)].decode("cp1252")
+            elif opcode == 0x1a:
+                if end - pos != 11:
+                    parser.error(f"unexpected command record: {path.name}:{pos:#x}")
+                command, type1, operand1, type2, operand2 = struct.unpack_from("<HBHBH", data, pos + 3)
+                command_calls.append((command, path.stem, block, pos, type1, operand1, type2, operand2))
         if args.shift_hotspots:
             if opcode <= 5:
                 symbol = struct.unpack_from("<H", data, pos + 3)[0]
@@ -89,7 +100,11 @@ for path in files:
         counts[opcode] += 1
         pos = end
 print(f"Scripts: {len(files)}; records including headers: {sum(counts.values())}")
-if args.shift_hotspots:
+if args.commands:
+    print(f"Command calls: {len(command_calls)}; distinct commands: {len({call[0] for call in command_calls})}")
+    for command, script, block, offset, type1, operand1, type2, operand2 in sorted(command_calls):
+        print(f"{command:3} {script}/{block} {offset:#06x} ({type1}:{operand1}, {type2}:{operand2})")
+elif args.shift_hotspots:
     for script, block, offset, name in shift_hotspots:
         print(f"{script}/{block} {offset:#06x} {name}")
     print(f"Hotspots that read Shift: {len(shift_hotspots)}")

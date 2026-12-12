@@ -1508,3 +1508,9 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - Nell'edizione italiana l'hotspot di N1 a 0x0adc ricentra il panorama, esegue C10W14, ferma C10MUS, riproduce JP110E5 e trasferisce al blocco loose a 0x1045. L'INIT di loose rimuove il mirino 24 e chiude la partita.
 - Il modo 213 proietta l'area originale del panorama e invia gli eventi del mouse. Verifica che il ramo termini senza trasferimento e che non venga impostato il flag 121. Il test richiede tutti i 35 fotogrammi di C10W14 e i 345 di JP110E5. Resta la prova del ritorno al menu e del recupero del salvataggio durante la partita continua.
 - Compilazione MSVC Release x64, rilevamento, avvio da salvataggio, modi 7, 20 e 213 riusciti. Log in `%TEMP%/blackdahlia-tests-ac74e89c74914b28b85b6ca179219a17` e `%TEMP%/blackdahlia-tests-74ee58c041ed4c42bceb67e3c0a310a4`.
+
+## Audit degli enigmi dell'edizione italiana
+
+- La [matrice del collaudo](docs/puzzle-audit.md) copre i 35 identificatori delle directory PUZZLE e le interazioni di storia senza pacchetto dedicato. Il comando `tools/census-ages.py --commands` elenca 242 chiamate nei 122 script, con 48 identificatori distinti.
+- La lacuna confermata è P78. C33A apre il dettaglio a 0x17d0 e invoca il minigioco a 0x1d8a. Il PE italiano instrada da 0x407a65 a 0x435490. Il porting non ha il gestore 78. P20 contiene nove BBM e va ancora ricondotto a un chiamante.
+- La build Windows separata ha superato rilevamento, avvio da salvataggio e 21 modi rieseguiti. La matrice collega i log e indica per ogni caso la prova documentata, con le lacune di input e fedeltà ancora aperte.
