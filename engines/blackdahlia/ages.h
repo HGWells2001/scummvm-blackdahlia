@@ -65,7 +65,7 @@ struct AgesEntryAction {
 	            kDialTelephone, kStopSample, kPlayOverlayMovie, kSetActivePlay, kEmergencySave, kLightTable, kReturnToCaller, kCancelEvent, kPromptText,
 	            kOpenSatchel, kLoadCursor, kUnloadCursor, kSetCursor, kSetExitSave, kAimTimedMovie, kFillRectangle, kSetToolbar, kTurnKey, kSafeDial, kSealLock, kMuseumDrawers, kLoadLightingTable, kClearLightingTable, kEnableFlashlight, kDisableFlashlight, kRefreshInventory, kSelectDisc, kSetHelp,
 	            kTowerButtons, kDoorSymbols, kSetSoundProfile, kCandlePins, kPlanetRings, kVaultLock, kTreasureKeys, kTreasureGear, kTreasureWinch, kWatchWinch, kEndGame, kEnableTorch, kShowCompass, kSetViewVisibility, kTempleCylinders, kSliderLock, kRockPieces, kTrunkTray, kSetMapPause, kSetMapUpdate, kWinslowCrate, kCountFreightFiles, kOverlayWallMap, kTelescopeDials, kTelescopeView,
-	            kCuckooClock, kFinalEncounter, kWindowShutters, kPipeValves, kAntechamberBars, kSetDrag };
+	            kCuckooClock, kFinalEncounter, kWindowShutters, kPipeValves, kAntechamberBars, kSetDrag, kSantiniSolitaire };
 	Kind kind;
 	Common::String media;
 	uint16 first = 0;

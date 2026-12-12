@@ -1519,3 +1519,11 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 
 - P20 è il pacchetto grafico dell'apparecchio di ascolto. Cinque BBM corrispondono alle sovrapposizioni sciolte C22Z1A–E. Il percorso distribuito usa il segnale d'inventario di C22C/C22N3, P20_PLT1.WAV e il ramo degli occhiali. Il comando 20 è assente anche dalla tabella del dispatcher nel PE italiano.
 - I modi 7 e 48 hanno superato rilevamento, raccolta del disco, uso nell'apparecchio e passaggio a C23C con il filmato originale. Log in `%TEMP%/blackdahlia-tests-eb457157da2d48db87fa7463aee705da`. La matrice degli enigmi e le note AGES documentano la corrispondenza delle risorse e gli indirizzi.
+
+## P78 nella scrivania di Santini
+
+- C33A apre il dettaglio della scrivania e il comando AGES 78 carica il solitario da `P3A/PUZZLE/P78/PUZZLE.PL`. I pioli si spostano tra fori liberi e mucchio. La disposizione riparte da quella originale alla riapertura. Il rientro ridisegna `c33z3.pcx`.
+- Compilazione MSVC in un albero ScummVM separato. Il modo 215 verifica l'apertura dal gestore del panorama, le maschere, il rifiuto dei fori occupati, il mucchio pieno e il ripristino del dettaglio. Il test desktop di modo 216 ha verificato trascinamento e clic, entrambi i suoni sul mixer, il ritorno alla scrivania e il ripristino della disposizione iniziale. Log desktop in `%TEMP%/blackdahlia-live-cursor-2oqf8b_s/cursor.log`.
+- Rilevamento e modi 7, 34, 39, 144 e 215 superati. Log in `%TEMP%/blackdahlia-tests-7ff7b8688a914f8d98d4440f22738ff1`.
+- Sulla build del checkpoint pubblicato sono stati ripetuti rilevamento, modi 7 e 215 e test desktop con i due suoni. Log in `%TEMP%/blackdahlia-tests-e971dda88f3c417a9cd2bf7bef66357b` e `%TEMP%/blackdahlia-live-cursor-sd5fkzla`.
+- Per riprendere, prova il percorso da un salvataggio prima di C33A e confronta puntatore e audio con l'originale in esecuzione. Le semantiche della routine italiana e le risorse sono documentate nelle note AGES.

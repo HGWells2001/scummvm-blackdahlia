@@ -1143,6 +1143,11 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 				pending.actions.push_back(AgesEntryAction{AgesEntryAction::kOverlayWallMap, {}});
 			else if (command == 77 && !argument && block.name.equalsIgnoreCase("window_of_opportunity"))
 				pending.actions.push_back(AgesEntryAction{AgesEntryAction::kFinalEncounter, {}});
+			else if (command == 78 && !argument) {
+				pending.actions.push_back({AgesEntryAction::kSantiniSolitaire, {}});
+				if (call)
+					suspend = {AgesCall::kCommand, pc->offset, init.offset, command, choiceEnd};
+			}
 			else if (command == 76 && argument == 251) {
 				pending.actions.push_back({AgesEntryAction::kCuckooClock, {}, argument});
 				if (call)

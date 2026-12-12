@@ -66,6 +66,7 @@ fixtures.add_argument("--winslow-crate", action="store_true", help="test all 19 
 fixtures.add_argument("--winslow-crate-save", type=pathlib.Path, help="walk to P59 from a T03/N2 save after reading the baggage chart")
 fixtures.add_argument("--tower-panels", action="store_true", help="test hover, clicks and the solution of the P35 tower panels")
 fixtures.add_argument("--santini-report", action="store_true", help="test the overlapping hotspots and three pages of Santini's report")
+fixtures.add_argument("--santini-solitaire", action="store_true", help="test P78 pegs, pile and return to the desk")
 fixtures.add_argument("--compass-save", type=pathlib.Path, help="check the compass and camera rotation from checkpoint 063 or 059")
 fixtures.add_argument("--graveyard-grate-save", type=pathlib.Path, help="click the upper C39B grate from checkpoint 061")
 fixtures.add_argument("--candle-pins", action="store_true", help="solve the original P36 candle pins with the mouse")
@@ -86,7 +87,7 @@ work = pathlib.Path(tempfile.mkdtemp(prefix="blackdahlia-live-cursor-"))
 ini, log = work / "scummvm.ini", work / "cursor.log"
 shortcut = "blackdahlia_hotkey_2=k\n" if args.office_cabinet else ""
 initial_volume = "music_volume=128\n" if args.music_slider else ""
-if args.slider_solution:
+if args.slider_solution or args.santini_solitaire:
     initial_volume = "music_volume=0\nspeech_volume=0\nsfx_volume=192\n"
 scummvm_menu_config = "gui_saveload_chooser=list\n" if args.scummvm_menu_save else ""
 ini.write_text(
@@ -106,6 +107,9 @@ env = dict(os.environ, SDL_AUDIODRIVER="dummy")
 if args.slider_solution:
     slider_audio = work / "slider-audio.raw"
     env.update(SDL_AUDIODRIVER="disk", SDL_DISKAUDIOFILE=str(slider_audio))
+if args.santini_solitaire:
+    solitaire_audio = work / "solitaire-audio.raw"
+    env.update(SDL_AUDIODRIVER="disk", SDL_DISKAUDIOFILE=str(solitaire_audio))
 startup = "--boot-param=67"
 ready = "loaded detail c01z1a.pcx"
 if args.telegram_save:
@@ -213,6 +217,9 @@ elif args.tower_panels:
 elif args.santini_report:
     startup = "--boot-param=203"
     ready = "loaded detail c31z0"
+elif args.santini_solitaire:
+    startup = "--boot-param=216"
+    ready = "opened C33A desk detail"
 elif args.slider_code or args.slider_solution:
     startup = "--boot-param=195"
     ready = "movie e09mid.smk displayed"
@@ -223,6 +230,7 @@ elif args.text_prompt:
     ready = "entered fixed view N6" if style == 2 else prompt
 trace_input = (args.text_prompt == "phone" or args.scene_labels or args.crypt_object
                or args.music_slider or args.winslow_crate or args.winslow_crate_save or args.slider_solution
+               or args.santini_solitaire
                or startup == "--boot-param=67")
 debug_level = 2 if trace_input else 1
 with (work / "engine-stdout.txt").open("wb") as console:
@@ -739,6 +747,53 @@ try:
                 assert any(recorded.read(sound_end - sound_start)), "P46 emitted no sound during the first slide"
         method = "accepted the original code" if args.slider_code else "was solved with the mouse"
         print(f"P46 {method} and opened the next scripted detail.")
+    elif args.santini_solitaire:
+        desk_board = (470, 230)
+        peg, hole, pile = (111, 248), (279, 352), (205, 430)
+
+        def board_picture():
+            return capture().crop((*position(85, 95), *position(407, 462)))
+
+        move(570, 200)
+        desk = board_picture()
+        click(*desk_board)
+        wait_for(lambda: "opened original P78" in content())
+        move(570, 200)
+        initial = board_picture()
+        move(*peg)
+        u.mouse_event(0x0002, 0, 0, 0, 0)
+        move(*hole)
+        assert ImageChops.difference(initial, board_picture()).getbbox(), "P78 peg did not leave its hole"
+        hole_sound_start = solitaire_audio.stat().st_size
+        u.mouse_event(0x0004, 0, 0, 0, 0)
+        wait_for(lambda: "P78 placed peg at 5, pile 1" in content())
+        time.sleep(0.65)
+        hole_sound_end = solitaire_audio.stat().st_size
+        click(214, 348)  # Pick up the peg now drawn in hole 5.
+        pile_sound_start = solitaire_audio.stat().st_size
+        click(*pile)
+        move(570, 200)
+        wait_for(lambda: "P78 placed peg at 10, pile 2" in content())
+        time.sleep(0.65)
+        pile_sound_end = solitaire_audio.stat().st_size
+        assert ImageChops.difference(initial, board_picture()).getbbox()
+        click(38, 255)
+        wait_for(lambda: "restored the C33A detail after P78" in content())
+        move(570, 200)
+        assert ImageChops.difference(desk, board_picture()).getbbox() is None
+        click(*desk_board)
+        wait_for(lambda: content().count("opened original P78") == 2)
+        move(570, 200)
+        assert ImageChops.difference(initial, board_picture()).getbbox() is None
+        key(0x1B)
+        wait_for(lambda: content().count("restored the C33A detail after P78") == 2)
+        key(0x1B)
+        assert p.wait(timeout=8) == 0
+        with solitaire_audio.open("rb") as recorded:
+            for start, end in ((hole_sound_start, hole_sound_end), (pile_sound_start, pile_sound_end)):
+                recorded.seek(start)
+                assert end > start and any(recorded.read(end - start)), "P78 placement emitted no sound"
+        print("P78 mouse transfers, both placement sounds, return and initial layout on reopening passed.")
     elif args.santini_report:
         def loaded(page):
             return content().lower().count(f"loaded detail {page}.pcx")

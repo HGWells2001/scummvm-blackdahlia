@@ -235,3 +235,5 @@
 - Dopo modifiche alla presentazione dei filmati IAVF esegui il modo 74 con almeno 420 secondi, anche con `-OriginalVideo`. Il collaudo richiede CIN413C completo, il nero prima del primo fotogramma di CIN414A a 11.600 ms, tutti i 968 fotogrammi e l'ingresso in E14/N1.
 
 - Dopo modifiche allo spago o al timer in T03 esegui i modi 82 e 83. Il collaudo preme Usa con il tempo di gioco di una partita ripresa e richiede tutti i 237 fotogrammi di JP5T3B. Abbina il modo 20 per il ripristino e il modo 81 per l'accesso al vagone bagagli.
+
+- Il modo 215 verifica P78, l'accesso dal panorama C33A, i trasferimenti tra fori e mucchio e il ripristino del dettaglio. Usa il modo 216 tramite `python tools/test-document-cursor.py SCUMMVM_EXE GAME_DATA surfacesdl --santini-solitaire` per provare gli stessi comandi col mouse e verificare il reset alla riapertura. Abbina 34 e 39 dopo modifiche ai dettagli.

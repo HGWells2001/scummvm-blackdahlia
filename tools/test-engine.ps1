@@ -187,6 +187,12 @@ foreach ($mode in $Modes) {
             throw "The direct C10B defeat did not play the walk and the loss film. Logs: $testDirectory"
         }
     }
+    if ($mode -eq 215) {
+        $solitaire = Get-Content -LiteralPath $log -Raw
+        if ($solitaire -notmatch '(?s)opened C33A desk detail.*verified P78 masks, peg transfers, occupied holes and full pile.*restored the C33A detail after P78') {
+            throw "P78 did not complete the original AGES call and restore the desk. Logs: $testDirectory"
+        }
+    }
     Write-Output "Mode $mode passed."
     if ($mode -eq 20) {
         $startupLog = Join-Path $testDirectory 'saved-startup.log'

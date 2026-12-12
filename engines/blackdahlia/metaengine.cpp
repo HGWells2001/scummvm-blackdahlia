@@ -562,6 +562,7 @@ private:
 	bool showWindowShutter(Common::FSDirectory &data, const Common::Path &section, AgesFlags &flags,
 	                       uint16 window, uint16 resultFlag, bool verifyOnly);
 	bool verifySantiniShutters(Common::FSDirectory &data, const AgesPanorama *arrival = nullptr);
+	bool showSantiniSolitaire(Common::FSDirectory &data, const Common::Path &section, bool verifyOnly);
 	bool verifyGraveyardTunnels(Common::FSDirectory &data, const AgesPanorama *arrival = nullptr, AgesPanorama *departure = nullptr);
 	bool verifySantiniRoute(Common::FSDirectory &data, AgesPanorama &departure);
 	bool verifyGraveyardAntechamber(Common::FSDirectory &data, const AgesPanorama &arrival, AgesPanorama &departure);
@@ -3781,6 +3782,12 @@ bool BlackDahliaEngine::showScriptDetail(Common::FSDirectory &data, const Common
 		return false;
 	Common::Array<Common::Rect> exits;
 	Common::Array<uint> interactive;
+	using Action = AgesEntryAction;
+	const auto solitaireReturn = [](const Common::Array<Action> &actions, uint first) {
+		return actions.size() == first + 3 && actions[first].kind == Action::kBlackPalette &&
+		       actions[first + 1].kind == Action::kClearScreen && actions[first + 1].first == 0 &&
+		       actions[first + 2].kind == Action::kRestoreDetail;
+	};
 	for (uint i = 0; i < detail.events.size(); ++i) {
 		AgesFlags flags = _flags;
 		AgesSceneFlags sceneFlags = _sceneFlags;
@@ -3791,8 +3798,10 @@ bool BlackDahliaEngine::showScriptDetail(Common::FSDirectory &data, const Common
 			if (leave.actions.size() == 1 && leave.actions[0].kind == AgesEntryAction::kCloseDetail) {
 				exits.push_back(bounds);
 				interactive.push_back(i);
-			} else if (leave.actions.size() == 2 && leave.actions[0].kind == AgesEntryAction::kOpenDetail &&
-			           leave.actions[1].kind == AgesEntryAction::kRestoreDetail)
+			} else if (solitaireReturn(leave.actions, 1) && leave.actions[0].kind == Action::kSantiniSolitaire)
+				interactive.insert_at(0, i); // The detail's broad exit overlaps the board.
+			else if (leave.actions.size() == 2 && leave.actions[0].kind == Action::kOpenDetail &&
+			         leave.actions[1].kind == Action::kRestoreDetail)
 				interactive.push_back(i);
 		}
 	}
@@ -3848,11 +3857,12 @@ bool BlackDahliaEngine::showScriptDetail(Common::FSDirectory &data, const Common
 		AgesSceneFlags scenes = _sceneFlags;
 		AgesEntryResult result;
 		AgesCall call;
-		if (!script.executeViewEvent(detail, index, flags, scenes, result, &call) || result.view || !result.script.empty() ||
-		    !result.actions.empty() || call.kind != AgesCall::kDetail)
+		if (!script.executeViewEvent(detail, index, flags, scenes, result, &call) || result.view || !result.script.empty())
 			return false;
-		const auto *child = script.findDetail(call.target);
-		if (!child)
+		const auto *child = call.kind == AgesCall::kDetail ? script.findDetail(call.target) : nullptr;
+		const bool solitaire = call.kind == AgesCall::kCommand && call.target == 78 && result.actions.size() == 1 &&
+		                       result.actions[0].kind == AgesEntryAction::kSantiniSolitaire;
+		if (!solitaire && (!child || !result.actions.empty()))
 			return false;
 		const uint originalNoteCount = _notebook.size();
 		AgesFlags originalFlags = Common::move(_flags);
@@ -3862,10 +3872,13 @@ bool BlackDahliaEngine::showScriptDetail(Common::FSDirectory &data, const Common
 		byte palette[256 * 3];
 		_system->getPaletteManager()->grabPalette(palette, 0, 256);
 		Image::PCXDecoder background;
-		if (!showScriptDetail(data, section, script, *child, testClick, depth + 1) ||
-		    !script.resumeCall(detail, call, _flags, _sceneFlags, result) || result.view || !result.script.empty() ||
-		    result.actions.size() != 1 || result.actions[0].kind != AgesEntryAction::kRestoreDetail ||
-		    !loadSceneImage(data, section.appendComponent(result.actions[0].media), background) ||
+		const bool opened = solitaire ? showSantiniSolitaire(data, section, testClick != nullptr) :
+		                   showScriptDetail(data, section, script, *child, testClick, depth + 1);
+		const bool resumed = opened && script.resumeCall(detail, call, _flags, _sceneFlags, result);
+		const bool restore = solitaire ? solitaireReturn(result.actions, 0) :
+		                     result.actions.size() == 1 && result.actions[0].kind == Action::kRestoreDetail;
+		if (!resumed || !restore || result.view || !result.script.empty() ||
+		    !loadSceneImage(data, section.appendComponent(result.actions.back().media), background) ||
 		    background.getSurface()->w != image->w || background.getSurface()->h != image->h) {
 			_flags = Common::move(originalFlags);
 			_sceneFlags = Common::move(originalScenes);
@@ -3879,8 +3892,12 @@ bool BlackDahliaEngine::showScriptDetail(Common::FSDirectory &data, const Common
 		restored.copyFrom(*background.getSurface());
 		image = restored.surfacePtr();
 		_system->getPaletteManager()->setPalette(background.getPalette());
+		if (solitaire)
+			_system->fillScreen(0);
 		_system->copyRectToScreen(image->getPixels(), image->pitch, origin.x, origin.y, image->w, image->h);
 		_system->updateScreen();
+		if (solitaire)
+			debug(1, "Black Dahlia: restored the C33A detail after P78");
 		return true;
 	};
 	const auto exitsAt = [&](const Common::Point &point) {
@@ -3893,6 +3910,8 @@ bool BlackDahliaEngine::showScriptDetail(Common::FSDirectory &data, const Common
 	_system->fillScreen(0);
 	_system->copyRectToScreen(image->getPixels(), image->pitch, origin.x, origin.y, image->w, image->h);
 	_system->updateScreen();
+	if (detail.name.equalsIgnoreCase("c33z3"))
+		debug(1, "Black Dahlia: opened C33A desk detail");
 	if (testClick) {
 		if (!updateCursor(*testClick))
 			return false;
@@ -5876,6 +5895,7 @@ static bool isPanoramaDocumentCall(const AgesScript &script, const AgesCall &cal
 	                  detail->name.equalsIgnoreCase("newspaper") || detail->name.equalsIgnoreCase("dresser_lock") ||
 	                  isOfficeCabinetDetail(*detail) || isCryptObjectDetail(*detail) ||
 	                  detail->name.equalsIgnoreCase("floorboard") || detail->name.equalsIgnoreCase("baseboard") ||
+	                  detail->name.equalsIgnoreCase("c33z3") ||
 	                  detail->name.equalsIgnoreCase("ashes") || detail->name.equalsIgnoreCase("cart_closeup") ||
 	                  detail->name.equalsIgnoreCase("vase_mid") || detail->name.equalsIgnoreCase("armoir") ||
 	                  detail->name.equalsIgnoreCase("safe") || detail->name.equalsIgnoreCase("seal_puzzle") ||
@@ -16406,6 +16426,191 @@ bool BlackDahliaEngine::showAntechamberBars(Common::FSDirectory &data, const Com
 	return !shouldQuit();
 }
 
+bool BlackDahliaEngine::showSantiniSolitaire(Common::FSDirectory &data, const Common::Path &section, bool verifyOnly) {
+	const auto pack = section.join("PUZZLE/P78/PUZZLE.PL");
+	Common::ScopedPtr<Common::SeekableReadStream> backgroundFile(openPuzzleMember(data, pack, "P78_BG.PCX"));
+	Image::PCXDecoder background;
+	if (!backgroundFile || !background.loadStream(*backgroundFile) ||
+	    background.getSurface()->w != 600 || background.getSurface()->h != 452)
+		return false;
+
+	constexpr int kHoleCount = 10;
+	constexpr int kPile = kHoleCount;
+	Graphics::ManagedSurface pegs[kHoleCount], holes[kHoleCount], piles[kHoleCount + 1], carried, pileMask;
+	const auto loadSprite = [&](const Common::String &name, Graphics::ManagedSurface &sprite) {
+		Common::ScopedPtr<Common::SeekableReadStream> member(openPuzzleMember(data, pack, name));
+		return member && loadPaddedPbm(*member, sprite);
+	};
+	if (!loadSprite("P78_M.BBM", carried) || !loadSprite("P78_BALL.BBM", pileMask))
+		return false;
+	for (int i = 0; i < kHoleCount; ++i) {
+		if (!loadSprite(Common::String::format("P78_P%d.BBM", i), pegs[i]) ||
+		    !loadSprite(Common::String::format("P78_HS%d.BBM", i), holes[i]))
+			return false;
+	}
+	for (int i = 0; i <= kHoleCount; ++i) {
+		if (!loadSprite(Common::String::format("P78_S%d.BBM", i), piles[i]))
+			return false;
+	}
+
+	// Initial occupancy, empty-hole masks and occupied pegs (Italian PE 0x499a00–0x499ac7).
+	bool occupied[kHoleCount] = {true, true, true, true, true, false, true, true, true, true};
+	const Common::Point holePositions[kHoleCount] = {
+		{144, 233}, {193, 192}, {189, 273}, {257, 138}, {248, 233},
+		{240, 321}, {333, 86}, {326, 187}, {316, 287}, {304, 375}
+	};
+	const Common::Point pegPositions[kHoleCount] = {
+		{69, 217}, {124, 165}, {120, 263}, {194, 94}, {184, 213},
+		{174, 320}, {280, 13}, {275, 149}, {262, 279}, {247, 388}
+	};
+	const Common::Point origin(20, 15), pilePosition(80, 350), pileHitPosition(100, 328);
+	const Common::Rect leftExit(20, 15, 80, 480), rightExit(409, 15, 469, 480);
+	int pileCount = 1;
+	int source = -1;
+	const auto opaqueAt = [](const Graphics::ManagedSurface &sprite, const Common::Point &pos) {
+		return Common::Rect(sprite.w, sprite.h).contains(pos) && *static_cast<const byte *>(sprite.getBasePtr(pos.x, pos.y)) != 255;
+	};
+	const auto targetAt = [&](const Common::Point &pos) {
+		const auto local = pos - origin;
+		for (int i = 0; i < kHoleCount; ++i) {
+			if (opaqueAt(occupied[i] ? pegs[i] : holes[i], local - (occupied[i] ? pegPositions[i] : holePositions[i])))
+				return i;
+		}
+		return opaqueAt(pileMask, local - pileHitPosition) ? kPile : -1;
+	};
+	const auto pick = [&](int target) {
+		if (source >= 0 || target < 0 || (target == kPile ? pileCount == 0 : !occupied[target]))
+			return false;
+		source = target;
+		if (target == kPile)
+			--pileCount;
+		else
+			occupied[target] = false;
+		return true;
+	};
+	const auto put = [&](int target) {
+		if (source < 0 || target < 0 || (target != kPile && occupied[target]))
+			return false;
+		if (target == kPile)
+			++pileCount;
+		else
+			occupied[target] = true;
+		source = -1;
+		return true;
+	};
+	if (verifyOnly) {
+		const int peg = targetAt(origin + Common::Point(91, 233));
+		const int hole = targetAt(origin + Common::Point(259, 337));
+		const int pile = targetAt(origin + Common::Point(185, 415));
+		if (peg != 0 || hole != 5 || pile != kPile || pick(hole) || !pick(peg) || put(1) ||
+		    put(-1) || !put(hole) || occupied[peg] || !occupied[hole] || !pick(hole) ||
+		    !put(pile) || pileCount != 2 || !pick(pile) || !put(peg) || pileCount != 1)
+			return false;
+		for (int i = 0; i < kHoleCount; ++i) {
+			if (occupied[i] && (!pick(i) || !put(kPile)))
+				return false;
+		}
+		if (pileCount != kHoleCount || !pick(kPile) || !put(hole) || pileCount != kHoleCount - 1)
+			return false;
+		debug(1, "Black Dahlia: verified P78 masks, peg transfers, occupied holes and full pile");
+		return true;
+	}
+
+	ScriptMouse mouse(data);
+	if (!mouse.showDefault())
+		return false;
+	Graphics::ManagedSurface screen(kWidth, kHeight, Graphics::PixelFormat::createFormatCLUT8());
+	const auto draw = [&](const Common::Point &position) {
+		screen.clear(0);
+		screen.blitFrom(*background.getSurface(), origin);
+		screen.transBlitFrom(piles[pileCount], origin + pilePosition, 255);
+		for (int i = 0; i < kHoleCount; ++i) {
+			if (occupied[i])
+				screen.transBlitFrom(pegs[i], origin + pegPositions[i], 255);
+		}
+		if (source >= 0) {
+			// P78_M has its grip near the upper right (0x435d09).
+			const Common::Point placed(CLIP<int>(position.x - 72, 20, 600 - carried.w),
+			                           CLIP<int>(position.y - 2, 15, 450 - carried.h));
+			screen.transBlitFrom(carried, placed, 255);
+		}
+		_system->copyRectToScreen(screen.getPixels(), screen.pitch, 0, 0, kWidth, kHeight);
+	};
+	Audio::SoundHandle effects;
+	const auto play = [&](const char *name) {
+		auto *member = openPuzzleMember(data, pack, name);
+		if (auto *wave = member ? Audio::makeWAVStream(member, DisposeAfterUse::YES) : nullptr) {
+			_mixer->stopHandle(effects);
+			_mixer->playStream(Audio::Mixer::kSFXSoundType, &effects, wave);
+		}
+	};
+	const auto isExit = [&](const Common::Point &pos) { return leftExit.contains(pos) || rightExit.contains(pos); };
+	_system->getPaletteManager()->setPalette(background.getPalette());
+	draw(_eventMan->getMousePos());
+	debug(1, "Black Dahlia: opened original P78 Santini solitaire");
+	Common::Point pressedAt;
+	bool picking = false;
+	bool closed = false;
+	while (!closed && !shouldQuit()) {
+		updateSceneMusic();
+		Common::Event event;
+		while (!closed && _eventMan->pollEvent(event)) {
+			switch (event.type) {
+			case Common::EVENT_LBUTTONDOWN:
+				picking = pick(targetAt(event.mouse));
+				if (picking) {
+					pressedAt = event.mouse;
+					draw(event.mouse);
+				}
+				break;
+			case Common::EVENT_LBUTTONUP: {
+				const bool justPicked = picking && event.mouse == pressedAt;
+				picking = false;
+				if (justPicked)
+					break;
+				const int target = targetAt(event.mouse);
+				if (put(target)) {
+					play(target == kPile ? "C33DROP.WAV" : "C33IN.WAV");
+					draw(event.mouse);
+					debug(2, "Black Dahlia: P78 placed peg at %d, pile %d", target, pileCount);
+				} else if (target < 0 && isExit(event.mouse)) {
+					closed = true;
+				}
+				break;
+			}
+			case Common::EVENT_MOUSEMOVE:
+				if (source >= 0)
+					draw(event.mouse);
+				break;
+			case Common::EVENT_FOCUS_LOST:
+				picking = false;
+				if (source >= 0) {
+					put(source);
+					draw(event.mouse);
+				}
+				break;
+			case Common::EVENT_RBUTTONUP:
+				closed = true;
+				break;
+			case Common::EVENT_KEYDOWN:
+				closed = event.kbd.keycode == Common::KEYCODE_ESCAPE;
+				break;
+			default:
+				break;
+			}
+		}
+		const auto pos = _eventMan->getMousePos();
+		const int target = targetAt(pos);
+		mouse.select(source >= 0 || (target == kPile ? pileCount > 0 : target >= 0 && occupied[target]) ? 9 :
+		             isExit(pos) ? 11 : 23);
+		mouse.advance(_system->getMillis());
+		_system->updateScreen();
+		_system->delayMillis(10);
+	}
+	_mixer->stopHandle(effects);
+	return !shouldQuit();
+}
+
 bool BlackDahliaEngine::verifySantiniShutters(Common::FSDirectory &data, const AgesPanorama *arrival) {
 	const auto section = readDiscSection(data, 5);
 	const Common::Path path("BDAHLIA/SCRIPT/C33A.AEX");
@@ -24341,6 +24546,34 @@ bool BlackDahliaEngine::runExtendedDiagnostics(Common::FSDirectory &data, int bo
 	} else if (bootMode == 144) {
 		if (!verifySantiniShutters(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare luci e imposte di C33A.");
+	} else if (bootMode == 215 || bootMode == 216) {
+		const auto section = readDiscSection(data, 5);
+		const Common::Path path("BDAHLIA/SCRIPT/C33A.AEX");
+		AgesScript script;
+		const bool loaded = !section.empty() && loadAgesScript(data, path, script);
+		const auto *detail = loaded ? script.findDetail(0x1d40) : nullptr;
+		const AgesPanorama arrival{path, section.appendComponent("C33S1B.PCX"), 0x1584, 540, 100};
+		const auto *room = loaded ? findView(script, &arrival, arrival.media) : nullptr;
+		const auto verify = [&]() {
+			if (!detail || !room)
+				return false;
+			const auto desk = Common::find_if(room->events.begin(), room->events.end(), [](const AgesEvent &event) {
+				return event.offset == 0x17b7;
+			});
+			ViewInteractionState state;
+			bool display = true;
+			if (desk == room->events.end() || !enterOfficeView(data, section, script, *room, state, display))
+				return false;
+			const uint index = desk - room->events.begin();
+			registerViewHotspot(script, *room, index, state);
+			const bool opened = supportsViewHotspot(script, *room, index) &&
+			                    runViewCalls(data, section, script, *room, index, state, {}, bootMode == 215, path);
+			_mixer->stopHandle(state.sound);
+			const Common::Point exit = kSceneHotspotOrigin + Common::Point(0, 100);
+			return opened && (bootMode == 216 || showScriptDetail(data, section, script, *detail, &exit, 0, 1));
+		};
+		if (!verify())
+			result = Common::Error(Common::kUnknownError, "Impossibile verificare il solitario di Santini.");
 	} else if (bootMode == 145) {
 		AgesPanorama museum, next;
 		if (loadGameState(64).getCode() != Common::kNoError || !consumeLoadedGame(data, museum) ||

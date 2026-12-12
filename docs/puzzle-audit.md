@@ -46,7 +46,7 @@ Il controllo ha incrociato le chiamate AGES con gli accessi dall'inventario, le 
 | P73 | Quadranti e oculare del telescopio | Modi 109/110 per coordinate, persistenza e bersaglio di storia; 208 per i filmati nascosti. Continuità 171. Restano il confronto dei quadranti, il trascinamento e gli altri tre bersagli. |
 | P76 | Orologio a cucù | Modo 113 per le lancette, il flag 251 e l'uscita. Continuità 171. Resta il trascinamento reale su desktop. |
 | P77 | Esiti del finale | Modi 114–118 per esiti e scadenza. Continuità 172 fino al finale vincente. Mouse con `--finale-save` fino al menu. Restano il confronto di tempi e aree degli esiti di sconfitta. |
-| P78 | Solitario triangolare di Santini | **Mancante.** C33A a `0x17d0` apre `c33z3` a `0x1d40`. Il suo hotspot a `0x1d71` invoca 78 a `0x1d8a`. Il PE italiano instrada da `0x407a65` a `0x435490` e apre il pacchetto di 36 risorse. `ages.cpp` non gestisce il comando 78. Lo script ripristina il dettaglio dopo la chiamata e il gestore AGES non legge un flag di vittoria. |
+| P78 | Solitario triangolare di Santini | C33A apre `c33z3`, il cui hotspot chiama il comando 78. Il modo 215 verifica la chiamata, le maschere, i fori occupati, il mucchio pieno e il ritorno. Il modo 216 ha verificato il mouse, i due suoni di posa e il ripristino della disposizione iniziale alla riapertura. |
 
 ## Interazioni di storia senza un ID di pacchetto dedicato
 
@@ -65,7 +65,7 @@ Il controllo ha incrociato le chiamate AGES con gli accessi dall'inventario, le 
 
 ## Priorità emerse
 
-1. Implementare P78 dal dettaglio di C33A, con regole, maschere, audio, uscita e ripristino della vista. Collaudare il percorso dal salvataggio precedente a C33A.
+1. Collaudare P78 in una partita continua dal salvataggio precedente a C33A e verificare puntatore e audio contro l'eseguibile originale in esecuzione.
 2. Eseguire soluzioni col mouse per P8, P68 e P76 e il ramo completo di P42. Ripetere le prove in una partita continua dove mancano.
 3. Verificare finestre di salvataggio, ripristino, errori e resa originale per ciascun enigma. La copertura attuale varia per interazione e per edizione.
 

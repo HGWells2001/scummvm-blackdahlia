@@ -610,3 +610,11 @@ Nel PE italiano con SHA256 `df9a2634e3f6403d37a019a28b2a16ea53e66fbbdbd1fb647fb2
 Il PE supera la soglia di cinque pixel nei rami da `0x42be67` a `0x42c4b0`. Il ciclo di disegno decrementa l'intervallo iniziale di 60 ms a `0x42c88d` e fa avanzare i fotogrammi di cinque pixel a `0x42c9f8–0x42ca01`. A `0x42cb05` riposiziona il puntatore. In ScummVM un trascinamento valido anima una cella e riallinea il puntatore quando il tasto è ancora premuto. Ogni scivolata riproduce MOVE e HIT. UNLOK accompagna la liberazione di un angolo e LOCK il suo riempimento.
 
 Nel selettore dell'inventario italiano, `0x408b22` riconosce la voce 35, `0x408b27` verifica il flag 248 e `0x408b4e` chiama P67 finché il meccanismo è chiuso. `candycane` riconosce l'ultima lettera a `0x431182` e imposta lo stesso risultato a `0x431198`. Poi l'inventario carica INV35. Il suo evento a `0x259b` permette di raccogliere la mappa, flag 149.
+
+## C33A e il solitario P78
+
+Il comando in `C33A.AEX` a `0x17d0` apre `c33z3` (`0x1d40`). Il suo hotspot a `0x1d71` invoca 78 senza argomenti a `0x1d8a`. Al ritorno, `0x1d95` azzera la tavolozza, `0x1d9b` pulisce lo schermo e `0x1daa` ripristina il dettaglio.
+
+Nel PE italiano il dispatcher `0x407a65` chiama `0x435490`. Le tabelle `0x499a00`, `0x499a28` e `0x499a78` forniscono rispettivamente occupazione iniziale, posizioni dei fori e posizioni dei pioli. La routine carica `P3A/PUZZLE/P78/PUZZLE.PL` (SHA-256 `54471c65172dd48e6ef30e9ca367d425b931916447b3f8b68db53df9ea35e601`). Usa il PCX di sfondo, dieci coppie di sprite per fori e pioli, undici stati del mucchio, il piolo durante il movimento e il bitmap di selezione del mucchio.
+
+Il prelievo dalla tavola è a `0x435a78`, quello dal mucchio a `0x435bbd`. La posa in un foro vuoto è a `0x435dbf` e usa `C33IN.WAV`. La posa nel mucchio a `0x435e72` usa `C33DROP.WAV`. Il filtro a `0x435d65` controlla soltanto l'occupazione della destinazione. Entrambi i rami di posa tornano al ciclo di input. Conteggio e occupazione sono locali alla finestra. Queste osservazioni vengono dal disassemblato statico del PE italiano.
