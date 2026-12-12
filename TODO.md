@@ -96,4 +96,4 @@
 
 - [ ] Confrontare con una riproduzione nativa il passaggio a CIN414A e gli altri intervalli di sola voce nei filmati IAVF. Il modo 74 verifica il nero prima della prima immagine, i fotogrammi completi e l'ingresso in E14/N1 su ScummVM.
 
-- [ ] Implementare P78, il solitario triangolare di Santini. Il dettaglio C33A/c33z3 invoca il comando 78 a 0x1d8a e ripristina la vista al ritorno. Verificare separatamente il ruolo delle nove risorse B0–B8 di P20, per cui il censimento non ha trovato una chiamata AGES. L'[audit degli enigmi](docs/puzzle-audit.md) registra prove e lacune per tutti i pacchetti numerati.
+- [ ] Implementare P78, il solitario triangolare di Santini. Il dettaglio C33A/c33z3 invoca il comando 78 a 0x1d8a e ripristina la vista al ritorno. L'[audit degli enigmi](docs/puzzle-audit.md) registra prove e lacune per tutti i pacchetti numerati, incluso il collegamento di P20 all'apparecchio di ascolto di C22C.

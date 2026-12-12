@@ -275,6 +275,10 @@ C26A/C26N0 ha un ACTIVE a `0x058b`. Il record `0x30` a `0x05a4` ha argomento 50 
 
 C22C/N2 ha un evento ACTIVE di mezzo secondo con sovrapposizione BBM e oggetto 124. C22C/N3 consuma il disco tramite USEITEM, imposta 304 e apre il percorso degli occhiali. L'inventario conserva i flag di ingresso del nodo durante la selezione degli oggetti.
 
+`P2C/PUZZLE/P20/PUZZLE.PL` appartiene all'apparecchio di ascolto di C22C. Decodificando i PBM con le rispettive palette, B0, B1, B3, B6 e B7 corrispondono nell'ordine a C22Z1A, C22Z1B, C22Z1C, C22Z1D e C22Z1E. Ciascuna coppia ha le stesse dimensioni e correlazione di luminosità superiore a 0,9976. I file sciolti usati dallo script hanno palette e pixel leggermente diversi. Nel pacchetto si vedono anche il vassoio e il disco come grafica separata.
+
+Il segnale d'inventario a `0x0ff0` in C22C/C22N3 imposta 304, azzera 124, compone C22Z1C.BBM a `0x1024` e riproduce P20_PLT1.WAV a `0x1042`. I gestori `turntable` e `hset_glasses` a `0x0e42` e `0x0ef7` selezionano le viste e le sovrapposizioni. Con 304 attivo, `glasses` a `0x0d51` entra nel ramo JP222C. Il PE italiano con SHA-256 `df9a2634e3f6403d37a019a28b2a16ea53e66fbbdbd1fb647fb29cde810c9c43` cerca i comandi nella tabella a `0x4075d8` tramite `0x407745`. Il valore 20 è assente e raggiungerebbe l'uscita predefinita a `0x407c9c`. La scena distribuita usa direttamente AGES e i BBM sciolti.
+
 Nel PE Windows della variante documentata, i comandi AGES 102, 103, 104 e 106 passano rispettivamente da `0x407ab8` a `0x40da78`, `0x407aeb` a `0x40dae4`, `0x407afb` a `0x40db10` e `0x407b57` a `0x40dc30`. C23C usa la tabella C23.LTB di 32 livelli e maschere FLITE da 92×92. Il livello 31 è l'ambiente. Il modo 48 verifica l'installazione delle sei maschere e il trasferimento. La cadenza corrente di 65 ms è provvisoria.
 
 ### Mappe di CD3

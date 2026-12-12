@@ -1514,3 +1514,8 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - La [matrice del collaudo](docs/puzzle-audit.md) copre i 35 identificatori delle directory PUZZLE e le interazioni di storia senza pacchetto dedicato. Il comando `tools/census-ages.py --commands` elenca 242 chiamate nei 122 script, con 48 identificatori distinti.
 - La lacuna confermata è P78. C33A apre il dettaglio a 0x17d0 e invoca il minigioco a 0x1d8a. Il PE italiano instrada da 0x407a65 a 0x435490. Il porting non ha il gestore 78. P20 contiene nove BBM e va ancora ricondotto a un chiamante.
 - La build Windows separata ha superato rilevamento, avvio da salvataggio e 21 modi rieseguiti. La matrice collega i log e indica per ogni caso la prova documentata, con le lacune di input e fedeltà ancora aperte.
+
+## Identificazione di P20 in C22C
+
+- P20 è il pacchetto grafico dell'apparecchio di ascolto. Cinque BBM corrispondono alle sovrapposizioni sciolte C22Z1A–E. Il percorso distribuito usa il segnale d'inventario di C22C/C22N3, P20_PLT1.WAV e il ramo degli occhiali. Il comando 20 è assente anche dalla tabella del dispatcher nel PE italiano.
+- I modi 7 e 48 hanno superato rilevamento, raccolta del disco, uso nell'apparecchio e passaggio a C23C con il filmato originale. Log in `%TEMP%/blackdahlia-tests-eb457157da2d48db87fa7463aee705da`. La matrice degli enigmi e le note AGES documentano la corrispondenza delle risorse e gli indirizzi.

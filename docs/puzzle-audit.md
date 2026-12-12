@@ -20,7 +20,7 @@ Il controllo ha incrociato le chiamate AGES con gli accessi dall'inventario, le 
 | P11 | Cassaforte di Winslow | Modo 40 per apertura, fascicolo e lasciapassare; continuità 133 fino a C12B. Resta il confronto visivo completo. |
 | P14 | Cassetta di legno dell'inventario | Modo 178 per controlli mascherati, chiusura e raccolte separate. Modi 34 e 39 per l'uso dei due oggetti; continuità 132. Restano cadenza e suoni della ruota. |
 | P15 | Serratura della cassettiera di Louie | Modi 33 e 34 per rifiuto, apertura e dente. Mouse con `--dresser-key`, incluso l'annullamento. Continuità 132. |
-| P20 | Pacchetto di nove BBM | Risorse B0–B8 in `P2C/PUZZLE/P20/PUZZLE.PL`. Nessun comando 20 nel corpus AEX e nessun percorso identificato nell'audit. L'uso originale e l'eventuale accesso nativo restano da accertare. |
+| P20 | Apparecchio di ascolto di C22C | Cinque BBM del pacchetto corrispondono alle sovrapposizioni sciolte C22Z1A–E. C22C usa il suono P20_PLT1 e gestisce disco, piatto e occhiali direttamente in AGES. Il comando 20 è assente dagli script e dal dispatcher del PE italiano. Modi 48 e 137 per il percorso fino a C23C. |
 | P21 | Tavola e cassetti del museo | Modi 49 e 197 per reset, sequenza, accesso all'inventario e prosecuzione. Continuità 137 fino a C30A. |
 | P22 | Sigillo | Modo 44 e continuità 136 per soluzione e trasferimento C24B → C22B. Resta il confronto visivo. |
 | P26 | Piegatura dell'invito | Mouse con `--invitation-save` per soluzione, annullamento, pieghe ampie e riapertura; modo 20 per persistenza. Resta il confronto delle collisioni fra lembi. L'ID P26 si riferisce qui al pacchetto dell'invito. |
@@ -66,9 +66,8 @@ Il controllo ha incrociato le chiamate AGES con gli accessi dall'inventario, le 
 ## Priorità emerse
 
 1. Implementare P78 dal dettaglio di C33A, con regole, maschere, audio, uscita e ripristino della vista. Collaudare il percorso dal salvataggio precedente a C33A.
-2. Identificare l'eventuale chiamante di P20 nel PE italiano prima di attribuirgli un enigma mancante.
-3. Eseguire soluzioni col mouse per P8, P68 e P76 e il ramo completo di P42. Ripetere le prove in una partita continua dove mancano.
-4. Verificare finestre di salvataggio, ripristino, errori e resa originale per ciascun enigma. La copertura attuale varia per interazione e per edizione.
+2. Eseguire soluzioni col mouse per P8, P68 e P76 e il ramo completo di P42. Ripetere le prove in una partita continua dove mancano.
+3. Verificare finestre di salvataggio, ripristino, errori e resa originale per ciascun enigma. La copertura attuale varia per interazione e per edizione.
 
 ## Regressioni rieseguite
 
