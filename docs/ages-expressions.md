@@ -472,6 +472,8 @@ Le tracce `0 11 5 19 2 7 3 17 2 15` e `0 7 1 12 6 1 10` verificano rispettivamen
 
 Con CIN5T5A e 247, T01 entra a `0x25dd`. Dopo i tre argomenti di Alice a `0x26d3`, `0x26ff` e `0x2727`, la visita successiva a `0x2756` riproduce AC5T1PA e CIN5T1B1 e passa a CD5B. L01 apre il telefono a `0x136b`. Il ramo Polizia imposta 64. ABC Trasporti richiede RC5L2IC2 e imposta 62.
 
+Il dettaglio `phone_code` associa `L01S2.SMK` all'attesa di Jim con la cornetta. Il suo INIT chiama a `0x138f` il blocco esterno `0x1561`, che riproduce `JP5L1A` mentre Jim si avvicina. Il motore esegue questo INIT prima di mostrare l'attesa. Il modo 89 verifica l'ordine per entrambe le chiamate, seguite dalle rispettive conversazioni e da `TO5L1IE` quando Jim riaggancia.
+
 Le varianti 7 e 8 nella tabella delle mappe Windows si trovano a `0x496fd0` e `0x497144`. La prima usa WMAP5A.PCX a 500×450. La seconda usa WMAP5B.PCX e un'animazione 56×76 a (0, 235), con gli indicatori 60–66 e quattro foto. WMAP11 aggiorna i flag 361–365 prima di restituire il controllo al chiamante.
 
 ### Spedizione L02

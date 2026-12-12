@@ -1535,3 +1535,8 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - Rilevamento e modi 7, 92 e 211 riusciti sulla build MSVC Release x64 del checkpoint. Il test desktop da T03/N2 verifica entrambe le immagini del perno in mano, le due viste interne, il blocco della piastra e l'inserimento della maniglia per trascinamento. Il filmato JP5T3E arriva a tutti i 427 fotogrammi. Log in `%TEMP%/blackdahlia-tests-ef191bab418c40e188228a9ef9bad6cc` e `%TEMP%/blackdahlia-live-cursor-esdtyk0p`. La build precedente fallisce il controllo del perno verticale nel log `%TEMP%/blackdahlia-live-cursor-tawpi5uy`.
 - Anche il test desktop dal modo 173 ha completato il trascinamento e JP5T3E. Log in `%TEMP%/blackdahlia-live-cursor-pqh2mntm`.
 - Per riprendere, confrontare con l'eseguibile italiano in esecuzione le combinazioni dei pezzi fuori dai percorsi verificati. Le note AGES registrano gli indirizzi e le sequenze del tracciamento.
+
+## Ordine dei filmati al telefono dell'albergo L01
+
+- Il dettaglio `phone_code` riproduce prima `JP5L1A` dall'INIT a `0x138f`, mentre Jim si avvicina. Poi mostra `L01S2`, con Jim in attesa. Il modo 89 controlla la sequenza fino a quando Jim riaggancia, sia per la Polizia sia per ABC Trasporti.
+- La regressione respinge l'ordine della build precedente nel log `%TEMP%/blackdahlia-tests-881c49735f7c43a88cb612e656f7fa20/mode-89.log`. I log della build Windows corretta sono in `%TEMP%/blackdahlia-tests-728034bf19e14b529814a22ecc14ecc6`.

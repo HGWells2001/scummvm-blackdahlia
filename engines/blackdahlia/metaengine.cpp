@@ -5122,6 +5122,9 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 		return true;
 	};
 	bool closed = false;
+	// The hotel phone's INIT plays Jim approaching before the waiting view.
+	if (phoneCode && !apply(init, closed, flags))
+		return false;
 	if (retainedFrame && !grabOpening(*retainedFrame))
 		return false;
 	if (document.name.equalsIgnoreCase("mug_book") && !grabOpening(Common::Point(20, 14)))
@@ -5155,7 +5158,7 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 				return false;
 		}
 	}
-	if (!apply(init, closed, flags)) {
+	if (!phoneCode && !apply(init, closed, flags)) {
 		debug(1, "Black Dahlia: could not apply document INIT for %s", document.name.c_str());
 		return false;
 	}

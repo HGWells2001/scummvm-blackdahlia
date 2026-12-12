@@ -193,6 +193,15 @@ foreach ($mode in $Modes) {
             throw "P78 did not complete the original AGES call and restore the desk. Logs: $testDirectory"
         }
     }
+    if ($mode -eq 89) {
+        $phoneLog = Get-Content -LiteralPath $log -Raw
+        $phoneMovies = [regex]::Matches($phoneLog, '(?i)movie (jp5l1a\.ssk|l01s2\.smk|to5l1i[cde]\.ssk) displayed [^\r\n]+ completed') |
+            ForEach-Object { $_.Groups[1].Value.ToLowerInvariant() }
+        $expectedPhoneMovies = 'jp5l1a.ssk,l01s2.smk,to5l1ic.ssk,to5l1ie.ssk,jp5l1a.ssk,l01s2.smk,to5l1id.ssk,to5l1ie.ssk'
+        if (($phoneMovies -join ',') -ne $expectedPhoneMovies) {
+            throw "The L01 approach, waiting view, call and hang-up did not play in order. Logs: $testDirectory"
+        }
+    }
     Write-Output "Mode $mode passed."
     if ($mode -eq 20) {
         $startupLog = Join-Path $testDirectory 'saved-startup.log'
