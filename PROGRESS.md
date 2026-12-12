@@ -1502,3 +1502,9 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - La prova Windows con SDL Surface ha respinto una collisione, catturato un fotogramma intermedio e verificato il riallineamento del puntatore dopo un trascinamento breve. Ha eseguito 63 spostamenti con entrambi i suoni degli angoli e misurato un segnale PCM durante il primo trascinamento con musica e voci a zero. JP409A ha riprodotto tutti i 110 fotogrammi e il dettaglio E09MID1 tutti i 75. Il codice blockhead ha riprodotto lo stesso seguito. Log in `%TEMP%/blackdahlia-live-cursor-0t6lba58` e `%TEMP%/blackdahlia-live-cursor-0vekppcz`.
 - Compilazione MSVC Release x64, rilevamento, avvio da salvataggio e modi 7, 20 e 194 riusciti. Log in `%TEMP%/blackdahlia-tests-483b00b994c3472b90e6f33f66ba7787`.
 - Restano il confronto a schermo col gioco italiano e il ruolo delle quattro risorse P46_H. Indirizzi e campioni sono in docs/ages-expressions.md. La spedizione standard resta da ripetere da una copia del checkpoint .053 nella partita normale.
+
+## Sconfitta diretta dal panorama C10B/N1
+
+- Nell'edizione italiana l'hotspot di N1 a 0x0adc ricentra il panorama, esegue C10W14, ferma C10MUS, riproduce JP110E5 e trasferisce al blocco loose a 0x1045. L'INIT di loose rimuove il mirino 24 e chiude la partita.
+- Il modo 213 proietta l'area originale del panorama e invia gli eventi del mouse. Verifica che il ramo termini senza trasferimento e che non venga impostato il flag 121. Il test richiede tutti i 35 fotogrammi di C10W14 e i 345 di JP110E5. Resta la prova del ritorno al menu e del recupero del salvataggio durante la partita continua.
+- Compilazione MSVC Release x64, rilevamento, avvio da salvataggio, modi 7, 20 e 213 riusciti. Log in `%TEMP%/blackdahlia-tests-ac74e89c74914b28b85b6ca179219a17` e `%TEMP%/blackdahlia-tests-74ee58c041ed4c42bceb67e3c0a310a4`.

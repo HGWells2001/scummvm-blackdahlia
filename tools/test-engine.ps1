@@ -181,6 +181,12 @@ foreach ($mode in $Modes) {
     if ($mode -in 92, 211 -and !(Select-String -LiteralPath $log -Pattern 'movie jp5t3e\.ssk displayed 427 frames, .* completed' -Quiet)) {
         throw "The P59 solution film did not play to completion. Logs: $testDirectory"
     }
+    if ($mode -eq 213) {
+        $encounter = Get-Content -LiteralPath $log -Raw
+        if ($encounter -notmatch '(?s)movie c10w14\.smk displayed 35 frames, [^\r\n]* completed.*?movie jp110e5\.ssk displayed 345 frames, [^\r\n]* completed.*?verified the direct C10B/N1 defeat') {
+            throw "The direct C10B defeat did not play the walk and the loss film. Logs: $testDirectory"
+        }
+    }
     Write-Output "Mode $mode passed."
     if ($mode -eq 20) {
         $startupLog = Join-Path $testDirectory 'saved-startup.log'

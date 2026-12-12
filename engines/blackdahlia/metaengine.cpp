@@ -610,7 +610,7 @@ private:
 	bool verifyNavigation(Common::FSDirectory &data);
 	bool verifyOfficeLight(Common::FSDirectory &data);
 	bool verifyOfficeWalk(Common::FSDirectory &data);
-	bool verifyRoomMouse(Common::FSDirectory &data);
+	bool verifyRoomMouse(Common::FSDirectory &data, bool encounterOnly = false);
 	bool verifyEasterEggs(Common::FSDirectory &data);
 	bool verifyTempleMovie(Common::FSDirectory &data);
 	bool verifyOfficeDetails(Common::FSDirectory &data);
@@ -9616,7 +9616,7 @@ bool BlackDahliaEngine::verifyOfficeWalk(Common::FSDirectory &data) {
 	return true;
 }
 
-bool BlackDahliaEngine::verifyRoomMouse(Common::FSDirectory &data) {
+bool BlackDahliaEngine::verifyRoomMouse(Common::FSDirectory &data, bool encounterOnly) {
 	const auto checkMouse = [&](const char *name, uint disc, uint16 start, const auto &check) {
 		const auto section = readDiscSection(data, disc);
 		const auto path = Common::Path("BDAHLIA/SCRIPT").appendComponent(name);
@@ -9665,6 +9665,13 @@ bool BlackDahliaEngine::verifyRoomMouse(Common::FSDirectory &data) {
 		};
 		return check(click);
 	};
+	if (encounterOnly) {
+		const bool defeated = checkMouse("C10B.AEX", 2, 0x0a0e, [](const auto &click) { return click(2, 0); });
+		if (!defeated || _flags.getValOrDefault(121))
+			return false;
+		debug(1, "Black Dahlia: verified the direct C10B/N1 defeat through the panorama hotspot");
+		return true;
+	}
 	const bool library = checkMouse("C09B.AEX", 2, 0x3525, [](const auto &click) {
 		return click(5, 0x377e) && click(3, 0x3525);
 	});
@@ -24918,8 +24925,8 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 59) {
 		if (!verifyC41Candles(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare i candelabri di C41B.");
-	} else if (bootMode >= 205 && bootMode <= 211) {
-		if (bootMode >= 210) {
+	} else if ((bootMode >= 205 && bootMode <= 211) || bootMode == 213) {
+		if (bootMode == 210 || bootMode == 211) {
 			AgesPanorama baggage;
 			const uint16 towardCrate[] = {0x2057};
 			if (loadGameState(53).getCode() != Common::kNoError || !consumeLoadedGame(data, baggage) ||
@@ -24934,9 +24941,10 @@ Common::Error BlackDahliaEngine::run() {
 		} else if (bootMode == 208) {
 			if (!verifyEasterEggs(data))
 				result = Common::Error(Common::kUnknownError, "Impossibile verificare i filmati nascosti originali.");
-		} else if (bootMode == 207) {
-			if (!verifyRoomMouse(data))
-				result = Common::Error(Common::kUnknownError, "Impossibile verificare il mouse nelle stanze aggiuntive.");
+		} else if (bootMode == 207 || bootMode == 213) {
+			if (!verifyRoomMouse(data, bootMode == 213))
+				result = Common::Error(Common::kUnknownError, bootMode == 213 ? "Impossibile verificare la sconfitta diretta a C10B."
+				                                                          : "Impossibile verificare il mouse nelle stanze aggiuntive.");
 		} else if (bootMode == 205) {
 			if (!showCandlePins(data, readDiscSection(data, 6), _flags, 233, false) || !_flags.getValOrDefault(233))
 				result = Common::Error(Common::kUnknownError, "Impossibile risolvere i candelabri col mouse.");
