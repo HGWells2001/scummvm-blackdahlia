@@ -4963,7 +4963,10 @@ bool BlackDahliaEngine::showPagedDocument(Common::FSDirectory &data, const Commo
 				                  ((document.name.equalsIgnoreCase("nsdrawer1") || document.name.equalsIgnoreCase("inv35")) &&
 				                   page.empty());
 				Common::Point topLeft(-1, -1);
-				if (path.empty() || !playSceneMovie(data, path, grab ? &topLeft : nullptr, action.subtitle) ||
+				// Releasing the last P46 block must not skip the sarcophagus opening.
+				const bool requireMovieClick = action.media.equalsIgnoreCase("jp409a.ssk") || action.media.equalsIgnoreCase("jp409a.tsh");
+				if (path.empty() || !playSceneMovie(data, path, grab ? &topLeft : nullptr, action.subtitle, nullptr,
+				                                   requireMovieClick) ||
 				    (grab && !grabOpening(topLeft)))
 					return false;
 				break;

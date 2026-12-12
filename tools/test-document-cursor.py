@@ -71,6 +71,7 @@ fixtures.add_argument("--graveyard-grate-save", type=pathlib.Path, help="click t
 fixtures.add_argument("--candle-pins", action="store_true", help="solve the original P36 candle pins with the mouse")
 fixtures.add_argument("--treasure-keys", action="store_true", help="remove, reinsert and turn the P40 keys with the mouse")
 fixtures.add_argument("--slider-code", action="store_true", help="type the original P46 code from the E09 close-up")
+fixtures.add_argument("--slider-solution", action="store_true", help="solve the E09 slider lock with the mouse")
 fixtures.add_argument("--text-prompt", choices=("phone", "conductor"), help="test the original typed response")
 args = parser.parse_args()
 if args.telegram_save and (args.fullscreen or args.backend != "opengl"):
@@ -207,7 +208,7 @@ elif args.tower_panels:
 elif args.santini_report:
     startup = "--boot-param=203"
     ready = "loaded detail c31z0"
-elif args.slider_code:
+elif args.slider_code or args.slider_solution:
     startup = "--boot-param=195"
     ready = "movie e09mid.smk displayed"
 elif args.text_prompt:
@@ -633,19 +634,60 @@ try:
         assert p.wait(timeout=8) == 0
         assert "solved original P34 antechamber bars" in content()
         print("Original P34 tested with the mouse, including the moving bars and full solution.")
-    elif args.slider_code:
+    elif args.slider_code or args.slider_solution:
         click(65, 168)
         wait_for(lambda: "opened the original P46 slider lock" in content())
-        for letter in "BLOCKHEAD":
-            key(ord(letter))
-        wait_for(lambda: "accepted puzzle code blockhead" in content())
+        if args.slider_code:
+            for letter in "BLOCKHEAD":
+                key(ord(letter))
+            wait_for(lambda: "accepted puzzle code blockhead" in content())
+        else:
+            def slider_cell(cell):
+                row, column = divmod(cell, 10)
+                return 56 + 53 * column + 26, 68 + 53 * row + 26
+
+            def slide(source, destination):
+                move(*slider_cell(source), settle=0.06)
+                u.mouse_event(0x0002, 0, 0, 0, 0)
+                try:
+                    move(*slider_cell(destination), settle=0.08)
+                finally:
+                    u.mouse_event(0x0004, 0, 0, 0, 0)
+                time.sleep(0.05)
+
+            move(320, 45)
+            initial = capture()
+            slide(4, 5)  # Occupied by a horizontal block.
+            move(320, 45)
+            area = (*position(56, 68), *position(586, 386))
+            assert not ImageChops.difference(initial.crop(area), capture().crop(area)).getbbox(), "P46 allowed a collision"
+
+            # Row-major cell indices from the original P46_INI.INI.
+            route = (
+                (47, 48), (31, 41), (48, 47), (32, 31), (47, 48), (23, 33), (21, 22), (12, 11),
+                (11, 21), (13, 12), (4, 14), (5, 4), (12, 11), (14, 13), (15, 14), (7, 6),
+                (8, 7), (27, 17), (37, 27), (48, 47), (47, 37), (37, 38), (36, 37), (38, 48),
+                (26, 36), (48, 38), (27, 26), (38, 28), (37, 38), (56, 46), (58, 57), (57, 56),
+                (36, 37), (56, 57), (34, 35), (33, 34), (31, 32), (21, 31), (57, 56), (22, 21),
+                (38, 48), (13, 23), (37, 38), (23, 13), (24, 23), (26, 25), (35, 36), (34, 35),
+                (32, 33), (42, 32), (50, 51), (25, 26), (35, 25), (36, 35), (38, 37), (28, 38),
+                (26, 27), (6, 16), (4, 5), (2, 3), (0, 1),
+            )
+            for source, destination in route:
+                slide(source, destination)
+            wait_for(lambda: "movie jp409a.ssk displayed" in content(), timeout=80)
+            assert re.search(r"movie jp409a\.ssk displayed 110 frames, .* completed", content().lower()), (
+                "The final drag release skipped the P46 movie"
+            )
+            assert "accepted puzzle code blockhead" not in content()
         wait_for(lambda: "movie e09mid1.smk displayed" in content(), timeout=80)
         focus_game()
         key(0x1B)
         if p.poll() is None:
             key(0x1B)
         assert p.wait(timeout=12) == 0
-        print("P46 accepted the original code and opened the next scripted detail.")
+        method = "accepted the original code" if args.slider_code else "was solved with the mouse"
+        print(f"P46 {method} and opened the next scripted detail.")
     elif args.santini_report:
         def loaded(page):
             return content().lower().count(f"loaded detail {page}.pcx")
