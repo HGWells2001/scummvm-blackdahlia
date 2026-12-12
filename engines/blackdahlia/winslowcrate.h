@@ -52,6 +52,7 @@ public:
 	}
 
 	View view() const { return _view; }
+	int heldPart() const { return _held; }
 	bool solved() const {
 		return !_upperDown && _lowerUp && _position[kPlate] == kFrontPlateSeat &&
 		       _position[kHandle] == kFrontHole;
@@ -63,16 +64,17 @@ public:
 		case kShortPin: return true;
 		case kLongPin: return _slideDown || _position[kLongPin] != kAboveSlide;
 		case kHandle: return _examined;
-		case kPlate: return _examined && !_upperDown && _lowerUp && _position[kHandle] != kLeftHole &&
-		                    (_position[kPlate] != kFrontPlateSeat || _position[kShortPin] != kFrontHole || _held == kShortPin);
+		case kPlate: return _examined && _position[kHandle] != kLeftHole &&
+		                    (_position[kPlate] == kLeftPlateSeat ||
+		                     (!_upperDown && _lowerUp && _position[kShortPin] != kFrontHole));
 		case kSlide: return !_upperDown && _lowerUp &&
 		                    (_position[kLongPin] == kAboveSlide || !_slideDown) &&
 		                    _position[kShortPin] != kBelowSlide && _position[kHandle] != kFrontHole;
-		case kUpperLatch: return (_position[kShortPin] != kShortPinSeat || _held == kShortPin) &&
-		                         (_upperDown || _position[kHandle] == kLeftHole || !_lowerUp);
+		case kUpperLatch: return !_lowerUp && _position[kHandle] != kTopHole &&
+		                         (_position[kShortPin] != kShortPinSeat || _held == kShortPin);
 		case kLowerLatch: return !_upperDown && _position[kShortPin] != kShortPinSeat &&
 		                         _position[kLongPin] != kLongPinSeat;
-		case kLid: return _lidAvailable && !(_upperDown && _held >= 0 && _held <= kLongPin);
+		case kLid: return _lidAvailable && _held < 0;
 		default: return accepts(h);
 		}
 	}
@@ -109,6 +111,8 @@ public:
 				patches.push_back(6);
 				if (_position[kLongPin] == kLongPinSeat)
 					patches.push_back(33);
+				else if (_position[kLongPin] == kLowerRightHole)
+					patches.push_back(46);
 			}
 			patches.push_back(_upperDown ? (_slideDown ? 53 : 36) : (_lowerUp ? 57 : 55));
 			return kMetal;
@@ -117,11 +121,15 @@ public:
 			_shapes[kLowerLatch] = _lowerUp ? Shape{{350, 13}, 1, true} : Shape{{476, 107}, kLowerLatch, false};
 			if (_lowerUp) {
 				patches.push_back(7);
+				if (_position[kLongPin] == kLowerRightHole)
+					patches.push_back(46);
 				patches.push_back(57);
 			} else {
 				patches.push_back(55);
 				patches.push_back(58);
 				patches.push_back(_slideDown ? 6 : 16);
+				if (_slideDown && _position[kLongPin] == kLowerRightHole)
+					patches.push_back(46);
 			}
 			return kMetal;
 		case kLid:
@@ -158,7 +166,7 @@ private:
 			       (h == kFrontHole && _position[kPlate] == kFrontPlateSeat);
 		case kPlate:
 			return h == kLeftPlateSeat ||
-			       (h == kFrontPlateSeat && !_slideDown && _position[kShortPin] != kFrontHole &&
+			       (h == kFrontPlateSeat && !_upperDown && _lowerUp && !_slideDown && _position[kShortPin] != kFrontHole &&
 			        _position[kHandle] != kFrontHole);
 		default:
 			return false;
@@ -167,7 +175,7 @@ private:
 
 	byte removal(int part) const {
 		switch (_position[part]) {
-		case kTopHole: return part == kShortPin ? 0 : 37;
+		case kTopHole: return part == kShortPin ? 0 : (_upperDown ? 2 : 37);
 		case kShortPinSeat: return _upperDown ? 5 : 4;
 		case kUpperRightHole: return _upperDown ? 3 : 11;
 		case kLongPinSeat: return _lowerUp ? 35 : 6;
@@ -175,7 +183,7 @@ private:
 			if (part == kShortPin)
 				return _position[kPlate] == kFrontPlateSeat ? 13 : 12;
 			return 9;
-		case kLowerRightHole: return 63;
+		case kLowerRightHole: return _upperDown ? 62 : (_lowerUp ? 18 : 63);
 		case kBelowSlide: return 20;
 		case kAboveSlide: return 21;
 		case kLeftHole: return part == kShortPin ? 22 : 24;
@@ -187,15 +195,15 @@ private:
 
 	byte placement(int part, int socket) const {
 		switch (socket) {
-		case kTopHole: return part == kShortPin ? 27 : 28;
+		case kTopHole: return part == kShortPin ? 27 : (_upperDown ? 29 : 28);
 		case kUpperRightHole: return _upperDown ? 30 : 10;
 		case kShortPinSeat: return _upperDown ? 32 : 31;
-		case kLongPinSeat: return _lowerUp ? 35 : 33;
+		case kLongPinSeat: return _lowerUp ? 34 : 33;
 		case kFrontHole:
 			if (part == kShortPin)
 				return _position[kPlate] == kFrontPlateSeat ? 40 : 50;
 			return 44;
-		case kLowerRightHole: return 46;
+		case kLowerRightHole: return _upperDown ? 38 : 46;
 		case kBelowSlide: return 47;
 		case kAboveSlide: return 48;
 		case kLeftHole: return part == kShortPin ? 49 : 51;

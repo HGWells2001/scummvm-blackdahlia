@@ -6136,7 +6136,7 @@ static bool drawPanoramaPatch(const Graphics::Surface &patch, uint column, uint 
 	return true;
 }
 
-static bool loadPuzzleTexture(Common::SeekableReadStream &stream, Graphics::ManagedSurface &texture) {
+static bool loadPuzzleTexture(Common::SeekableReadStream &stream, Graphics::ManagedSurface &texture, uint dimensionLimit = 512) {
 	byte header[28];
 	if (stream.read(header, sizeof(header)) != sizeof(header) || header[0] != 2 || (header[4] != 2 && header[4] != 6) ||
 	    READ_LE_UINT16(header + 20) != 0)
@@ -6150,7 +6150,7 @@ static bool loadPuzzleTexture(Common::SeekableReadStream &stream, Graphics::Mana
 			return false;
 		packedSize = stream.readUint32LE();
 	}
-	if (!width || width > 512 || !height || height > 512 || !packedSize ||
+	if (!width || width > dimensionLimit || !height || height > dimensionLimit || !packedSize ||
 	    stream.size() - stream.pos() != int64(packedSize) + colors)
 		return false;
 	Common::Array<byte> packed;
@@ -11997,6 +11997,22 @@ bool BlackDahliaEngine::showWinslowCrate(Common::FSDirectory &data, const Common
 	if (!loadShapes(sprites, ARRAYSIZE(sprites), "I") || !loadShapes(masks, ARRAYSIZE(masks), "HS") ||
 	    !loadShapes(extra, ARRAYSIZE(extra), "EX"))
 		return false;
+	Graphics::ManagedSurface carried[4][3], orientation, screen(kWidth, kHeight, Graphics::PixelFormat::createFormatCLUT8());
+	const char *const prefixes[] = {"SN", "LN", "HA", "P"};
+	// Each row of the native table contains three Y/X anchor pairs.
+	static const Common::Point anchors[4][3] = {
+		{{34, 1}, {4, 36}, {2, 2}},
+		{{50, 6}, {6, 47}, {4, 4}},
+		{{62, 2}, {6, 88}, {4, 32}},
+		{{22, 52}, {82, 19}, {80, 40}}
+	};
+	for (uint i = 0; i < ARRAYSIZE(carried); ++i) {
+		if (!loadShapes(carried[i], ARRAYSIZE(carried[i]), prefixes[i]))
+			return false;
+	}
+	Common::ScopedPtr<Common::SeekableReadStream> mapFile(openPuzzleMember(data, package, "P59_TEM2.MCG"));
+	if (!mapFile || !loadPuzzleTexture(*mapFile, orientation, kWidth) || orientation.w != kHeight || orientation.h != kWidth)
+		return false;
 	static const int16 patchOrigins[][2] = {
 		{455, 106}, {452, 54}, {452, 54}, {536, 88}, {407, 53}, {440, 54},
 		{474, 310}, {479, 106}, {440, 202}, {487, 209}, {532, 86}, {535, 90},
@@ -12028,6 +12044,8 @@ bool BlackDahliaEngine::showWinslowCrate(Common::FSDirectory &data, const Common
 	};
 	const auto hit = [&](const Common::Point &pos) {
 		for (int i = WinslowCrate::kHotspotCount - 1; i >= 0; --i) {
+			if (crate.heldPart() >= 0 && i < WinslowCrate::kTopHole)
+				break;
 			if (!crate.enabled(i) || !bounds(i).contains(pos))
 				continue;
 			const auto &shape = crate.shape(i);
@@ -12066,12 +12084,27 @@ bool BlackDahliaEngine::showWinslowCrate(Common::FSDirectory &data, const Common
 		openingLid = false;
 		return !lidRelease && target >= kExitCrate ? target : -1;
 	};
-	const auto draw = [&]() {
+	int displayedPalette = -1;
+	const auto draw = [&](const Common::Point &pos) {
 		const auto view = crate.view();
 		const auto &surface = view == WinslowCrate::kExterior ? *frame.surfacePtr() : *pictures[view].getSurface();
-		_system->getPaletteManager()->setPalette(pictures[view].getPalette());
-		_system->fillScreen(0);
-		_system->copyRectToScreen(surface.getPixels(), surface.pitch, origin.x, origin.y, surface.w, surface.h);
+		if (displayedPalette != view) {
+			_system->getPaletteManager()->setPalette(pictures[view].getPalette());
+			displayedPalette = view;
+		}
+		screen.clear(0);
+		screen.blitFrom(surface, origin);
+		if (view == WinslowCrate::kExterior && crate.heldPart() >= 0) {
+			const int x = CLIP<int>(pos.x, 0, kWidth - 1), y = CLIP<int>(pos.y, 0, kHeight - 1);
+			// P59_TEM2 stores vertical scan lines.
+			const uint variant = MIN<uint>(*static_cast<const byte *>(orientation.getBasePtr(y, x)), 2);
+			const auto &sprite = carried[crate.heldPart()][variant];
+			const auto anchor = anchors[crate.heldPart()][variant];
+			const Common::Point corner(CLIP<int>(x - anchor.x, origin.x, 631 - sprite.w),
+			                           CLIP<int>(y - anchor.y, origin.y, 466 - sprite.h));
+			screen.transBlitFrom(sprite, corner, 255);
+		}
+		_system->copyRectToScreen(screen.getPixels(), screen.pitch, 0, 0, kWidth, kHeight);
 		_system->updateScreen();
 	};
 	const auto click = [&](int target) {
@@ -12090,11 +12123,11 @@ bool BlackDahliaEngine::showWinslowCrate(Common::FSDirectory &data, const Common
 				_mixer->playStream(Audio::Mixer::kSFXSoundType, &handle, sample);
 			}
 			openingLid = target == WinslowCrate::kLid;
-			draw();
+			draw(_eventMan->getMousePos());
 		}
 		return sound != WinslowCrate::kNoSound;
 	};
-	draw();
+	draw(_eventMan->getMousePos());
 	if (verifyOnly) {
 		using Crate = WinslowCrate;
 		const int sequence[] = {Crate::kShortPin, Crate::kFrontHole, Crate::kUpperLatch, Crate::kLid,
@@ -12138,6 +12171,32 @@ bool BlackDahliaEngine::showWinslowCrate(Common::FSDirectory &data, const Common
 		    frontPin.click(Crate::kShortPinSeat, patches) != Crate::kPin ||
 		    frontPin.enabled(Crate::kUpperLatch))
 			return false;
+		// With the upper latch lowered, parking and removing the handle on
+		// top uses I29/I2. The plate can be returned to its side seat here.
+		Crate handleOnTop;
+		const int openForHandle[] = {Crate::kShortPin, Crate::kFrontHole, Crate::kUpperLatch, Crate::kLid};
+		for (int target : openForHandle) {
+			if (handleOnTop.click(target, patches) == Crate::kNoSound)
+				return false;
+		}
+		handleOnTop.closeInspection();
+		if (handleOnTop.click(Crate::kHandle, patches) != Crate::kPin ||
+		    handleOnTop.click(Crate::kTopHole, patches) != Crate::kPin || patches.size() != 1 || patches[0] != 29 ||
+		    handleOnTop.enabled(Crate::kUpperLatch) ||
+		    handleOnTop.click(Crate::kPlate, patches) != Crate::kPin || handleOnTop.enabled(Crate::kFrontPlateSeat) ||
+		    handleOnTop.click(Crate::kLeftPlateSeat, patches) != Crate::kPin ||
+		    handleOnTop.click(Crate::kHandle, patches) != Crate::kPin || patches.size() != 1 || patches[0] != 2)
+			return false;
+		Crate lowerRightPin;
+		const int parkLongPin[] = {Crate::kShortPin, Crate::kTopHole, Crate::kLongPin, Crate::kLowerRightHole};
+		for (int target : parkLongPin) {
+			if (lowerRightPin.click(target, patches) != Crate::kPin)
+				return false;
+		}
+		if (lowerRightPin.click(Crate::kLowerLatch, patches) != Crate::kMetal || patches.size() != 3 || patches[1] != 46 ||
+		    lowerRightPin.click(Crate::kLongPin, patches) != Crate::kPin || patches.size() != 1 || patches[0] != 18 ||
+		    lowerRightPin.click(Crate::kLongPinSeat, patches) != Crate::kPin || patches.size() != 1 || patches[0] != 34)
+			return false;
 		Common::Event event;
 		event.type = Common::EVENT_LBUTTONDOWN;
 		event.mouse = origin;
@@ -12178,12 +12237,12 @@ bool BlackDahliaEngine::showWinslowCrate(Common::FSDirectory &data, const Common
 				if (mouseAction(event) != -1 || mouseAction(event) != kInspect)
 					return false;
 				crate.inspectCompartments();
-				draw();
+				draw(event.mouse);
 				event.mouse = origin;
 				if (mouseAction(event) != kExitInspection)
 					return false;
 				crate.closeInspection();
-				draw();
+				draw(event.mouse);
 			}
 			if (target == Crate::kFrontPlateSeat) {
 				Crate withPlate = crate;
@@ -12210,10 +12269,14 @@ bool BlackDahliaEngine::showWinslowCrate(Common::FSDirectory &data, const Common
 	}
 	debug(1, "Black Dahlia: opened the original P59 crate");
 	PuzzleCode code("boxtop");
+	Common::Point dragStart;
+	bool draggingPart = false;
 	while (!shouldQuit()) {
 		updateSceneMusic();
 		const int hover = actionAt(_eventMan->getMousePos());
-		if (hover >= 0)
+		if (crate.heldPart() >= 0)
+			CursorMan.showMouse(false);
+		else if (hover >= 0)
 			mouse.select(hover == kExitCrate || hover == kExitInspection ? 11 : 9);
 		else
 			mouse.showDefault();
@@ -12226,23 +12289,42 @@ bool BlackDahliaEngine::showWinslowCrate(Common::FSDirectory &data, const Common
 				return true;
 			}
 			const bool escape = event.type == Common::EVENT_KEYDOWN && event.kbd.keycode == Common::KEYCODE_ESCAPE;
-			const int target = mouseAction(event);
+			int target = mouseAction(event);
+			if (event.type == Common::EVENT_MOUSEMOVE && crate.heldPart() >= 0)
+				draw(event.mouse);
+			if (event.type == Common::EVENT_FOCUS_LOST)
+				draggingPart = false;
+			if (event.type == Common::EVENT_LBUTTONUP && draggingPart) {
+				const auto delta = event.mouse - dragStart;
+				target = ABS(delta.x) + ABS(delta.y) >= 4 ? hit(event.mouse) : -1;
+				draggingPart = false;
+			}
 			if (event.type == Common::EVENT_LBUTTONDOWN)
 				debug(2, "Black Dahlia: P59 press at (%d,%d) selected %d", event.mouse.x, event.mouse.y, target);
 			if (crate.view() != WinslowCrate::kExterior) {
 				if (escape || target == kExitInspection) {
 					openingLid = false;
 					crate.closeInspection();
-					draw();
+					draw(event.mouse);
 				} else if (target == kInspect) {
 					crate.inspectCompartments();
-					draw();
+					draw(event.mouse);
 				}
 			} else if (escape || target == kExitCrate) {
 				return true;
-			} else if (target >= 0 && click(target) && crate.solved()) {
-				flags[resultFlag] = true;
-				return true;
+			} else if (target >= 0) {
+				const bool picking = crate.heldPart() < 0 && target <= WinslowCrate::kPlate;
+				if (click(target)) {
+					if (picking) {
+						draggingPart = true;
+						dragStart = event.mouse;
+						CursorMan.showMouse(false);
+					}
+					if (crate.solved()) {
+						flags[resultFlag] = true;
+						return true;
+					}
+				}
 			}
 		}
 		_system->delayMillis(10);

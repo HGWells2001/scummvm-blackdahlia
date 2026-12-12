@@ -1527,3 +1527,11 @@ La prova 20 verifica anche un secondo processo avviato con `-x77`. Il motore apr
 - Rilevamento e modi 7, 34, 39, 144 e 215 superati. Log in `%TEMP%/blackdahlia-tests-7ff7b8688a914f8d98d4440f22738ff1`.
 - Sulla build del checkpoint pubblicato sono stati ripetuti rilevamento, modi 7 e 215 e test desktop con i due suoni. Log in `%TEMP%/blackdahlia-tests-e971dda88f3c417a9cd2bf7bef66357b` e `%TEMP%/blackdahlia-live-cursor-sd5fkzla`.
 - Per riprendere, prova il percorso da un salvataggio prima di C33A e confronta puntatore e audio con l'originale in esecuzione. Le semantiche della routine italiana e le risorse sono documentate nelle note AGES.
+
+## P59, pezzi in mano e maniglia nel foro frontale
+
+- Il baule usa gli sprite originali SN, LN, HA e P mentre il pezzo segue il puntatore. `P59_TEM2.MCG` sceglie l'orientamento. La composizione riparte dalla vista corrente a ogni movimento del mouse e usa i punti di presa della tabella del PE italiano.
+- I pezzi si prendono alla pressione e si possono posare con un secondo clic o trascinando fino a una sede valida. Le due viste interne rispondono al rilascio. Il perno lungo nel foro inferiore destro e la maniglia in alto usano i ritocchi diversi ricavati dal PE per ciascuna posizione dei fermi.
+- Rilevamento e modi 7, 92 e 211 riusciti sulla build MSVC Release x64 del checkpoint. Il test desktop da T03/N2 verifica entrambe le immagini del perno in mano, le due viste interne, il blocco della piastra e l'inserimento della maniglia per trascinamento. Il filmato JP5T3E arriva a tutti i 427 fotogrammi. Log in `%TEMP%/blackdahlia-tests-ef191bab418c40e188228a9ef9bad6cc` e `%TEMP%/blackdahlia-live-cursor-esdtyk0p`. La build precedente fallisce il controllo del perno verticale nel log `%TEMP%/blackdahlia-live-cursor-tawpi5uy`.
+- Anche il test desktop dal modo 173 ha completato il trascinamento e JP5T3E. Log in `%TEMP%/blackdahlia-live-cursor-pqh2mntm`.
+- Per riprendere, confrontare con l'eseguibile italiano in esecuzione le combinazioni dei pezzi fuori dai percorsi verificati. Le note AGES registrano gli indirizzi e le sequenze del tracciamento.

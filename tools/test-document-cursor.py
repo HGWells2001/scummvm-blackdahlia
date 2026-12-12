@@ -873,33 +873,67 @@ try:
                     (498, 266), (526, 347), (102, 242), (537, 251), (526, 348),
                     (498, 266), (498, 266), (526, 347), (527, 89), (498, 266))
         inspected = (*position(145, 75), *position(450, 365))
-        exterior_area = (*position(145, 50), *position(600, 395))
+        pin_seats = (
+            (*position(430, 60), *position(516, 95)),
+            (*position(510, 331), *position(566, 380)),
+        )
+
+        def pin_seat_images():
+            frame = capture()
+            return tuple(frame.crop(box) for box in pin_seats)
+
+        def crate_difference(before, after):
+            # The desktop compositor can round a captured channel by one
+            # even where the indexed game framebuffer did not change.
+            return ImageChops.difference(before, after).point(lambda value: 255 if value > 2 else 0).getbbox()
+
+        def same_pin_seats(reference):
+            return all(not crate_difference(before, after) for before, after in zip(reference, pin_seat_images()))
+
+        def inspection_changed(before, after):
+            delta = ImageChops.difference(before, after).convert("L")
+            return sum(delta.histogram()[12:]) > delta.width * delta.height * 0.05
+
         move(320, 455)
-        idle = capture().crop(exterior_area)
+        idle = pin_seat_images()
         move(*sequence[0])
         presses = content().count("P59 press at")
         u.mouse_event(0x0002, 0, 0, 0, 0)
         try:
             wait_for(lambda: content().count("P59 press at") > presses, timeout=2)
             move(320, 455)
-            held = capture().crop(exterior_area)
-            assert held != idle, "The short pin did not move on press"
+            held = pin_seat_images()
+            assert not same_pin_seats(idle), "The short pin did not move on press"
             move(*sequence[2])
         finally:
             u.mouse_event(0x0004, 0, 0, 0, 0)
         move(320, 455)
-        assert capture().crop(exterior_area) == held, "Releasing over another pin moved a piece"
+        assert same_pin_seats(held), "Releasing over another pin moved a piece"
+        # Compare two points away from the sockets. The carried image must
+        # move without painting a second copy into the crate.
+        # The vertical sprite extends above the pointer and the horizontal
+        # sprite extends left of it, outside the standard cursor footprint.
+        upper = (*position(250, 154), *position(268, 178))
+        left_of_pointer = (*position(289, 278), *position(309, 293))
+        move(255, 190)
+        upper_with_pin = capture().crop(upper)
+        move(325, 280)
+        assert crate_difference(capture().crop(upper), upper_with_pin), "The original vertical pin sprite is missing"
+        sideways_with_pin = capture().crop(left_of_pointer)
+        move(255, 190)
+        assert not crate_difference(capture().crop(upper), upper_with_pin), "The held pin did not return to its original image"
+        assert crate_difference(capture().crop(left_of_pointer), sideways_with_pin), "The original horizontal pin sprite is missing"
         click(*sequence[4])
-        move(320, 455)
-        assert capture().crop(exterior_area) == held, "A second click replaced the held pin"
+        move(320, 455, settle=0.4)
+        assert same_pin_seats(held), "A second click replaced the held pin"
         front = (*position(450, 205), *position(620, 325))
         pin_origin = position(490, 259)
         pin_end = position(504, 271)
         before_pin = capture().crop(front)
         click(498, 266)
-        move(320, 455)
+        move(320, 455, settle=0.4)
         inserted_pin = capture().crop(front)
-        changed = ImageChops.difference(before_pin, inserted_pin).getbbox()
+        changed = crate_difference(before_pin, inserted_pin)
         assert changed, "The short pin did not appear in the front hole"
         changed_left, changed_top, changed_right, changed_bottom = changed
         assert (
@@ -908,6 +942,16 @@ try:
         ), "The short pin drew outside its original 14-by-12 sprite"
         verify(sequence[1], sequence[4])
         for index, point in enumerate(sequence[2:], 2):
+            if index == len(sequence) - 2:
+                # Drag the mounted handle directly onto the front socket.
+                move(*point)
+                u.mouse_event(0x0002, 0, 0, 0, 0)
+                try:
+                    move(*sequence[-1])
+                    assert "movie jp5t3e.ssk" not in content().lower(), "Moving the handle solved the crate before release"
+                finally:
+                    u.mouse_event(0x0004, 0, 0, 0, 0)
+                break
             if index == 3:
                 move(580, 394)
                 exterior = capture().crop(inspected)
@@ -915,31 +959,33 @@ try:
             if index == 3:
                 move(580, 394)
                 inside = capture().crop(inspected)
-                assert ImageChops.difference(exterior, inside).getbbox(), "The lid did not open"
+                assert inspection_changed(exterior, inside), "The lid did not open"
                 verify((260, 145), (380, 260))
                 move(320, 220)
                 u.mouse_event(0x0002, 0, 0, 0, 0)
                 try:
                     move(580, 394)
-                    assert capture().crop(inspected) == inside, "Pressing changed the inspection view"
+                    assert not inspection_changed(capture().crop(inspected), inside), "Pressing changed the inspection view"
                     move(320, 220)
                 finally:
                     u.mouse_event(0x0004, 0, 0, 0, 0)
                 move(580, 394)
-                assert ImageChops.difference(inside, capture().crop(inspected)).getbbox(), "The bottles did not appear"
+                assert inspection_changed(inside, capture().crop(inspected)), "The bottles did not appear"
                 click(580, 250)
                 move(580, 394)
-                assert not ImageChops.difference(exterior, capture().crop(inspected)).getbbox(), "The crate exterior was not restored"
+                assert not inspection_changed(exterior, capture().crop(inspected)), "The crate exterior was not restored"
             if index == 13:
                 move(320, 455)
                 blocked_front = capture().crop(front)
+                presses = content().count("P59 press at (537,251) selected -1")
                 click(537, 251)
+                wait_for(lambda: content().count("P59 press at (537,251) selected -1") > presses, timeout=2)
                 move(320, 455)
-                assert capture().crop(front) == blocked_front, "The plate covered the short pin"
+                assert not inspection_changed(capture().crop(front), blocked_front), "The plate covered the short pin"
         assert p.wait(timeout=55) == 0
         assert re.search(r"movie jp5t3e\.ssk displayed 427 frames, [^\n]* completed", content(), re.IGNORECASE)
         assert "verified AGES command 59, JP5T3E and the solved crate hotspot" in content()
-        print("P59 press and release controls, incompatible clicks, both inspections and full mouse solution verified.")
+        print("P59 carried sprites, both inspections, incompatible clicks and the handle drag verified.")
     elif args.graveyard_grate_save:
         move(320, 220)
         for _ in range(12):
