@@ -492,7 +492,8 @@ private:
 	bool verifyLosAngelesArrival(Common::FSDirectory &data, bool solveCrate, const AgesPanorama *arrival = nullptr,
 	                            AgesPanorama *departure = nullptr);
 	bool verifyLosAngelesPhone(Common::FSDirectory &data, uint16 choice = 0);
-	bool verifyWarehouse(Common::FSDirectory &data, const AgesPanorama *arrival = nullptr, AgesPanorama *departure = nullptr);
+	bool verifyWarehouse(Common::FSDirectory &data, const AgesPanorama *arrival = nullptr,
+	                     AgesPanorama *departure = nullptr, bool standard = false);
 	bool verifyFreightOffice(Common::FSDirectory &data, const AgesPanorama *arrival = nullptr, AgesPanorama *departure = nullptr);
 	bool verifyLosAngelesPolice(Common::FSDirectory &data, const AgesPanorama *arrival = nullptr, AgesPanorama *departure = nullptr);
 	bool verifyLosAngelesMuseum(Common::FSDirectory &data, const AgesPanorama *arrival = nullptr, AgesPanorama *departure = nullptr);
@@ -18282,7 +18283,8 @@ bool BlackDahliaEngine::verifyTrainAndLosAngelesMaps(Common::FSDirectory &data) 
 	return true;
 }
 
-bool BlackDahliaEngine::verifyWarehouse(Common::FSDirectory &data, const AgesPanorama *arrival, AgesPanorama *departure) {
+bool BlackDahliaEngine::verifyWarehouse(Common::FSDirectory &data, const AgesPanorama *arrival, AgesPanorama *departure,
+                                      bool standard) {
 	const auto section = readDiscSection(data, 11);
 	if (!arrival) {
 		_flags[61] = true; // Standalone fixture for the CD5B map.
@@ -18330,15 +18332,16 @@ bool BlackDahliaEngine::verifyWarehouse(Common::FSDirectory &data, const AgesPan
 	if (!click(0x2092) || !_flags.getValOrDefault(141) || !click(0x201c) || current.blockOffset != 0x21a6 ||
 	    !click(0x2217, {0x21c0}) || !_sceneFlags.getValOrDefault("sc5l2ia") ||
 	    !click(0, {}, 141) || current.blockOffset != 0x2301 || !_sceneFlags.getValOrDefault("sc5l2ib") ||
-	    !click(0x2435, {0x23a8}) || current.blockOffset != 0x21a6 || _flags.getValOrDefault(141) ||
-	    !_flags.getValOrDefault(139) || !_sceneFlags.getValOrDefault("sc5l2ib1") ||
+	    !click(0x2435, {uint16(standard ? 0x2330 : 0x23a8)}) || current.blockOffset != 0x21a6 ||
+	    _flags.getValOrDefault(141) || !_flags.getValOrDefault(139) ||
+	    !_sceneFlags.getValOrDefault(standard ? "sc5l2ib2" : "sc5l2ib1") ||
 	    !click(0x2297) || current.blockOffset != 0x1fd8 ||
 	    !click(0x2057) || current.blockOffset != 0x247b ||
 	    !click(0, {}, 139) || current.blockOffset != 0x247b || !_flags.getValOrDefault(139) ||
-	    _flags.getValOrDefault(199) || !_sceneFlags.getValOrDefault("rc5l2pb") ||
+	    _flags.getValOrDefault(199) || !_sceneFlags.getValOrDefault(standard ? "rc5l2ic1" : "rc5l2pb") ||
 	    !click(0x2783) || current.blockOffset != 0x1fd8)
 		return false;
-	// WMAP11 advances the express parcel through two travel steps and arrival.
+	// WMAP11 advances the parcel on each map visit. Express bypasses flags 363 and 364.
 	const auto travel = [&](const char *from, const Common::Point &marker, const char *destination, bool enter) {
 		if (!showWorldMap(data, from, selected, &marker) || !selected.equalsIgnoreCase(destination))
 			return false;
@@ -18347,8 +18350,12 @@ bool BlackDahliaEngine::verifyWarehouse(Common::FSDirectory &data, const AgesPan
 		return runScriptChain(data, selected, {}, from, section, _flags, _sceneFlags, current, samples);
 	};
 	if (!travel("l02", hotel, "l01.aex", arrival != nullptr) || !_flags.getValOrDefault(361) ||
-	    !travel("l01", warehouse, "l02.aex", arrival != nullptr) || !_flags.getValOrDefault(362) ||
-	    !travel("l02", hotel, "l01.aex", arrival != nullptr) || !_flags.getValOrDefault(365) ||
+	    !travel("l01", warehouse, "l02.aex", arrival != nullptr) || !_flags.getValOrDefault(362))
+		return false;
+	if (standard && (!travel("l02", hotel, "l01.aex", false) || !_flags.getValOrDefault(363) || _flags.getValOrDefault(365) ||
+	                 !travel("l01", warehouse, "l02.aex", false) || !_flags.getValOrDefault(364) || _flags.getValOrDefault(365)))
+		return false;
+	if (!travel("l02", hotel, "l01.aex", arrival != nullptr) || !_flags.getValOrDefault(365) ||
 	    !travel("l01", warehouse, "l02.aex", true) ||
 	    !click(0x2057) || current.blockOffset != 0x247b ||
 	    !click(0, {}, 139) || current.blockOffset != 0x1fd8 ||
@@ -18357,7 +18364,8 @@ bool BlackDahliaEngine::verifyWarehouse(Common::FSDirectory &data, const AgesPan
 	const auto receiving = inventorySignal(data, 139, "l02_receiving", _flags, _sceneFlags);
 	if (!receiving.empty())
 		return false;
-	debug(1, "Black Dahlia: verified the warehouse package, express service and receiving clue for ABC Freight");
+	debug(1, "Black Dahlia: verified the warehouse package, %s service and receiving clue for ABC Freight",
+	      standard ? "standard" : "express");
 	if (departure && !travel("l02", hotel, "l01.aex", true))
 		return false;
 	if (departure)
@@ -24918,8 +24926,8 @@ Common::Error BlackDahliaEngine::run() {
 	} else if (bootMode == 90) {
 		if (!verifyTrainAndLosAngelesMaps(data))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare la mappa del treno e di Los Angeles.");
-	} else if (bootMode == 91) {
-		if (!verifyWarehouse(data))
+	} else if (bootMode == 91 || bootMode == 212) {
+		if (!verifyWarehouse(data, nullptr, nullptr, bootMode == 212))
 			result = Common::Error(Common::kUnknownError, "Impossibile verificare il magazzino di Los Angeles.");
 	} else if (bootMode == 92 || bootMode == 173) {
 		if (!verifyWinslowCrate(data, nullptr, bootMode == 173))

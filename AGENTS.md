@@ -112,6 +112,7 @@
 - Il modo 89 verifica il telefono di L01, il colloquio con la polizia e il ramo ABC Trasporti con l'indizio di L02 predisposto. Usa almeno 230 secondi. Il modo 90 verifica le mappe del treno e di Los Angeles. Dopo modifiche alla mappa abbinalo ai modi 13, 19, 30 e 50.
 
 - Il modo 91 verifica la raccolta del pacco di L02, la spedizione espresso, il rifiuto anticipato della ricevuta, l’avanzamento della consegna sulla mappa e il registro in ricezione. Usa almeno 760 secondi.
+- Il modo 212 segue la spedizione standard di L02. Verifica la risposta anticipata RC5L2IC1, gli avanzamenti 363 e 364 di WMAP11 prima della consegna 365 e la consultazione del registro in ricezione. Abbinalo al modo 91 dopo modifiche alla spedizione. Usa almeno 760 secondi.
 - Il modo 92 verifica le tre viste di P59, i 19 clic della soluzione, JP5T3E e la disattivazione della cassa. Usa almeno 160 secondi. Il modo 93 riparte dalla cassa e continua con Alice, CD5B e L01. Usa almeno 630 secondi.
 
 - Il modo 94 verifica scrivania, promemoria, quindici ricerche nei cassetti, aiuto, fascicolo e sblocco di L04. Usa almeno 310 secondi.
