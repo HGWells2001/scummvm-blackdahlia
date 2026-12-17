@@ -1144,7 +1144,7 @@ bool AgesScript::executeEvent(const AgesBlock &block, const AgesEvent &init, con
 			else if (command == 77 && !argument && block.name.equalsIgnoreCase("window_of_opportunity"))
 				pending.actions.push_back(AgesEntryAction{AgesEntryAction::kFinalEncounter, {}});
 			else if (command == 78 && !argument) {
-				pending.actions.push_back({AgesEntryAction::kSantiniSolitaire, {}});
+				pending.actions.push_back(AgesEntryAction{AgesEntryAction::kSantiniSolitaire, {}});
 				if (call)
 					suspend = {AgesCall::kCommand, pc->offset, init.offset, command, choiceEnd};
 			}
